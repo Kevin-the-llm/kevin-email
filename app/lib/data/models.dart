@@ -1,0 +1,550 @@
+// The app's side of shared/api/openapi.yaml.
+//
+// SHARED CONTRACT. Change the OpenAPI file first, then these classes, then
+// the example in shared/api/examples/ (test/contract_test.dart parses every
+// example, and so does the server's test, so both sides agree on the JSON).
+// Fields the screens don't use yet may be left out; a field that is here
+// must match the schema.
+
+DateTime _date(Object? v) => DateTime.parse(v as String);
+List<T> _list<T>(Object? v, T Function(Map<String, dynamic>) f) =>
+    ((v as List?) ?? const []).cast<Map<String, dynamic>>().map(f).toList();
+List<String> _strings(Object? v) => ((v as List?) ?? const []).cast<String>();
+
+class Address {
+  const Address({required this.email, this.name = ''});
+  final String email;
+  final String name;
+
+  /// What a person reads: the name, or the address when there is none.
+  String get shown => name.isEmpty ? email : name;
+
+  factory Address.fromJson(Map<String, dynamic> j) =>
+      Address(email: j['email'] as String, name: (j['name'] as String?) ?? '');
+  Map<String, dynamic> toJson() => {'email': email, if (name.isNotEmpty) 'name': name};
+}
+
+enum Verdict { checking, ok, spam, phishing, safe, none }
+
+class KevinMark {
+  const KevinMark({required this.verdict, this.reason = '', this.signals = const []});
+  final Verdict verdict;
+  final String reason;
+  final List<String> signals;
+
+  factory KevinMark.fromJson(Map<String, dynamic> j) => KevinMark(
+        // A verdict added later reads as none, so an older app still loads.
+        verdict: Verdict.values.asNameMap()[j['verdict']] ?? Verdict.none,
+        reason: (j['reason'] as String?) ?? '',
+        signals: _strings(j['signals']),
+      );
+}
+
+enum Priority { needsYou, canWait }
+
+class Triage {
+  const Triage({required this.priority, this.why = '', this.todo});
+  final Priority priority;
+  final String why;
+  final String? todo;
+
+  factory Triage.fromJson(Map<String, dynamic> j) => Triage(
+        priority: j['priority'] == 'needs_you' ? Priority.needsYou : Priority.canWait,
+        why: (j['why'] as String?) ?? '',
+        todo: j['todo'] as String?,
+      );
+}
+
+class QuickAction {
+  const QuickAction({required this.kind, required this.label, this.url});
+  final String kind; // unsubscribe | track_package
+  final String label;
+  final String? url;
+
+  factory QuickAction.fromJson(Map<String, dynamic> j) => QuickAction(
+        kind: j['kind'] as String,
+        label: j['label'] as String,
+        url: j['url'] as String?,
+      );
+}
+
+class ThreadSummary {
+  const ThreadSummary({
+    required this.id,
+    required this.accountId,
+    required this.subject,
+    required this.participants,
+    required this.snippet,
+    required this.lastDate,
+    required this.unread,
+    required this.starred,
+    required this.messageCount,
+    required this.labels,
+    required this.kevin,
+    this.hasAttachment = false,
+    this.triage,
+    this.quickAction,
+  });
+  final String id, accountId, subject, snippet;
+  final List<Address> participants;
+  final DateTime lastDate;
+  final bool unread, starred, hasAttachment;
+  final int messageCount;
+  final List<String> labels;
+  final KevinMark kevin;
+  final Triage? triage;
+  final QuickAction? quickAction;
+
+  factory ThreadSummary.fromJson(Map<String, dynamic> j) => ThreadSummary(
+        id: j['id'] as String,
+        accountId: j['account_id'] as String,
+        subject: j['subject'] as String,
+        participants: _list(j['participants'], Address.fromJson),
+        snippet: j['snippet'] as String,
+        lastDate: _date(j['last_date']),
+        unread: j['unread'] as bool,
+        starred: j['starred'] as bool,
+        hasAttachment: (j['has_attachment'] as bool?) ?? false,
+        messageCount: j['message_count'] as int,
+        labels: _strings(j['labels']),
+        kevin: KevinMark.fromJson(j['kevin'] as Map<String, dynamic>),
+        triage: j['triage'] == null ? null : Triage.fromJson(j['triage'] as Map<String, dynamic>),
+        quickAction: j['quick_action'] == null
+            ? null
+            : QuickAction.fromJson(j['quick_action'] as Map<String, dynamic>),
+      );
+}
+
+class ThreadPage {
+  const ThreadPage({required this.threads, this.nextCursor});
+  final List<ThreadSummary> threads;
+  final String? nextCursor;
+
+  factory ThreadPage.fromJson(Map<String, dynamic> j) => ThreadPage(
+        threads: _list(j['threads'], ThreadSummary.fromJson),
+        nextCursor: j['next_cursor'] as String?,
+      );
+}
+
+class Link {
+  const Link({required this.text, required this.href, required this.mismatch, this.host});
+  final String text, href;
+  final String? host;
+  final bool mismatch;
+
+  factory Link.fromJson(Map<String, dynamic> j) => Link(
+        text: j['text'] as String,
+        href: j['href'] as String,
+        host: j['host'] as String?,
+        mismatch: j['mismatch'] as bool,
+      );
+}
+
+class Attachment {
+  const Attachment({required this.id, required this.filename, required this.contentType, required this.size});
+  final String id, filename, contentType;
+  final int size;
+
+  factory Attachment.fromJson(Map<String, dynamic> j) => Attachment(
+        id: j['id'] as String,
+        filename: j['filename'] as String,
+        contentType: j['content_type'] as String,
+        size: j['size'] as int,
+      );
+}
+
+class Message {
+  const Message({
+    required this.id,
+    required this.threadId,
+    required this.accountId,
+    required this.from,
+    required this.to,
+    required this.cc,
+    required this.date,
+    required this.subject,
+    required this.bodyText,
+    required this.links,
+    required this.attachments,
+    required this.seen,
+    required this.starred,
+    required this.labels,
+    required this.kevin,
+    this.bodyHtml,
+    this.remoteImages = 0,
+    this.senderVerified = false,
+  });
+  final String id, threadId, accountId, subject, bodyText;
+  final Address from;
+  final List<Address> to, cc;
+  final DateTime date;
+  /// Sanitized HTML. Render it only with scripts off: on the web, a sandboxed
+  /// iframe without allow-scripts or allow-same-origin, with the CSP
+  /// "default-src 'none'; style-src 'unsafe-inline'; img-src data:"; on
+  /// Android, JavaScript off and no network. See body_html in openapi.yaml.
+  final String? bodyHtml;
+  final int remoteImages;
+  final List<Link> links;
+  final List<Attachment> attachments;
+  final bool seen, starred, senderVerified;
+  final List<String> labels;
+  final KevinMark kevin;
+
+  factory Message.fromJson(Map<String, dynamic> j) => Message(
+        id: j['id'] as String,
+        threadId: j['thread_id'] as String,
+        accountId: j['account_id'] as String,
+        from: Address.fromJson(j['from'] as Map<String, dynamic>),
+        to: _list(j['to'], Address.fromJson),
+        cc: _list(j['cc'], Address.fromJson),
+        date: _date(j['date']),
+        subject: j['subject'] as String,
+        bodyText: j['body_text'] as String,
+        bodyHtml: j['body_html'] as String?,
+        remoteImages: (j['remote_images'] as int?) ?? 0,
+        links: _list(j['links'], Link.fromJson),
+        attachments: _list(j['attachments'], Attachment.fromJson),
+        seen: j['seen'] as bool,
+        starred: j['starred'] as bool,
+        labels: _strings(j['labels']),
+        kevin: KevinMark.fromJson(j['kevin'] as Map<String, dynamic>),
+        senderVerified: (j['sender_verified'] as bool?) ?? false,
+      );
+}
+
+/// Kevin's words (summaries, replies, drafts, answers) and mail text are
+/// shown as plain text only: never as HTML, Markdown or tappable links.
+class KevinSummary {
+  const KevinSummary({required this.points, required this.messageCount, required this.madeAt, this.asksYou});
+  final List<String> points;
+  final String? asksYou;
+  final int messageCount;
+  final DateTime madeAt;
+
+  factory KevinSummary.fromJson(Map<String, dynamic> j) => KevinSummary(
+        points: _strings(j['points']),
+        asksYou: j['asks_you'] as String?,
+        messageCount: j['message_count'] as int,
+        madeAt: _date(j['made_at']),
+      );
+}
+
+class Thread {
+  const Thread({
+    required this.id,
+    required this.accountId,
+    required this.subject,
+    required this.labels,
+    required this.messages,
+    this.summary,
+  });
+  final String id, accountId, subject;
+  final List<String> labels;
+  final List<Message> messages;
+  final KevinSummary? summary;
+
+  factory Thread.fromJson(Map<String, dynamic> j) => Thread(
+        id: j['id'] as String,
+        accountId: j['account_id'] as String,
+        subject: j['subject'] as String,
+        labels: _strings(j['labels']),
+        messages: _list(j['messages'], Message.fromJson),
+        summary: j['summary'] == null
+            ? null
+            : KevinSummary.fromJson(j['summary'] as Map<String, dynamic>),
+      );
+}
+
+class Settings {
+  const Settings({
+    required this.backgroundReading,
+    required this.spamProtection,
+    required this.briefing,
+    required this.briefingTime,
+    required this.theme,
+  });
+  final bool backgroundReading, spamProtection, briefing;
+  final String briefingTime; // "08:00"
+  final String theme; // system | light | dark
+
+  factory Settings.fromJson(Map<String, dynamic> j) => Settings(
+        backgroundReading: j['background_reading'] as bool,
+        spamProtection: j['spam_protection'] as bool,
+        briefing: j['briefing'] as bool,
+        briefingTime: j['briefing_time'] as String,
+        theme: j['theme'] as String,
+      );
+  Map<String, dynamic> toJson() => {
+        'background_reading': backgroundReading,
+        'spam_protection': spamProtection,
+        'briefing': briefing,
+        'briefing_time': briefingTime,
+        'theme': theme,
+      };
+}
+
+class Connection {
+  const Connection({required this.tlsGroup, required this.postQuantum, required this.via});
+  final String tlsGroup;
+  final bool postQuantum;
+  final String via; // home | vpn
+
+  factory Connection.fromJson(Map<String, dynamic> j) => Connection(
+        tlsGroup: j['tls_group'] as String,
+        postQuantum: j['post_quantum'] as bool,
+        via: j['via'] as String,
+      );
+}
+
+/// One server-sent event. Ids and marks only; the app refetches what changed.
+class MailEvent {
+  const MailEvent({required this.id, required this.type, required this.at, this.accountId, this.threadId, this.messageId, this.mark});
+  final String id, type;
+  final DateTime at;
+  final String? accountId, threadId, messageId;
+  final KevinMark? mark;
+
+  factory MailEvent.fromJson(Map<String, dynamic> j) => MailEvent(
+        id: j['id'] as String,
+        type: j['type'] as String,
+        at: _date(j['at']),
+        accountId: j['account_id'] as String?,
+        threadId: j['thread_id'] as String?,
+        messageId: j['message_id'] as String?,
+        mark: j['mark'] == null ? null : KevinMark.fromJson(j['mark'] as Map<String, dynamic>),
+      );
+}
+
+// Added for the screens: accounts, drafts and sending, search, the
+// briefing, proofread fixes and Ask your inbox.
+
+enum ProviderKind { gmail, imap, protonBridge }
+
+/// Unknown kinds read as imap, so a newer server never breaks /v1/me.
+ProviderKind _kind(Object? v) => v == 'proton_bridge'
+    ? ProviderKind.protonBridge
+    : ProviderKind.values.asNameMap()[v] ?? ProviderKind.imap;
+String _kindJson(ProviderKind k) => k == ProviderKind.protonBridge ? 'proton_bridge' : k.name;
+
+enum AccountStatus { syncing, connected, loginFailed, offline }
+
+class Account {
+  const Account({
+    required this.id,
+    required this.kind,
+    required this.email,
+    required this.displayName,
+    required this.status,
+    this.lastSync,
+    this.providerTlsGroup,
+  });
+  final String id, email, displayName;
+  final ProviderKind kind;
+  final AccountStatus status;
+  final DateTime? lastSync;
+  final String? providerTlsGroup;
+
+  factory Account.fromJson(Map<String, dynamic> j) => Account(
+        id: j['id'] as String,
+        kind: _kind(j['kind']),
+        email: j['email'] as String,
+        displayName: j['display_name'] as String,
+        // Unknown statuses read as offline, so a newer server never breaks /v1/me.
+        status: j['status'] == 'login_failed'
+            ? AccountStatus.loginFailed
+            : AccountStatus.values.asNameMap()[j['status']] ?? AccountStatus.offline,
+        lastSync: j['last_sync'] == null ? null : _date(j['last_sync']),
+        providerTlsGroup: j['provider_tls_group'] as String?,
+      );
+}
+
+class Me {
+  const Me({required this.userId, required this.name, required this.accounts});
+  final String userId, name;
+  final List<Account> accounts;
+
+  factory Me.fromJson(Map<String, dynamic> j) {
+    final user = j['user'] as Map<String, dynamic>;
+    return Me(
+      userId: user['id'] as String,
+      name: user['name'] as String,
+      accounts: _list(j['accounts'], Account.fromJson),
+    );
+  }
+}
+
+/// A new mail account. The password is an app password; it is sent once and
+/// never comes back.
+class AccountCreate {
+  const AccountCreate({
+    required this.kind,
+    required this.email,
+    required this.displayName,
+    required this.username,
+    required this.password,
+    this.imapHost,
+    this.imapPort = 993,
+    this.smtpHost,
+    this.smtpPort = 465,
+  });
+  final ProviderKind kind;
+  final String email, displayName, username, password;
+  final String? imapHost, smtpHost;
+  final int imapPort, smtpPort;
+
+  Map<String, dynamic> toJson() => {
+        'kind': _kindJson(kind),
+        'email': email,
+        'display_name': displayName,
+        'username': username,
+        'password': password,
+        if (imapHost != null) 'imap_host': imapHost,
+        'imap_port': imapPort,
+        if (smtpHost != null) 'smtp_host': smtpHost,
+        'smtp_port': smtpPort,
+      };
+}
+
+/// A message being written: what the API calls Outgoing.
+class Outgoing {
+  const Outgoing({
+    required this.accountId,
+    required this.to,
+    required this.subject,
+    required this.bodyText,
+    this.cc = const [],
+    this.bcc = const [],
+    this.inReplyTo,
+    this.forwardOf,
+    this.uploads = const [],
+    this.draftId,
+  });
+  final String accountId, subject, bodyText;
+  final List<Address> to, cc, bcc;
+  final String? inReplyTo, forwardOf, draftId;
+  final List<String> uploads;
+
+  factory Outgoing.fromJson(Map<String, dynamic> j) => Outgoing(
+        accountId: j['account_id'] as String,
+        to: _list(j['to'], Address.fromJson),
+        cc: _list(j['cc'], Address.fromJson),
+        bcc: _list(j['bcc'], Address.fromJson),
+        subject: j['subject'] as String,
+        bodyText: j['body_text'] as String,
+        inReplyTo: j['in_reply_to'] as String?,
+        forwardOf: j['forward_of'] as String?,
+        uploads: _strings(j['uploads']),
+        draftId: j['draft_id'] as String?,
+      );
+  Map<String, dynamic> toJson() => {
+        'account_id': accountId,
+        'to': [for (final a in to) a.toJson()],
+        if (cc.isNotEmpty) 'cc': [for (final a in cc) a.toJson()],
+        if (bcc.isNotEmpty) 'bcc': [for (final a in bcc) a.toJson()],
+        'subject': subject,
+        'body_text': bodyText,
+        if (inReplyTo != null) 'in_reply_to': inReplyTo,
+        if (forwardOf != null) 'forward_of': forwardOf,
+        if (uploads.isNotEmpty) 'uploads': uploads,
+        if (draftId != null) 'draft_id': draftId,
+      };
+}
+
+class Draft {
+  const Draft({required this.id, required this.outgoing, required this.savedAt});
+  final String id;
+  final Outgoing outgoing;
+  final DateTime savedAt;
+
+  factory Draft.fromJson(Map<String, dynamic> j) => Draft(
+        id: j['id'] as String,
+        outgoing: Outgoing.fromJson(j['outgoing'] as Map<String, dynamic>),
+        savedAt: _date(j['saved_at']),
+      );
+}
+
+class MessageRef {
+  const MessageRef({required this.messageId, required this.threadId, required this.subject, required this.from, required this.date});
+  final String messageId, threadId, subject;
+  final Address from;
+  final DateTime date;
+
+  factory MessageRef.fromJson(Map<String, dynamic> j) => MessageRef(
+        messageId: j['message_id'] as String,
+        threadId: j['thread_id'] as String,
+        subject: j['subject'] as String,
+        from: Address.fromJson(j['from'] as Map<String, dynamic>),
+        date: _date(j['date']),
+      );
+}
+
+class SearchHit {
+  const SearchHit({required this.ref, required this.snippet, this.highlights = const []});
+  final MessageRef ref;
+  final String snippet;
+
+  /// [start, end) character ranges in [snippet] to bold.
+  final List<(int, int)> highlights;
+
+  factory SearchHit.fromJson(Map<String, dynamic> j) => SearchHit(
+        ref: MessageRef.fromJson(j['ref'] as Map<String, dynamic>),
+        snippet: j['snippet'] as String,
+        highlights: [
+          for (final r in (j['highlights'] as List?) ?? const [])
+            ((r as List)[0] as int, r[1] as int),
+        ],
+      );
+}
+
+class SearchPage {
+  const SearchPage({required this.hits, this.nextCursor});
+  final List<SearchHit> hits;
+  final String? nextCursor;
+
+  factory SearchPage.fromJson(Map<String, dynamic> j) => SearchPage(
+        hits: _list(j['hits'], SearchHit.fromJson),
+        nextCursor: j['next_cursor'] as String?,
+      );
+}
+
+class Briefing {
+  const Briefing({required this.madeAt, required this.text, required this.needsYou, required this.canWait, required this.spam});
+  final DateTime madeAt;
+  final String text;
+  final int needsYou, canWait, spam;
+
+  factory Briefing.fromJson(Map<String, dynamic> j) => Briefing(
+        madeAt: _date(j['made_at']),
+        text: j['text'] as String,
+        needsYou: j['needs_you'] as int,
+        canWait: j['can_wait'] as int,
+        spam: j['spam'] as int,
+      );
+}
+
+/// One proofread fix: replace text[start, end) with [replacement].
+class Fix {
+  const Fix({required this.start, required this.end, required this.original, required this.replacement, this.why});
+  final int start, end;
+  final String original, replacement;
+  final String? why;
+
+  factory Fix.fromJson(Map<String, dynamic> j) => Fix(
+        start: j['start'] as int,
+        end: j['end'] as int,
+        original: j['original'] as String,
+        replacement: j['replacement'] as String,
+        why: j['why'] as String?,
+      );
+}
+
+class AskAnswer {
+  const AskAnswer({required this.answer, required this.sources});
+  final String answer;
+  final List<MessageRef> sources;
+
+  factory AskAnswer.fromJson(Map<String, dynamic> j) => AskAnswer(
+        answer: j['answer'] as String,
+        sources: _list(j['sources'], MessageRef.fromJson),
+      );
+}

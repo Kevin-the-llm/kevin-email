@@ -1,0 +1,385 @@
+// The real MailApi: HTTPS to the mail service, with Kevin's login, as
+// shared/api/openapi.yaml says.
+//
+//  * Every call carries "Authorization: Bearer <token>". A 401 renews the
+//    token once and repeats the call; a second 401 is SignInAgain.
+//  * A POST is repeated only after that 401: the server did not act on it.
+//  * 503 login_check_down is MailRefused with the server's words; any other
+//    503 from a Kevin call is KevinBusy. 501 is NotBuiltYet; 400, 413, 422
+//    and 502 are MailRefused with the server's words (written to show).
+//    Any other error is MailError; its words are not shown.
+//  * The first page of each view and each opened thread are kept in the
+//    sealed cache. When home can't be reached they come from there, and
+//    [offline] says so.
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:flutter/foundation.dart';
+
+import 'home_http.dart';
+import 'kevin_login.dart';
+import 'mail_api.dart';
+import 'mail_cache.dart';
+import 'models.dart';
+import 'sse.dart';
+
+/// A refusal that is not one of the named ones. Not for the person's eyes.
+class MailError implements Exception {
+  const MailError(this.status);
+  final int status;
+  @override
+  String toString() => 'MailError($status)';
+}
+
+const _viewNames = {
+  MailView.forYou: 'for_you',
+  MailView.all: 'all',
+  MailView.unread: 'unread',
+  MailView.starred: 'starred',
+  MailView.sent: 'sent',
+  MailView.drafts: 'drafts',
+  MailView.kevinSpam: 'kevin_spam',
+};
+
+String _date(DateTime d) =>
+    '${d.year.toString().padLeft(4, '0')}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
+
+class HttpMailApi implements MailApi {
+  HttpMailApi({
+    required this.base,
+    required this.http,
+    required this.login,
+    this.cache,
+  });
+
+  /// "https://mail.example.com" (no slash at the end).
+  final String base;
+  final HomeHttp http;
+  final KevinLogin login;
+  final MailCache? cache;
+
+  /// True while what the screens see came from the cache.
+  final offline = ValueNotifier<bool>(false);
+
+  /// The live connection's state, for Settings and debug reports.
+  final live = LiveStats();
+
+  /// Calls made and how they ended, for debug reports. No paths with ids.
+  final counts = <String, int>{};
+
+  void _count(String what) => counts[what] = (counts[what] ?? 0) + 1;
+
+  Uri _url(String path, [Map<String, String?> query = const {}]) {
+    final q = {
+      for (final e in query.entries)
+        if (e.value != null) e.key: e.value!,
+    };
+    return Uri.parse('$base$path').replace(queryParameters: q.isEmpty ? null : q);
+  }
+
+  static String _id(String id) => Uri.encodeComponent(id);
+
+  /// One call. Gives the response body, or throws.
+  Future<String> _call(
+    String method,
+    String path, {
+    Map<String, String?> query = const {},
+    Object? body,
+    bool kevin = false,
+    Duration timeout = const Duration(seconds: 30),
+  }) async {
+    final url = _url(path, query);
+    final text = body == null ? null : jsonEncode(body);
+    Future<HomeResponse> once(String token) => http.send(method, url,
+        headers: {
+          'Accept': 'application/json',
+          'Authorization': 'Bearer $token',
+        },
+        body: text,
+        timeout: timeout);
+
+    HomeResponse res;
+    try {
+      var token = await login.token();
+      res = await once(token);
+      if (res.status == 401) {
+        login.tokenRefused(token);
+        token = await login.renew();
+        res = await once(token);
+      }
+    } on NotHome {
+      _count('not_home');
+      rethrow;
+    }
+    _count('${res.status ~/ 100}xx');
+    final s = res.status;
+    if (s >= 200 && s < 300) {
+      offline.value = false;
+      return res.body;
+    }
+    if (s == 401) throw const SignInAgain();
+    if (s == 503) throw _busyProblem(res.body, kevin: kevin);
+    if (s == 501) throw const NotBuiltYet();
+    if (s == 422 || s == 502 || s == 400 || s == 413) {
+      throw MailRefused(_errorWords(res.body) ?? 'That did not work.');
+    }
+    throw MailError(s);
+  }
+
+  static const _loginCheckWords =
+      "Can't check your login right now. Try again in a minute.";
+
+  /// What a 503 means, from the body's code. login_check_down is never a
+  /// sign-out: the login is kept and the person tries again. On a Kevin
+  /// call, kevin_busy, no code or an unknown code all mean Kevin is busy.
+  static Exception _busyProblem(String body, {required bool kevin}) {
+    final code = _errorField(body, 'code');
+    if (code == 'login_check_down') {
+      return MailRefused(_errorWords(body) ?? _loginCheckWords);
+    }
+    if (kevin) return const KevinBusy();
+    return const MailError(503);
+  }
+
+  static String? _errorWords(String body) => _errorField(body, 'error');
+
+  /// One string field of the API's Error JSON, or null.
+  static String? _errorField(String body, String field) {
+    try {
+      final json = jsonDecode(body);
+      if (json is Map && json[field] is String) return json[field] as String;
+    } catch (_) {}
+    return null;
+  }
+
+  static Map<String, dynamic> _obj(String body) =>
+      jsonDecode(body) as Map<String, dynamic>;
+
+  // ----- Mail -----
+
+  @override
+  Future<ThreadPage> threads(MailView view, {String? account, String? cursor}) async {
+    final name = _viewNames[view]!;
+    try {
+      final body = await _call('GET', '/v1/threads',
+          query: {'view': name, 'account': account, 'cursor': cursor});
+      if (cursor == null) await cache?.putPage(name, body, account: account);
+      return ThreadPage.fromJson(_obj(body));
+    } on NotHome {
+      final kept = cursor == null ? await cache?.page(name, account: account) : null;
+      if (kept == null) rethrow;
+      offline.value = true;
+      // No next page while away: it would need home.
+      final page = ThreadPage.fromJson(_obj(kept));
+      return ThreadPage(threads: page.threads);
+    }
+  }
+
+  /// The kept first page of [view], with no call home. For showing the
+  /// inbox at once, before [threads] answers.
+  Future<ThreadPage?> keptThreads(MailView view, {String? account}) async {
+    final kept = await cache?.page(_viewNames[view]!, account: account);
+    return kept == null ? null : ThreadPage(threads: ThreadPage.fromJson(_obj(kept)).threads);
+  }
+
+  @override
+  Future<Thread> thread(String threadId) async {
+    try {
+      final body = await _call('GET', '/v1/threads/${_id(threadId)}');
+      await cache?.putThread(threadId, body);
+      return Thread.fromJson(_obj(body));
+    } on NotHome {
+      final kept = await cache?.thread(threadId);
+      if (kept == null) rethrow;
+      offline.value = true;
+      return Thread.fromJson(_obj(kept));
+    } on MailError catch (e) {
+      if (e.status == 404) await cache?.dropThread(threadId);
+      rethrow;
+    }
+  }
+
+  @override
+  Future<ThreadSummary> act(String threadId, String action, {String? label}) async =>
+      ThreadSummary.fromJson(_obj(await _call(
+          'POST', '/v1/threads/${_id(threadId)}/actions',
+          body: {'action': action, 'label': ?label})));
+
+  @override
+  Future<KevinMark> verdict(String messageId, String verdict) async =>
+      KevinMark.fromJson(_obj(await _call(
+          'POST', '/v1/messages/${_id(messageId)}/verdict',
+          body: {'verdict': verdict})));
+
+  // ----- Kevin (made at home; a slow GPU can take a while) -----
+
+  static const _kevinWait = Duration(seconds: 120);
+
+  @override
+  Future<KevinSummary> summarize(String threadId) async =>
+      KevinSummary.fromJson(_obj(await _call('POST', '/v1/kevin/summary',
+          body: {'thread_id': threadId}, kevin: true, timeout: _kevinWait)));
+
+  @override
+  Future<List<String>> suggestReplies(String threadId) async {
+    final j = _obj(await _call('POST', '/v1/kevin/replies',
+        body: {'thread_id': threadId}, kevin: true, timeout: _kevinWait));
+    return ((j['replies'] as List?) ?? const []).cast<String>();
+  }
+
+  @override
+  Future<String> write(String instruction,
+      {String? prompt, String? draft, String? threadId}) async {
+    final j = _obj(await _call('POST', '/v1/kevin/write',
+        body: {
+          'instruction': instruction,
+          'prompt': ?prompt,
+          'draft': ?draft,
+          'thread_id': ?threadId,
+        },
+        kevin: true,
+        timeout: _kevinWait));
+    return j['text'] as String;
+  }
+
+  @override
+  Future<List<Map<String, dynamic>>> proofread(String text) async {
+    final j = _obj(await _call('POST', '/v1/kevin/proofread',
+        body: {'text': text}, kevin: true, timeout: _kevinWait));
+    return ((j['fixes'] as List?) ?? const []).cast<Map<String, dynamic>>();
+  }
+
+  @override
+  Future<AskAnswer> ask(String question, {String? account}) async =>
+      AskAnswer.fromJson(_obj(await _call('POST', '/v1/kevin/ask',
+          body: {'question': question, 'account': ?account},
+          kevin: true,
+          timeout: _kevinWait)));
+
+  @override
+  Future<Briefing?> briefing() async {
+    try {
+      return Briefing.fromJson(_obj(await _call('GET', '/v1/briefing')));
+    } on MailError catch (e) {
+      if (e.status == 404) return null;
+      rethrow;
+    }
+  }
+
+  // ----- Settings and the person -----
+
+  @override
+  Future<Settings> settings() async =>
+      Settings.fromJson(_obj(await _call('GET', '/v1/settings')));
+
+  @override
+  Future<Settings> saveSettings(Settings settings) async => Settings.fromJson(
+      _obj(await _call('PUT', '/v1/settings', body: settings.toJson())));
+
+  @override
+  Future<Connection> connection() async =>
+      Connection.fromJson(_obj(await _call('GET', '/v1/connection')));
+
+  @override
+  Future<Me> me() async => Me.fromJson(_obj(await _call('GET', '/v1/me')));
+
+  @override
+  Future<Account> addAccount(AccountCreate account) async => Account.fromJson(
+      _obj(await _call('POST', '/v1/accounts', body: account.toJson(), timeout: const Duration(seconds: 60))));
+
+  @override
+  Future<void> removeAccount(String accountId) async {
+    await _call('DELETE', '/v1/accounts/${_id(accountId)}');
+  }
+
+  // ----- Writing -----
+
+  @override
+  Future<Draft> saveDraft(Outgoing outgoing, {String? draftId}) async =>
+      Draft.fromJson(_obj(await (draftId == null
+          ? _call('POST', '/v1/drafts', body: outgoing.toJson())
+          : _call('PUT', '/v1/drafts/${_id(draftId)}', body: outgoing.toJson()))));
+
+  @override
+  Future<void> deleteDraft(String draftId) async {
+    await _call('DELETE', '/v1/drafts/${_id(draftId)}');
+  }
+
+  /// What the person sees when a send got no answer: it may have gone.
+  static const maybeSent =
+      'No answer from home while sending. It may have gone: look in Sent '
+      'before you send it again.';
+
+  @override
+  Future<String> send(Outgoing outgoing) async {
+    final String body;
+    try {
+      body = await _call('POST', '/v1/send',
+          body: outgoing.toJson(), timeout: const Duration(seconds: 90));
+    } on NoAnswer {
+      // Not "can't reach home": the mail may be out, and a second tap would
+      // send it twice.
+      throw const MailRefused(maybeSent);
+    }
+    return _obj(body)['message_id'] as String;
+  }
+
+  @override
+  Future<SearchPage> search(
+    String q, {
+    String? account,
+    String? from,
+    DateTime? after,
+    DateTime? before,
+    bool? hasAttachment,
+    String? label,
+    String? cursor,
+  }) async =>
+      SearchPage.fromJson(_obj(await _call('GET', '/v1/search', query: {
+        'q': q,
+        'account': account,
+        'from': from,
+        'after': after == null ? null : _date(after),
+        'before': before == null ? null : _date(before),
+        'has_attachment': hasAttachment?.toString(),
+        'label': label,
+        'cursor': cursor,
+      })));
+
+  // ----- The live connection -----
+
+  Stream<MailEvent>? _events;
+
+  /// One connection however many listen; it closes when the last one goes.
+  @override
+  Stream<MailEvent> events() => _events ??= liveEvents(
+        stats: live,
+        renew: () async {
+          await login.renew();
+        },
+        open: (lastId) async {
+          final token = await login.token();
+          final s = await http.stream(_url('/v1/events'), headers: {
+            'Accept': 'text/event-stream',
+            'Cache-Control': 'no-cache',
+            'Authorization': 'Bearer $token',
+            'Last-Event-ID': ?lastId,
+          });
+          if (s.status == 401) login.tokenRefused(token);
+          return (s.status, utf8Chunks(s.body), s.cancel);
+        },
+      )
+          .map((e) {
+            try {
+              return MailEvent.fromJson(jsonDecode(e.data) as Map<String, dynamic>);
+            } catch (_) {
+              return null;
+            }
+          })
+          .where((e) => e != null)
+          .cast<MailEvent>()
+          .asBroadcastStream(onCancel: (sub) {
+            sub.cancel();
+            _events = null;
+          });
+}

@@ -1,0 +1,373 @@
+// Settings: mail accounts, Kevin's switches, the briefing time, the
+// "Secure" connection row and theme.
+import 'package:flutter/material.dart';
+
+import '../data/mail_api.dart';
+import '../data/models.dart';
+import 'look.dart';
+import 'sign_in.dart';
+import 'widgets.dart';
+
+class SettingsScreen extends StatelessWidget {
+  const SettingsScreen({super.key, required this.api, this.onSettings});
+  final MailApi api;
+
+  /// The app re-themes when this fires.
+  final ValueChanged<Settings>? onSettings;
+
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    body: SafeArea(
+      child: SettingsView(
+        api: api,
+        onSettings: onSettings,
+
+        onBack: () => Navigator.of(context).maybePop(),
+      ),
+    ),
+  );
+}
+
+class SettingsView extends StatefulWidget {
+  const SettingsView({super.key, required this.api, this.onSettings, this.onBack});
+  final MailApi api;
+  final ValueChanged<Settings>? onSettings;
+  final VoidCallback? onBack;
+
+  @override
+  State<SettingsView> createState() => _SettingsViewState();
+}
+
+class _SettingsViewState extends State<SettingsView> {
+  Settings? _s;
+  Me? _me;
+  Connection? _conn;
+  bool _connFailed = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    final s = await guarded(context, () => widget.api.settings());
+    if (!mounted) return;
+    final me = await guarded(context, () => widget.api.me());
+    if (!mounted) return;
+    setState(() {
+      _s = s ?? _s;
+      _me = me ?? _me;
+    });
+    try {
+      final c = await widget.api.connection();
+      if (mounted) setState(() => _conn = c);
+    } catch (_) {
+      if (mounted) setState(() => _connFailed = true);
+    }
+  }
+
+  Future<void> _save(Settings next) async {
+    final before = _s;
+    setState(() => _s = next);
+    final saved = await guarded(context, () => widget.api.saveSettings(next));
+    if (!mounted) return;
+    if (saved == null) {
+      setState(() => _s = before);
+      return;
+    }
+    setState(() => _s = saved);
+    widget.onSettings?.call(saved);
+  }
+
+  Settings _with({bool? backgroundReading, bool? spamProtection, bool? briefing, String? briefingTime, String? theme}) {
+    final s = _s!;
+    return Settings(
+      backgroundReading: backgroundReading ?? s.backgroundReading,
+      spamProtection: spamProtection ?? s.spamProtection,
+      briefing: briefing ?? s.briefing,
+      briefingTime: briefingTime ?? s.briefingTime,
+      theme: theme ?? s.theme,
+    );
+  }
+
+  Future<void> _pickTime() async {
+    final parts = _s!.briefingTime.split(':');
+    final picked = await showTimePicker(
+      context: context,
+      initialTime: TimeOfDay(hour: int.tryParse(parts.first) ?? 8, minute: int.tryParse(parts.last) ?? 0),
+      helpText: 'Daily briefing time',
+    );
+    if (picked == null) return;
+    String two(int n) => n.toString().padLeft(2, '0');
+    _save(_with(briefing: true, briefingTime: '${two(picked.hour)}:${two(picked.minute)}'));
+  }
+
+  Future<void> _addAccount() async {
+    final added = await Navigator.of(
+      context,
+    ).push<Account>(MaterialPageRoute(builder: (_) => AddAccountScreen(api: widget.api)));
+    if (added != null) _load();
+  }
+
+  Future<void> _remove(Account a) async {
+    final sure = await showDialog<bool>(
+      context: context,
+      builder: (c) => AlertDialog(
+        title: Text('Remove ${a.displayName}?'),
+        content: const Text(
+          "Kevin Email forgets this account and its copy of the mail. Your mail at the provider isn't touched.",
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Keep it')),
+          FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('Remove')),
+        ],
+      ),
+    );
+    if (sure != true || !mounted) return;
+    await guarded(context, () => widget.api.removeAccount(a.id));
+    _load();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.mail;
+    final s = _s;
+    return Column(
+      children: [
+        SizedBox(
+          height: 56,
+          child: Row(
+            children: [
+              if (widget.onBack != null) BackButton(onPressed: widget.onBack) else const SizedBox(width: 16),
+              Semantics(
+                header: true,
+                child: Text(
+                  'Settings',
+                  style: TextStyle(fontSize: 21, fontWeight: FontWeight.w800, color: p.ink),
+                ),
+              ),
+            ],
+          ),
+        ),
+        Expanded(
+          child: s == null
+              ? Center(child: CircularProgressIndicator(color: p.accent))
+              : ListView(
+                  padding: const EdgeInsets.only(bottom: 24),
+                  children: [
+                    const SectionTitle('Mail accounts'),
+                    _group([
+                      for (final a in _me?.accounts ?? const <Account>[]) _accountRow(a),
+                      _row(
+                        leading: CircleAvatar(
+                          radius: 18,
+                          backgroundColor: p.chip,
+                          child: Icon(Icons.add, color: p.chipInk),
+                        ),
+                        title: 'Add Gmail or another IMAP account',
+                        titleColor: p.accent,
+                        onTap: _addAccount,
+                      ),
+                      _row(
+                        leading: CircleAvatar(
+                          radius: 18,
+                          backgroundColor: p.edge,
+                          child: Text(
+                            'P',
+                            style: TextStyle(color: p.soft, fontWeight: FontWeight.w800),
+                          ),
+                        ),
+                        title: 'Proton Mail',
+                        titleColor: p.soft,
+                        trailing: const Pill('Coming later', kind: PillKind.plain),
+                      ),
+                    ]),
+                    const SectionTitle('Kevin'),
+                    _group([
+                      _switch(
+                        'Read new mail in the background',
+                        'Sorts For you and finds to-dos.',
+                        s.backgroundReading,
+                        (v) => _save(_with(backgroundReading: v)),
+                      ),
+                      _switch(
+                        'Spam and phishing protection',
+                        'Moves spam to Kevin/Spam. Never deletes.',
+                        s.spamProtection,
+                        (v) => _save(_with(spamProtection: v)),
+                      ),
+                      _row(
+                        title: 'Daily briefing',
+                        subtitle: 'A short summary at the top of For you.',
+                        trailing: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            SoftButton(label: s.briefing ? briefingClock(s.briefingTime) : 'Off', onPressed: _pickTime),
+                            Switch(
+                              value: s.briefing,
+                              onChanged: (v) => _save(_with(briefing: v)),
+                            ),
+                          ],
+                        ),
+                      ),
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(16, 6, 16, 14),
+                        child: Row(
+                          children: [
+                            const KevinOctopus(size: 24),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: Text(
+                                'Kevin runs on your home server only. Your mail is never sent to a cloud AI.',
+                                style: TextStyle(fontSize: 13, color: p.soft, fontWeight: FontWeight.w600),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ]),
+                    const SectionTitle('Security and app'),
+                    _group([
+                      _connectionRow(),
+                      _row(
+                        title: 'Theme',
+                        trailing: SegmentedButton<String>(
+                          showSelectedIcon: false,
+                          segments: const [
+                            ButtonSegment(value: 'system', label: Text('System')),
+                            ButtonSegment(value: 'light', label: Text('Light')),
+                            ButtonSegment(value: 'dark', label: Text('Dark')),
+                          ],
+                          selected: {s.theme},
+                          onSelectionChanged: (v) => _save(_with(theme: v.first)),
+                        ),
+                      ),
+
+                    ]),
+                  ],
+                ),
+        ),
+      ],
+    );
+  }
+
+  Widget _group(List<Widget> rows) => MailCard(
+    padding: EdgeInsets.zero,
+    margin: const EdgeInsets.fromLTRB(12, 4, 12, 8),
+    child: Column(
+      children: [
+        for (final (i, r) in rows.indexed) ...[
+          if (i > 0) Divider(height: 1, color: context.mail.edge, indent: 16, endIndent: 16),
+          r,
+        ],
+      ],
+    ),
+  );
+
+  Widget _row({
+    Widget? leading,
+    required String title,
+    String? subtitle,
+    Widget? trailing,
+    VoidCallback? onTap,
+    Color? titleColor,
+  }) {
+    final p = context.mail;
+    return InkWell(
+      onTap: onTap,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(minHeight: 56),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+          child: Row(
+            children: [
+              if (leading != null) ...[leading, const SizedBox(width: 12)],
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      title,
+                      style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: titleColor ?? p.ink),
+                    ),
+                    if (subtitle != null) Text(subtitle, style: TextStyle(fontSize: 12.5, color: p.soft)),
+                  ],
+                ),
+              ),
+              ?trailing,
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _switch(String title, String subtitle, bool value, ValueChanged<bool> onChanged) => MergeSemantics(
+    child: _row(
+      title: title,
+      subtitle: subtitle,
+      trailing: Switch(value: value, onChanged: onChanged),
+      onTap: () => onChanged(!value),
+    ),
+  );
+
+  Widget _accountRow(Account a) {
+    final p = context.mail;
+    final ago = a.lastSync == null ? '' : ' Synced ${_ago(a.lastSync!)}.';
+    final (status, kind) = switch (a.status) {
+      AccountStatus.connected => ('Connected', PillKind.good),
+      AccountStatus.syncing => ('Syncing', PillKind.kevin),
+      AccountStatus.loginFailed => ('Sign in again', PillKind.danger),
+      AccountStatus.offline => ('Offline', PillKind.danger),
+    };
+    return _row(
+      leading: Avatar(Address(email: a.email, name: a.displayName), size: 36),
+      title: a.displayName,
+      subtitle: '${a.kind == ProviderKind.protonBridge ? 'Proton Bridge' : 'IMAP'}, app password.$ago',
+      trailing: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Pill(status, kind: kind),
+          PopupMenuButton<String>(
+            tooltip: 'More for ${a.displayName}',
+            icon: Icon(Icons.more_vert, color: p.soft),
+            onSelected: (_) => _remove(a),
+            itemBuilder: (_) => const [PopupMenuItem(value: 'remove', child: Text('Remove account'))],
+          ),
+        ],
+      ),
+    );
+  }
+
+  String _ago(DateTime t) {
+    final d = mailNow().difference(t);
+    if (d.inMinutes < 1) return 'just now';
+    if (d.inMinutes < 60) return '${d.inMinutes} min ago';
+    if (d.inHours < 24) return '${d.inHours} h ago';
+    return shortDate(t);
+  }
+
+  Widget _connectionRow() {
+    final c = _conn;
+    final via = c?.via == 'vpn' ? 'Over VPN' : 'At home';
+    final (subtitle, pill, kind) = c == null
+        ? (
+            _connFailed ? "Can't reach home right now." : 'Checking…',
+            _connFailed ? 'Offline' : '…',
+            _connFailed ? PillKind.danger : PillKind.plain,
+          )
+        : c.postQuantum
+        ? ('$via. Post-quantum encryption is on.', 'Secure', PillKind.good)
+        : ('$via. Encrypted, but not post-quantum (${c.tlsGroup}).', 'Classic', PillKind.danger);
+    return Semantics(
+      label: 'Connection to home. $subtitle',
+      child: _row(
+        title: 'Connection to home',
+        subtitle: subtitle,
+        trailing: Pill(pill, kind: kind),
+      ),
+    );
+  }
+}

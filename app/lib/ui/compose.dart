@@ -1,0 +1,753 @@
+// Compose, with Help me write. Kevin only ever writes into the draft; the
+// person's own tap on Send is the only thing that sends.
+import 'package:flutter/gestures.dart';
+import 'package:flutter/material.dart';
+
+import '../data/mail_api.dart';
+import '../data/models.dart';
+import 'look.dart';
+import 'widgets.dart';
+
+/// What a new draft starts with.
+class ComposeSeed {
+  const ComposeSeed({
+    this.accountId,
+    this.to = const [],
+    this.cc = const [],
+    this.subject = '',
+    this.body = '',
+    this.inReplyTo,
+    this.threadId,
+    this.greet = false,
+  });
+
+  final String? accountId, inReplyTo, threadId;
+  final List<Address> to, cc;
+  final String subject, body;
+
+  /// Wrap [body] in "Hi Dana," and the sender's name, as a reply would.
+  final bool greet;
+
+  bool get isReply => inReplyTo != null;
+
+  /// Reply to everyone on the last message. The person's own addresses are
+  /// dropped once their accounts load.
+  factory ComposeSeed.reply(Thread t, {String body = ''}) {
+    final last = t.messages.last;
+    final seen = <String>{};
+    final to = [last.from, ...last.to, ...last.cc].where((a) => seen.add(a.email.toLowerCase())).toList();
+    final subject = t.subject.toLowerCase().startsWith('re:') ? t.subject : 'Re: ${t.subject}';
+    return ComposeSeed(
+      accountId: t.accountId,
+      to: to,
+      subject: subject,
+      body: body,
+      inReplyTo: last.id,
+      threadId: t.id,
+      greet: true,
+    );
+  }
+}
+
+class ComposeScreen extends StatefulWidget {
+  const ComposeScreen({super.key, required this.api, this.seed = const ComposeSeed()});
+  final MailApi api;
+  final ComposeSeed seed;
+
+  @override
+  State<ComposeScreen> createState() => _ComposeScreenState();
+}
+
+class _ComposeScreenState extends State<ComposeScreen> {
+  // Kept in State so a rebuild never throws away what was typed.
+  final key = GlobalKey<ComposeEditorState>();
+
+  MailApi get api => widget.api;
+  ComposeSeed get seed => widget.seed;
+
+  @override
+  Widget build(BuildContext context) {
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, _) async {
+        if (didPop) return;
+        await key.currentState?.saveIfDirty();
+        if (context.mounted) Navigator.of(context).pop();
+      },
+      child: Scaffold(
+        body: SafeArea(
+          child: ComposeEditor(
+            key: key,
+            api: api,
+            seed: seed,
+            onClose: () => Navigator.of(context).maybePop(),
+            onSent: () => Navigator.of(context).pop(),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class ComposeEditor extends StatefulWidget {
+  const ComposeEditor({
+    super.key,
+    required this.api,
+    required this.seed,
+    this.compact = false,
+    this.onClose,
+    this.onSent,
+  });
+
+  final MailApi api;
+  final ComposeSeed seed;
+
+  /// The web layout's inline reply box.
+  final bool compact;
+  final VoidCallback? onClose, onSent;
+
+  @override
+  State<ComposeEditor> createState() => ComposeEditorState();
+}
+
+class ComposeEditorState extends State<ComposeEditor> {
+  final _body = TextEditingController();
+  final _subject = TextEditingController();
+  final _toInput = TextEditingController();
+  final _prompt = TextEditingController();
+  late List<Address> _to;
+  List<Account> _accounts = const [];
+  String _myName = '';
+  String? _accountId, _draftId;
+  List<Fix>? _fixes;
+  bool _kevinWorking = false, _sending = false, _helpOpen = false, _dirty = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _to = [...widget.seed.to, ...widget.seed.cc];
+    _accountId = widget.seed.accountId;
+    _subject.text = widget.seed.subject;
+    _body.text = widget.seed.body;
+    for (final c in [_body, _subject, _toInput]) {
+      c.addListener(() => _dirty = true);
+    }
+    _helpOpen = !widget.compact;
+    _loadMe();
+  }
+
+  @override
+  void dispose() {
+    for (final c in [_body, _subject, _toInput, _prompt]) {
+      c.dispose();
+    }
+    super.dispose();
+  }
+
+  Future<void> _loadMe() async {
+    final me = await guarded(context, () => widget.api.me());
+    if (me == null || !mounted) return;
+    final mine = me.accounts.map((a) => a.email.toLowerCase()).toSet();
+    setState(() {
+      _accounts = me.accounts;
+      _myName = me.name;
+      _accountId ??= me.accounts.firstOrNull?.id;
+      _to = _to.where((a) => !mine.contains(a.email.toLowerCase())).toList();
+      // Typing that started before me() came back is kept and still counts as a change.
+      if (!_dirty) {
+        if (widget.seed.greet && widget.seed.body.isNotEmpty) _body.text = _greeted(widget.seed.body);
+        _dirty = false;
+      }
+    });
+  }
+
+  String _greeted(String text) {
+    final first = _to.firstOrNull?.name.split(' ').first ?? '';
+    return '${first.isEmpty ? 'Hi' : 'Hi $first'},\n\n$text\n\n$_myName'.trimRight();
+  }
+
+  /// A suggested reply tapped in the web layout lands here.
+  void setBody(String text) {
+    setState(() {
+      _body.text = text.isEmpty ? _body.text : _greeted(text);
+      _fixes = null;
+    });
+  }
+
+  Outgoing _outgoing() => Outgoing(
+    accountId: _accountId ?? '',
+    to: _to,
+    subject: _subject.text,
+    bodyText: _body.text,
+    inReplyTo: widget.seed.inReplyTo,
+    draftId: _draftId,
+  );
+
+  /// Saves the draft if anything changed. Says so when it can't be saved.
+  Future<void> saveIfDirty() async {
+    if (!mounted) return;
+    _addTyped();
+    final empty = _body.text.trim().isEmpty && _subject.text.trim() == widget.seed.subject.trim();
+    if (!_dirty || empty) return;
+    if (_to.isEmpty || _accountId == null) {
+      // The API needs someone to send to before it can keep a draft.
+      say(context, 'Draft not saved: add who it goes to first.');
+      return;
+    }
+    final d = await guarded(context, () => widget.api.saveDraft(_outgoing(), draftId: _draftId));
+    if (d != null && mounted) {
+      _draftId = d.id;
+      _dirty = false;
+      say(context, 'Saved to Drafts');
+    }
+  }
+
+  void _addTyped() {
+    final raw = _toInput.text.trim();
+    if (raw.isEmpty) return;
+    final parts = raw.split(RegExp(r'[,;\s]+')).where((s) => s.contains('@'));
+    setState(() {
+      _to = [..._to, for (final e in parts) Address(email: e)];
+      _toInput.clear();
+    });
+  }
+
+  Future<void> _send() async {
+    _addTyped();
+    if (_to.isEmpty) {
+      say(context, 'Add who it goes to first.');
+      return;
+    }
+    if (_accountId == null) {
+      say(context, 'Add a mail account in Settings first.');
+      return;
+    }
+    setState(() => _sending = true);
+    final id = await guarded(context, () => widget.api.send(_outgoing()));
+    if (!mounted) return;
+    setState(() => _sending = false);
+    if (id == null) return;
+    _dirty = false;
+    say(context, 'Sent');
+    if (widget.onSent != null) {
+      widget.onSent!();
+    } else {
+      setState(() {
+        _body.clear();
+        _fixes = null;
+        _dirty = false;
+      });
+    }
+  }
+
+  Future<void> _kevin(String instruction) async {
+    final before = _body.text;
+    if (instruction != 'write' && before.trim().isEmpty) {
+      say(context, 'Write something first, then Kevin can help.');
+      return;
+    }
+    setState(() {
+      _kevinWorking = true;
+      _fixes = null;
+    });
+    final out = await guarded(
+      context,
+      () => widget.api.write(
+        instruction,
+        prompt: instruction == 'write' ? _prompt.text : null,
+        draft: before.isEmpty ? null : before,
+        threadId: widget.seed.threadId,
+      ),
+    );
+    if (!mounted) return;
+    setState(() => _kevinWorking = false);
+    if (out == null) return;
+    setState(() => _body.text = out);
+    if (instruction == 'write') _prompt.clear();
+    say(
+      context,
+      'Kevin wrote into your draft',
+      action: 'Undo',
+      onAction: () {
+        if (mounted) setState(() => _body.text = before);
+      },
+    );
+  }
+
+  Future<void> _proofread() async {
+    final text = _body.text;
+    if (text.trim().isEmpty) {
+      say(context, 'Write something first, then Kevin can proofread it.');
+      return;
+    }
+    setState(() => _kevinWorking = true);
+    final raw = await guarded(context, () => widget.api.proofread(text));
+    if (!mounted) return;
+    setState(() => _kevinWorking = false);
+    if (raw == null) return;
+    final fixes = usableFixes(text, raw.map(Fix.fromJson));
+    if (fixes.isEmpty) {
+      say(context, 'Kevin found nothing to fix.');
+      return;
+    }
+    setState(() => _fixes = fixes);
+  }
+
+  void _accept(Iterable<Fix> which) {
+    final fixes = _fixes ?? const <Fix>[];
+    final chosen = which.toSet();
+    var text = _body.text;
+    // Apply from the end so earlier offsets stay right.
+    for (final f in fixes.reversed.where(chosen.contains)) {
+      text = text.replaceRange(f.start, f.end, f.replacement);
+    }
+    final shift = <Fix>[];
+    for (final f in fixes.where((f) => !chosen.contains(f))) {
+      final delta = chosen
+          .where((c) => c.end <= f.start)
+          .fold<int>(0, (s, c) => s + c.replacement.length - (c.end - c.start));
+      shift.add(
+        Fix(start: f.start + delta, end: f.end + delta, original: f.original, replacement: f.replacement, why: f.why),
+      );
+    }
+    setState(() {
+      _body.text = text;
+      _fixes = shift.isEmpty ? null : shift;
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.compact ? _compact() : _full();
+
+  Widget _full() {
+    final p = context.mail;
+    return Column(
+      children: [
+        SizedBox(
+          height: 56,
+          child: Row(
+            children: [
+              IconButton(tooltip: 'Close draft', icon: const Icon(Icons.close), onPressed: widget.onClose),
+              Expanded(
+                child: Text(
+                  widget.seed.isReply ? 'Reply' : 'New message',
+                  style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: p.ink),
+                ),
+              ),
+              IconButton(
+                tooltip: 'Attach a file',
+                icon: const Icon(Icons.attach_file),
+                onPressed: () => say(context, 'Attaching files is coming soon.'),
+              ),
+              Padding(
+                padding: const EdgeInsets.only(right: 12),
+                child: AccentButton(label: 'Send', icon: Icons.send_rounded, onPressed: _sending ? null : _send),
+              ),
+            ],
+          ),
+        ),
+        Expanded(
+          child: SingleChildScrollView(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                _headers(),
+                Padding(padding: const EdgeInsets.fromLTRB(16, 12, 16, 12), child: _editor(minLines: 8)),
+              ],
+            ),
+          ),
+        ),
+        // Proofreading replaces the Help me write panel until it is done.
+        if (_fixes != null)
+          Padding(padding: const EdgeInsets.fromLTRB(12, 0, 12, 12), child: _fixBar())
+        else if (_helpOpen && MediaQuery.viewInsetsOf(context).bottom == 0)
+          _helpPanel()
+        else if (_helpOpen)
+          // Keyboard up: keep only the row of Kevin buttons, so the draft stays visible.
+          _kevinRow(),
+      ],
+    );
+  }
+
+  Widget _compact() {
+    final p = context.mail;
+    return MailCard(
+      margin: EdgeInsets.zero,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            _to.isEmpty
+                ? 'Reply'
+                : 'Reply to ${_to.length == 1 ? _to.single.shown : _to.map((a) => a.name.isEmpty ? a.email : a.name.split(' ').first).join(' and ')}',
+            style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: p.soft),
+          ),
+          const SizedBox(height: 6),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+            decoration: BoxDecoration(
+              color: p.bg,
+              border: Border.all(color: p.edge),
+              borderRadius: BorderRadius.circular(14),
+            ),
+            child: _editor(minLines: 3),
+          ),
+          if (_fixes != null) Padding(padding: const EdgeInsets.only(top: 10), child: _fixBar()),
+          if (_helpOpen) Padding(padding: const EdgeInsets.only(top: 10), child: _helpPanel(inline: true)),
+          const SizedBox(height: 10),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              SoftButton(
+                label: 'Help me write',
+                selected: _helpOpen,
+                onPressed: () => setState(() => _helpOpen = !_helpOpen),
+              ),
+              SoftButton(label: 'Proofread', onPressed: _kevinWorking ? null : _proofread),
+              SoftButton(
+                label: 'Ask Kevin',
+                onPressed: () => say(context, 'Asking Kevin about one thread is coming later.'),
+              ),
+              AccentButton(label: 'Send', icon: Icons.send_rounded, onPressed: _sending ? null : _send),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _headers() {
+    final p = context.mail;
+    final account = _accounts.where((a) => a.id == _accountId).firstOrNull;
+    Widget line(String label, Widget child) => Container(
+      constraints: const BoxConstraints(minHeight: 48),
+      padding: const EdgeInsets.symmetric(horizontal: 16),
+      decoration: BoxDecoration(
+        border: Border(bottom: BorderSide(color: p.edge)),
+      ),
+      child: Row(
+        children: [
+          SizedBox(
+            width: 64,
+            child: Text(
+              label,
+              style: TextStyle(color: p.soft, fontWeight: FontWeight.w700, fontSize: 14),
+            ),
+          ),
+          Expanded(child: child),
+        ],
+      ),
+    );
+    return Column(
+      children: [
+        line(
+          'From',
+          _accounts.length > 1
+              ? DropdownButton<String>(
+                  value: _accountId,
+                  isExpanded: true,
+                  underline: const SizedBox.shrink(),
+                  items: [for (final a in _accounts) DropdownMenuItem(value: a.id, child: Text(a.displayName))],
+                  onChanged: (v) => setState(() => _accountId = v),
+                )
+              : Row(
+                  children: [
+                    Text(
+                      account?.displayName ?? '',
+                      style: TextStyle(fontWeight: FontWeight.w700, color: p.ink),
+                    ),
+                    if (account != null) ...[
+                      const SizedBox(width: 8),
+                      Pill(
+                        account.kind == ProviderKind.gmail ? 'IMAP' : account.kind.name.toUpperCase(),
+                        kind: PillKind.plain,
+                      ),
+                    ],
+                  ],
+                ),
+        ),
+        line(
+          'To',
+          Wrap(
+            spacing: 6,
+            runSpacing: 4,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              for (final a in _to)
+                InputChip(
+                  label: Text(
+                    a.shown,
+                    style: TextStyle(fontWeight: FontWeight.w700, color: p.chipInk),
+                  ),
+                  backgroundColor: p.chip,
+                  side: BorderSide(color: p.tintEdge),
+                  shape: const StadiumBorder(),
+                  deleteButtonTooltipMessage: 'Remove ${a.shown}',
+                  onDeleted: () => setState(() => _to = [..._to]..remove(a)),
+                ),
+              SizedBox(
+                width: 180,
+                child: TextField(
+                  controller: _toInput,
+                  onSubmitted: (_) => _addTyped(),
+                  onEditingComplete: _addTyped,
+                  keyboardType: TextInputType.emailAddress,
+                  decoration: const InputDecoration(
+                    hintText: 'Add someone',
+                    isCollapsed: true,
+                    border: InputBorder.none,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+        line(
+          'Subject',
+          TextField(
+            controller: _subject,
+            style: TextStyle(fontWeight: FontWeight.w700, color: p.ink),
+            decoration: const InputDecoration(isCollapsed: true, border: InputBorder.none),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _editor({required int minLines}) {
+    final p = context.mail;
+    final fixes = _fixes;
+    final style = TextStyle(fontSize: 15.5, height: 1.55, color: p.ink);
+    if (fixes == null) {
+      return Stack(
+        children: [
+          TextField(
+            controller: _body,
+            minLines: minLines,
+            maxLines: null,
+            readOnly: _kevinWorking,
+            style: style,
+            decoration: InputDecoration(
+              hintText: 'Write your message',
+              isCollapsed: true,
+              border: InputBorder.none,
+              hintStyle: TextStyle(color: p.soft),
+            ),
+          ),
+          if (_kevinWorking)
+            Positioned(
+              right: 0,
+              top: 0,
+              child: Row(
+                children: [
+                  const KevinOctopus(size: 20),
+                  const SizedBox(width: 6),
+                  Text(
+                    'Kevin is writing…',
+                    style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: p.chipInk),
+                  ),
+                ],
+              ),
+            ),
+        ],
+      );
+    }
+    // The proofread view: struck-out originals and Kevin's fixes, inline.
+    final text = _body.text;
+    final spans = <InlineSpan>[];
+    var at = 0;
+    for (final f in fixes) {
+      spans.add(TextSpan(text: text.substring(at, f.start)));
+      final accept = TapGestureRecognizer()..onTap = () => _accept([f]);
+      spans.add(
+        TextSpan(
+          text: text.substring(f.start, f.end),
+          recognizer: accept,
+          semanticsLabel: 'Kevin suggests ${f.replacement} instead of ${f.original}',
+          style: TextStyle(backgroundColor: p.dangerTint, color: p.dangerInk, decoration: TextDecoration.lineThrough),
+        ),
+      );
+      spans.add(const TextSpan(text: ' '));
+      spans.add(
+        TextSpan(
+          text: f.replacement,
+          recognizer: accept,
+          style: TextStyle(backgroundColor: p.goodTint, color: p.goodInk, fontWeight: FontWeight.w700),
+        ),
+      );
+      at = f.end;
+    }
+    spans.add(TextSpan(text: text.substring(at)));
+    return Text.rich(TextSpan(children: spans), style: style);
+  }
+
+  Widget _kevinRow() {
+    final p = context.mail;
+    final busy = _kevinWorking;
+    return Container(
+      color: p.tint,
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+      child: SingleChildScrollView(
+        scrollDirection: Axis.horizontal,
+        child: Row(
+          children: [
+            const KevinOctopus(size: 28),
+            const SizedBox(width: 8),
+            for (final (label, run) in [
+              ('Proofread', _proofread),
+              ('Shorter', () => _kevin('shorter')),
+              ('Friendlier', () => _kevin('friendlier')),
+              ('More formal', () => _kevin('more_formal')),
+            ])
+              Padding(
+                padding: const EdgeInsets.only(right: 8),
+                child: SoftButton(label: label, onPressed: busy ? null : run),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _fixBar() {
+    final p = context.mail;
+    final n = _fixes!.length;
+    return Container(
+      padding: const EdgeInsets.fromLTRB(14, 6, 6, 6),
+      decoration: BoxDecoration(
+        color: p.chip,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: p.tintEdge),
+      ),
+      child: Row(
+        children: [
+          Expanded(
+            child: Text(
+              'Proofread: Kevin suggests ${n == 1 ? '1 fix' : '$n fixes'}',
+              style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: p.chipInk),
+            ),
+          ),
+          TextButton(onPressed: () => setState(() => _fixes = null), child: const Text('Dismiss')),
+          FilledButton(
+            onPressed: () => _accept(_fixes!),
+            style: FilledButton.styleFrom(
+              backgroundColor: p.accent,
+              foregroundColor: p.onAccent,
+              shape: const StadiumBorder(),
+            ),
+            child: const Text('Accept all', style: TextStyle(fontWeight: FontWeight.w800)),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _helpPanel({bool inline = false}) {
+    final p = context.mail;
+    final busy = _kevinWorking;
+    return Container(
+      padding: const EdgeInsets.fromLTRB(16, 14, 16, 16),
+      decoration: inline
+          ? BoxDecoration(color: p.tint, borderRadius: BorderRadius.circular(20))
+          : BoxDecoration(
+              color: p.tint,
+              borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
+              border: Border(top: BorderSide(color: p.tintEdge)),
+            ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              const KevinOctopus(size: 32),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Help me write',
+                      style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: p.ink),
+                    ),
+                    Text(
+                      'Kevin writes into your draft. Only you can send.',
+                      style: TextStyle(fontSize: 12, color: p.chipInk),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          Row(
+            children: [
+              Expanded(
+                child: PillField(
+                  hint: 'Tell Kevin what to say',
+                  controller: _prompt,
+                  height: 44,
+                  onSubmitted: (_) => _kevin('write'),
+                ),
+              ),
+              const SizedBox(width: 8),
+              AccentButton(label: 'Write', onPressed: busy ? null : () => _kevin('write')),
+            ],
+          ),
+          const SizedBox(height: 10),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              if (!inline) SoftButton(label: 'Proofread', onPressed: busy ? null : _proofread),
+              SoftButton(label: 'Shorter', onPressed: busy ? null : () => _kevin('shorter')),
+              SoftButton(label: 'Friendlier', onPressed: busy ? null : () => _kevin('friendlier')),
+              SoftButton(label: 'More formal', onPressed: busy ? null : () => _kevin('more_formal')),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// The fixes that really fit [text], with offsets in Dart's UTF-16 units and
+/// no overlaps. The server counts characters (code points), so an emoji
+/// earlier in the draft shifts Dart's offsets; a fix whose original text
+/// isn't where it says is looked for nearby, and dropped if not found.
+List<Fix> usableFixes(String text, Iterable<Fix> fixes) {
+  // Code point index -> UTF-16 index.
+  final cpToUnit = <int>[];
+  for (var i = 0; i < text.length; i++) {
+    final u = text.codeUnitAt(i);
+    if (u >= 0xDC00 && u <= 0xDFFF && i > 0) continue; // low surrogate
+    cpToUnit.add(i);
+  }
+  cpToUnit.add(text.length);
+
+  (int, int)? place(Fix f) {
+    if (f.original.isEmpty) return null;
+    bool at(int s) => s >= 0 && s + f.original.length <= text.length && text.startsWith(f.original, s);
+    if (at(f.start) && f.end - f.start == f.original.length) return (f.start, f.end);
+    final s = f.start >= 0 && f.start < cpToUnit.length ? cpToUnit[f.start] : f.start;
+    if (at(s)) return (s, s + f.original.length);
+    final near = text.indexOf(f.original, (s - 16).clamp(0, text.length));
+    if (near >= 0 && (near - s).abs() <= 16) return (near, near + f.original.length);
+    return null;
+  }
+
+  final placed = <Fix>[];
+  for (final f in fixes) {
+    final p = place(f);
+    if (p != null) {
+      placed.add(Fix(start: p.$1, end: p.$2, original: f.original, replacement: f.replacement, why: f.why));
+    }
+  }
+  placed.sort((a, b) => a.start - b.start);
+  final out = <Fix>[];
+  for (final f in placed) {
+    if (out.isEmpty || f.start >= out.last.end) out.add(f);
+  }
+  return out;
+}

@@ -1,0 +1,98 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:kevinmail/data/kevin_login.dart';
+import 'package:kevinmail/data/mail_api.dart';
+import 'package:kevinmail/data/secret_store.dart';
+
+import 'fake_home_http.dart';
+
+void main() {
+  late FakeHomeHttp http;
+  late MemorySecretStore store;
+  late KevinLogin login;
+
+  setUp(() {
+    http = FakeHomeHttp();
+    store = MemorySecretStore();
+    login = KevinLogin(http: http, authBase: 'https://kevin.example.com', store: store);
+  });
+
+  test('sign-in keeps the renewal key, never the password', () async {
+    http.on('/api/auth/login', (_) => FakeHomeHttp.json(200, loginOk, cookies: {'refreshToken': 'r1'}));
+    await login.signIn(' alex@example.com ', 'pw');
+    expect(http.sent.single.json, {'email': 'alex@example.com', 'password': 'pw'});
+    expect(store.values['kevin.refresh'], 'refreshToken=r1');
+    expect(store.values.values.any((v) => v.contains('pw')), isFalse);
+    expect(await login.token(), 't1');
+  });
+
+  test('sign-in errors are words to show', () async {
+    for (final (status, body, words) in [
+      (401, <String, dynamic>{}, 'Wrong email or password.'),
+      (429, <String, dynamic>{}, 'Too many tries. Wait five minutes.'),
+      (503, <String, dynamic>{}, 'Kevin is busy. Try again in a minute.'),
+      (200, {'twoFAPending': true}, "This account asks for a second code. This app can't do that yet."),
+    ]) {
+      http.answers.clear();
+      http.on('/api/auth/login', (_) => FakeHomeHttp.json(status, body));
+      await expectLater(login.signIn('a@b.c', 'x'),
+          throwsA(isA<SignInFailed>().having((e) => e.message, 'message', words)));
+    }
+  });
+
+  test('calls at the same time share one renewal', () async {
+    store.values
+      ..['kevin.signed_in'] = '1'
+      ..['kevin.refresh'] = 'refreshToken=r1';
+    var renewals = 0;
+    http.on('/api/auth/refresh', (req) {
+      renewals++;
+      expect(req.headers['Cookie'], 'refreshToken=r1');
+      return FakeHomeHttp.json(200, {'token': 't2'}, cookies: {'refreshToken': 'r2'});
+    });
+    final tokens = await Future.wait([login.token(), login.token(), login.renew()]);
+    expect(tokens, ['t2', 't2', 't2']);
+    expect(renewals, 1);
+    expect(store.values['kevin.refresh'], 'refreshToken=r2');
+  });
+
+  test('only a clear no ends the login', () async {
+    store.values['kevin.signed_in'] = '1';
+    http.on('/api/auth/refresh', (_) => FakeHomeHttp.json(502, {}));
+    await expectLater(login.renew(), throwsA(isNot(isA<SignInAgain>())));
+    expect(await login.hasLogin(), isTrue);
+
+    http.answers.clear();
+    http.on('/api/auth/refresh', (_) => FakeHomeHttp.json(401, {}));
+    await expectLater(login.renew(), throwsA(isA<SignInAgain>()));
+    expect(await login.hasLogin(), isFalse);
+  });
+
+  test('on the web the browser keeps the cookie', () async {
+    http = FakeHomeHttp(platformCookies: true);
+    login = KevinLogin(http: http, authBase: 'https://mail.example.com/kevin', store: store);
+    http.on('/kevin/api/auth/login', (_) => FakeHomeHttp.json(200, loginOk, cookies: {'refreshToken': 'r1'}));
+    http.on('/kevin/api/auth/refresh', (_) => FakeHomeHttp.json(200, {'token': 't2'}));
+    await login.signIn('a@b.c', 'x');
+    expect(store.values.containsKey('kevin.refresh'), isFalse);
+    login.tokenRefused('t1');
+    expect(await login.token(), 't2');
+    expect(http.sent.last.headers.containsKey('Cookie'), isFalse);
+  });
+
+  test('on the web a reload tries the browser cookie', () async {
+    http = FakeHomeHttp(platformCookies: true);
+    login = KevinLogin(http: http, authBase: 'https://mail.example.com/kevin', store: MemorySecretStore());
+    http.on('/kevin/api/auth/refresh', (_) => FakeHomeHttp.json(200, {'token': 't9'}));
+    expect(await login.renew(), 't9');
+    expect(await login.hasLogin(), isTrue);
+  });
+
+  test('sign-out works away from home', () async {
+    store.values
+      ..['kevin.signed_in'] = '1'
+      ..['kevin.refresh'] = 'refreshToken=r1';
+    http.down = true;
+    await login.signOut();
+    expect(store.values, isEmpty);
+  });
+}

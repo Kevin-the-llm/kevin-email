@@ -1,0 +1,153 @@
+package io.github.kevin_the_llm.kevinmail
+
+import android.Manifest
+import android.app.Activity
+import android.content.Context
+import android.content.pm.PackageManager
+import android.os.Build
+import android.os.Handler
+import android.os.Looper
+import android.os.PowerManager
+import android.util.Log
+import androidx.core.app.NotificationManagerCompat
+import io.flutter.plugin.common.BinaryMessenger
+import io.flutter.plugin.common.MethodCall
+import io.flutter.plugin.common.MethodChannel
+import java.util.concurrent.Executors
+
+/** The line between Dart (lib/platform/) and Android. */
+class Bridge(private val context: Context, messenger: BinaryMessenger) :
+    MethodChannel.MethodCallHandler {
+
+    private val main = Handler(Looper.getMainLooper())
+    private val io = Executors.newSingleThreadExecutor()
+    private val channel = MethodChannel(messenger, "io.github.kevin_the_llm.kevinmail/platform")
+    private val vault = Vault(context)
+    private val notifier = Notifier(context)
+
+    /** The screen, while it is open. Needed only to ask for permission. */
+    var activity: Activity? = null
+
+    /** A thread opened from a notification that Dart has not taken yet. */
+    private var pendingThread: String? = null
+    private var pendingAsk: MethodChannel.Result? = null
+
+    init {
+        channel.setMethodCallHandler(this)
+    }
+
+    /** Run [job] off the main thread; vault work touches the disk. */
+    private fun off(result: MethodChannel.Result, job: () -> Any?) {
+        io.execute {
+            try {
+                val value = job()
+                main.post { result.success(value) }
+            } catch (e: Exception) {
+                // The class name only: an exception's words could hold data.
+                Log.w(TAG, "job failed: " + e.javaClass.simpleName)
+                main.post { result.error("platform", e.javaClass.simpleName, null) }
+            }
+        }
+    }
+
+    override fun onMethodCall(call: MethodCall, result: MethodChannel.Result) {
+        when (call.method) {
+            "secretRead" -> off(result) { vault.read(call.argument<String>("key")!!) }
+            "secretWrite" -> off(result) {
+                vault.write(call.argument<String>("key")!!, call.argument<String>("value")); null
+            }
+            "boxGet" -> off(result) { vault.boxGet(call.argument<String>("name")!!) }
+            "boxPut" -> off(result) {
+                vault.boxPut(call.argument<String>("name")!!, call.argument<ByteArray>("bytes")); null
+            }
+            "boxClear" -> off(result) { vault.boxClear(); null }
+            "notify" -> {
+                notifier.show(call.argument<String>("thread")!!,
+                    call.argument<String>("title") ?: "", call.argument<String>("text") ?: "")
+                result.success(null)
+            }
+            "cancelNotify" -> {
+                notifier.cancel(call.argument<String>("thread")!!)
+                result.success(null)
+            }
+            "askNotify" -> askNotify(result)
+            // Only while the screen is open: Android 12+ refuses to start a
+            // foreground service from the background (after a restart the
+            // boot receiver starts it, which Android allows).
+            "backgroundOn" -> {
+                if (activity != null) MailService.start(context) else MailService.remember(context)
+                result.success(null)
+            }
+            "backgroundOff" -> { MailService.stop(context); result.success(null) }
+            "takeOpenThread" -> { result.success(pendingThread); pendingThread = null }
+            "device" -> result.success(device())
+            else -> result.notImplemented()
+        }
+    }
+
+    /**
+     * A tap on a notification: tell Dart. It is kept for takeOpenThread only
+     * until Dart says the screens have it, so a tap opens its thread once.
+     */
+    fun openThread(thread: String) {
+        pendingThread = thread
+        channel.invokeMethod("openThread", thread, object : MethodChannel.Result {
+            override fun success(result: Any?) {
+                if (result == true && pendingThread == thread) pendingThread = null
+            }
+            override fun error(code: String, message: String?, details: Any?) {}
+            override fun notImplemented() {}
+        })
+    }
+
+    /** The screen is going away: a permission question can't be answered. */
+    fun screenGone(screen: Activity) {
+        if (activity !== screen) return
+        activity = null
+        pendingAsk?.success(allowed())
+        pendingAsk = null
+    }
+
+    private fun allowed(): Boolean = NotificationManagerCompat.from(context).areNotificationsEnabled()
+
+    private fun askNotify(result: MethodChannel.Result) {
+        val a = activity
+        if (allowed() || Build.VERSION.SDK_INT < 33 || a == null) {
+            result.success(allowed())
+            return
+        }
+        if (a.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) ==
+            PackageManager.PERMISSION_GRANTED) {
+            result.success(true)
+            return
+        }
+        pendingAsk?.success(false)
+        pendingAsk = result
+        a.requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), ASK_NOTIFY)
+    }
+
+    fun onPermissionResult(requestCode: Int) {
+        if (requestCode != ASK_NOTIFY) return
+        pendingAsk?.success(allowed())
+        pendingAsk = null
+    }
+
+    private fun device(): Map<String, Any?> {
+        val power = context.getSystemService(Context.POWER_SERVICE) as PowerManager
+        val info = context.packageManager.getPackageInfo(context.packageName, 0)
+        return mapOf(
+            "android" to Build.VERSION.SDK_INT,
+            "model" to Build.MODEL,
+            "app" to info.versionName,
+            "notifications" to allowed(),
+            "battery_saver" to power.isPowerSaveMode,
+            "battery_unrestricted" to power.isIgnoringBatteryOptimizations(context.packageName),
+            "background" to MailService.running,
+        )
+    }
+
+    companion object {
+        private const val TAG = "KevinMail"
+        private const val ASK_NOTIFY = 41
+    }
+}

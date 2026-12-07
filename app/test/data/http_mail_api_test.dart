@@ -1,0 +1,155 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:kevinmail/data/home_http.dart';
+import 'package:kevinmail/data/http_mail_api.dart';
+import 'package:kevinmail/data/kevin_login.dart';
+import 'package:kevinmail/data/mail_api.dart';
+import 'package:kevinmail/data/mail_cache.dart';
+import 'package:kevinmail/data/models.dart';
+import 'package:kevinmail/data/secret_store.dart';
+
+import 'fake_home_http.dart';
+
+String example(String name) => File('../shared/api/examples/$name.json').readAsStringSync();
+
+void main() {
+  late FakeHomeHttp http;
+  late HttpMailApi api;
+  late MemorySealedBox box;
+
+  setUp(() {
+    http = FakeHomeHttp();
+    box = MemorySealedBox();
+    final store = MemorySecretStore()..values['kevin.signed_in'] = '1';
+    final login = KevinLogin(http: http, authBase: 'https://kevin.example.com', store: store);
+    http.on('/api/auth/refresh', (_) => FakeHomeHttp.json(200, {'token': 't1'}));
+    api = HttpMailApi(base: 'https://mail.example.com', http: http, login: login, cache: MailCache(box));
+  });
+
+  List<Sent> mail() => http.sent.where((s) => s.url.host == 'mail.example.com').toList();
+
+  test('threads: view name, bearer token, and the example parses', () async {
+    http.on('/v1/threads', (_) => HomeResponse(200, example('ThreadPage')));
+    final page = await api.threads(MailView.kevinSpam, account: 'a1');
+    expect(page.threads, hasLength(3));
+    final s = mail().single;
+    expect(s.url.queryParameters, {'view': 'kevin_spam', 'account': 'a1'});
+    expect(s.headers['Authorization'], 'Bearer t1');
+  });
+
+  test('a 401 renews the token once and repeats the call', () async {
+    http.answers['/api/auth/refresh'] = [
+      (_) => FakeHomeHttp.json(200, {'token': 't1'}),
+      (_) => FakeHomeHttp.json(200, {'token': 't2'}),
+    ];
+    http.on('/v1/threads/x/actions', (_) => FakeHomeHttp.json(401, {'error': 'sign in again'}));
+    http.on('/v1/threads/x/actions', (r) {
+      expect(r.headers['Authorization'], 'Bearer t2');
+      return HomeResponse(200, jsonEncode((jsonDecode(example('ThreadPage')) as Map)['threads'][0]));
+    });
+    final t = await api.act('x', 'archive');
+    expect(t.id, isNotEmpty);
+    expect(mail().map((s) => s.json), [
+      {'action': 'archive'},
+      {'action': 'archive'},
+    ]);
+  });
+
+  test('two 401s is SignInAgain', () async {
+    http.on('/v1/settings', (_) => FakeHomeHttp.json(401, {'error': 'sign in again'}));
+    await expectLater(api.settings(), throwsA(isA<SignInAgain>()));
+  });
+
+  test('errors map to the contract', () async {
+    http.on('/v1/kevin/summary', (_) => FakeHomeHttp.json(503, {'error': 'busy'}));
+    await expectLater(api.summarize('t'), throwsA(isA<KevinBusy>()));
+    http.on('/v1/kevin/ask', (_) => FakeHomeHttp.json(501, {}));
+    await expectLater(api.ask('when?'), throwsA(isA<NotBuiltYet>()));
+    http.on('/v1/send', (_) => FakeHomeHttp.json(502, {'error': 'Gmail said no.'}));
+    final out = Outgoing(accountId: 'a', to: const [Address(email: 'd@example.com')], subject: 's', bodyText: 'b');
+    await expectLater(api.send(out),
+        throwsA(isA<MailRefused>().having((e) => e.message, 'message', 'Gmail said no.')));
+    http.on('/v1/me', (_) => const HomeResponse(500, '<html>oops</html>'));
+    await expectLater(api.me(), throwsA(isA<MailError>()));
+  });
+
+  test('a send with no answer says it may have gone, not "not home"', () async {
+    http.on('/v1/send', (_) => throw const NoAnswer());
+    final out = Outgoing(accountId: 'a', to: const [Address(email: 'd@example.com')], subject: 's', bodyText: 'b');
+    await expectLater(api.send(out),
+        throwsA(isA<MailRefused>().having((e) => e.message, 'message', HttpMailApi.maybeSent)));
+  });
+
+  test('a 503 is told apart by its code, and never signs out', () async {
+    http.on('/v1/kevin/summary', (_) => FakeHomeHttp.json(503,
+        {'error': "Can't check your login right now. Try again in a minute.", 'code': 'login_check_down'}));
+    await expectLater(api.summarize('t'),
+        throwsA(isA<MailRefused>().having((e) => e.message, 'message', contains('login'))));
+
+    http.answers.remove('/v1/kevin/summary');
+    http.on('/v1/kevin/summary', (_) => FakeHomeHttp.json(503, {'error': 'busy', 'code': 'kevin_busy'}));
+    await expectLater(api.summarize('t'), throwsA(isA<KevinBusy>()));
+
+    http.answers.remove('/v1/kevin/summary');
+    http.on('/v1/kevin/summary', (_) => FakeHomeHttp.json(503, {'error': 'busy', 'code': 'something_new'}));
+    await expectLater(api.summarize('t'), throwsA(isA<KevinBusy>()));
+
+    http.on('/v1/settings', (_) => FakeHomeHttp.json(503, {'error': 'x', 'code': 'login_check_down'}));
+    await expectLater(api.settings(), throwsA(isA<MailRefused>()));
+    http.on('/v1/me', (_) => FakeHomeHttp.json(503, {'error': 'x'}));
+    await expectLater(api.me(), throwsA(isA<MailError>()));
+    expect(await api.login.hasLogin(), isTrue);
+  });
+
+  test('briefing is null before the first one', () async {
+    expect(await api.briefing(), isNull);
+  });
+
+  test('search sends only the filters given', () async {
+    http.on('/v1/search', (_) => HomeResponse(200, example('SearchPage')));
+    await api.search('cabin', after: DateTime(2026, 1, 2), hasAttachment: true);
+    expect(mail().single.url.queryParameters,
+        {'q': 'cabin', 'after': '2026-01-02', 'has_attachment': 'true'});
+  });
+
+  test('away from home, the first page and opened threads come from the cache', () async {
+    http.on('/v1/threads', (_) => HomeResponse(200, example('ThreadPage')));
+    http.on('/v1/threads/t_cabin', (_) => HomeResponse(200, example('Thread')));
+    await api.threads(MailView.forYou);
+    await api.thread('t_cabin');
+    expect(api.offline.value, isFalse);
+
+    http.down = true;
+    final page = await api.threads(MailView.forYou);
+    expect(page.threads, hasLength(3));
+    expect(page.nextCursor, isNull);
+    expect((await api.thread('t_cabin')).messages, isNotEmpty);
+    expect(api.offline.value, isTrue);
+    await expectLater(api.thread('never_opened'), throwsA(isA<NotHome>()));
+    await expectLater(api.threads(MailView.unread), throwsA(isA<NotHome>()));
+    expect((await api.keptThreads(MailView.forYou))!.threads, hasLength(3));
+  });
+
+  test('events: one connection, Last-Event-ID, JSON events', () async {
+    final first = StreamController<List<int>>();
+    http.streamAnswers.add((req) {
+      expect(req.headers['Accept'], 'text/event-stream');
+      expect(req.headers.containsKey('Last-Event-ID'), isFalse);
+      return HomeStream(200, first.stream, () async => first.close());
+    });
+    final got = <MailEvent>[];
+    final a = api.events().listen(got.add);
+    final b = api.events().listen((_) {});
+    await pumpEventQueue();
+    first.add(utf8.encode(': keepalive\n\nid: 7\ndata: ${example('Event').replaceAll('\n', '')}\n\n'));
+    first.add(utf8.encode('data: not json\n\n'));
+    await pumpEventQueue();
+    expect(got.single.mark!.verdict, Verdict.phishing);
+    expect(http.streams, hasLength(1));
+    await a.cancel();
+    await b.cancel();
+  });
+}

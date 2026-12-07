@@ -1,0 +1,838 @@
+// A thread: Kevin's summary card, the messages, Kevin's suggested replies,
+// and the phishing warning when Kevin flags the mail. ThreadView is shared
+// by the phone screen and the web layout's right pane.
+import 'package:flutter/material.dart';
+
+import '../data/mail_api.dart';
+import '../data/models.dart';
+import 'compose.dart';
+import 'look.dart';
+import 'widgets.dart';
+
+/// The phone screen around a ThreadView.
+class ThreadScreen extends StatelessWidget {
+  const ThreadScreen({super.key, required this.api, required this.threadId, this.summary});
+  final MailApi api;
+  final String threadId;
+  final ThreadSummary? summary;
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    body: SafeArea(
+      child: ThreadView(
+        api: api,
+        threadId: threadId,
+        summary: summary,
+        onDone: () => Navigator.of(context).maybePop(),
+        onReply: (seed) => Navigator.of(context).push(
+          MaterialPageRoute<void>(
+            builder: (_) => ComposeScreen(api: api, seed: seed),
+          ),
+        ),
+      ),
+    ),
+  );
+}
+
+class ThreadView extends StatefulWidget {
+  const ThreadView({
+    super.key,
+    required this.api,
+    required this.threadId,
+    required this.onDone,
+    this.onReply,
+    this.summary,
+    this.wide = false,
+  });
+
+  final MailApi api;
+  final String threadId;
+  final ThreadSummary? summary;
+
+  /// After archive, delete or a move: close the thread.
+  final VoidCallback onDone;
+
+  /// Phone: open Compose. Web leaves it null and writes inline.
+  final ValueChanged<ComposeSeed>? onReply;
+  final bool wide;
+
+  @override
+  State<ThreadView> createState() => ThreadViewState();
+}
+
+class ThreadViewState extends State<ThreadView> {
+  Thread? _thread;
+  KevinSummary? _sum;
+  bool _sumLoading = false, _sumHidden = false, _sumBusy = false;
+  List<String>? _replies;
+  bool _showEarlier = false;
+  final _inlineKey = GlobalKey<ComposeEditorState>();
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  @override
+  void didUpdateWidget(ThreadView oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.threadId != widget.threadId) {
+      setState(() {
+        _thread = null;
+        _sum = null;
+        _replies = null;
+        _showEarlier = false;
+        _sumHidden = false;
+      });
+      _load();
+    }
+  }
+
+  Future<void> _load() async {
+    final id = widget.threadId;
+    final t = await guarded(context, () => widget.api.thread(id));
+    if (!mounted || t == null || id != widget.threadId) return;
+    setState(() {
+      _thread = t;
+      _sum = t.summary;
+    });
+    if (widget.summary?.unread ?? !t.messages.last.seen) {
+      guarded(context, () => widget.api.act(id, 'read'));
+    }
+    if (_phishing(t)) return;
+    final long = t.messages.length >= 3 || (widget.summary?.messageCount ?? 0) >= 3;
+    if (_sum == null && long) _summarize();
+    _loadReplies();
+  }
+
+  /// Any phishing message shows the warning, even with a harmless reply after it.
+  bool _phishing(Thread t) => t.messages.any((m) => m.kevin.verdict == Verdict.phishing);
+
+  Future<void> _summarize() async {
+    setState(() {
+      _sumLoading = true;
+      _sumBusy = false;
+      _sumHidden = false;
+    });
+    try {
+      final s = await widget.api.summarize(widget.threadId);
+      if (mounted) setState(() => _sum = s);
+    } on KevinBusy {
+      if (mounted) setState(() => _sumBusy = true);
+    } on SignInAgain {
+      if (mounted) SignInNeeded.of(context)?.call();
+    } catch (_) {
+      // Home unreachable or Kevin not built yet: show the same "try later" card.
+      if (mounted) setState(() => _sumBusy = true);
+    } finally {
+      if (mounted) setState(() => _sumLoading = false);
+    }
+  }
+
+  Future<void> _loadReplies() async {
+    try {
+      final r = await widget.api.suggestReplies(widget.threadId);
+      if (mounted) setState(() => _replies = r);
+    } on KevinBusy {
+      if (mounted) setState(() => _replies = const []);
+    } on SignInAgain {
+      if (mounted) SignInNeeded.of(context)?.call();
+    } catch (_) {
+      if (mounted) setState(() => _replies = const []);
+    }
+  }
+
+  /// Where Undo puts a deleted thread back: Kevin/Spam if it came from there.
+  String get _home => (_thread?.labels.contains('Kevin/Spam') ?? false) ? 'Kevin/Spam' : 'INBOX';
+
+  /// Saves the inline reply (web) before this thread is left.
+  Future<void> saveDraft() async => _inlineKey.currentState?.saveIfDirty();
+
+  Future<void> _act(String action, String done, {String? label, String? undo, String? undoLabel}) async {
+    final r = await guarded(context, () => widget.api.act(widget.threadId, action, label: label));
+    if (r == null || !mounted) return;
+    final api = widget.api;
+    final id = widget.threadId;
+    say(
+      context,
+      done,
+      action: undo == null ? null : 'Undo',
+      onAction: undo == null ? null : safeUndo(context, () => api.act(id, undo, label: undoLabel)),
+    );
+    widget.onDone();
+  }
+
+  void _reply(String body) {
+    final t = _thread!;
+    final seed = ComposeSeed.reply(t, body: body);
+    if (widget.onReply != null) {
+      widget.onReply!(seed);
+    } else {
+      _inlineKey.currentState?.setBody(body);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final t = _thread;
+    final p = context.mail;
+    if (t == null) return Center(child: CircularProgressIndicator(color: p.accent));
+    if (_phishing(t)) {
+      return PhishingView(
+        api: widget.api,
+        thread: t,
+        wide: widget.wide,
+        onBack: widget.wide ? null : widget.onDone,
+        onMoved: widget.onDone,
+        onSafe: () {
+          setState(() => _thread = null);
+          _load();
+        },
+        onDelete: () => _act('trash', 'Deleted', undo: 'move', undoLabel: _home),
+      );
+    }
+
+    final last = t.messages.last;
+    final earlier = t.messages.sublist(0, t.messages.length - 1);
+    final children = <Widget>[
+      Padding(
+        padding: EdgeInsets.fromLTRB(widget.wide ? 0 : 16, 4, 16, 8),
+        child: Semantics(
+          header: true,
+          child: Text(
+            t.subject.isEmpty ? '(no subject)' : t.subject,
+            style: TextStyle(fontSize: widget.wide ? 24 : 21, height: 1.25, fontWeight: FontWeight.w800, color: p.ink),
+          ),
+        ),
+      ),
+      _summaryCard(),
+      if (earlier.isNotEmpty && !_showEarlier)
+        Padding(
+          padding: EdgeInsets.fromLTRB(_pad, 12, _pad, 0),
+          child: OutlinedButton(
+            onPressed: () => setState(() => _showEarlier = true),
+            style: OutlinedButton.styleFrom(
+              minimumSize: const Size.fromHeight(44),
+              backgroundColor: p.chip,
+              foregroundColor: p.soft,
+              side: BorderSide(color: p.edge),
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+            ),
+            child: Text(
+              earlier.length == 1 ? '1 earlier message' : '${earlier.length} earlier messages',
+              style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13),
+            ),
+          ),
+        ),
+      if (_showEarlier)
+        for (final m in earlier)
+          Padding(
+            padding: EdgeInsets.fromLTRB(_pad, 8, _pad, 0),
+            child: MessageCard(message: m, collapsed: true),
+          ),
+      Padding(
+        padding: EdgeInsets.fromLTRB(_pad, 8, _pad, 0),
+        child: MessageCard(message: last, onReply: () => _reply('')),
+      ),
+      _suggested(),
+      if (widget.wide)
+        Padding(
+          padding: const EdgeInsets.only(top: 14),
+          child: ComposeEditor(key: _inlineKey, api: widget.api, seed: ComposeSeed.reply(t), compact: true),
+        ),
+      const SizedBox(height: 16),
+    ];
+
+    return Column(
+      children: [
+        _bar(t),
+        Expanded(
+          child: ListView(
+            padding: widget.wide ? const EdgeInsets.symmetric(horizontal: 24) : EdgeInsets.zero,
+            children: children,
+          ),
+        ),
+        if (!widget.wide) _bottomBar(),
+      ],
+    );
+  }
+
+  double get _pad => widget.wide ? 0 : 12;
+
+  Widget _bar(Thread t) {
+    final last = t.messages.last;
+    final buttons = [
+      IconButton(
+        tooltip: 'Archive',
+        icon: const Icon(Icons.archive_outlined),
+        onPressed: () => _act('archive', 'Archived', undo: 'move', undoLabel: _home),
+      ),
+      IconButton(
+        tooltip: 'Delete',
+        icon: const Icon(Icons.delete_outline),
+        onPressed: () => _act('trash', 'Deleted', undo: 'move', undoLabel: _home),
+      ),
+      IconButton(
+        tooltip: 'Mark unread',
+        icon: const Icon(Icons.mark_email_unread_outlined),
+        onPressed: () => _act('unread', 'Marked unread'),
+      ),
+      IconButton(
+        tooltip: last.starred ? 'Unstar' : 'Star',
+        icon: Icon(last.starred ? Icons.star_rounded : Icons.star_outline_rounded),
+        onPressed: () async {
+          await guarded(context, () => widget.api.act(widget.threadId, last.starred ? 'unstar' : 'star'));
+          _load();
+        },
+      ),
+      KevinVerdictBadge(mark: last.kevin, onPressed: () => _askKevin()),
+    ];
+    return SizedBox(
+      height: 52,
+      child: Row(
+        children: [
+          if (!widget.wide) BackButton(onPressed: widget.onDone) else const SizedBox(width: 16),
+          const Spacer(),
+          ...buttons,
+          const SizedBox(width: 4),
+        ],
+      ),
+    );
+  }
+
+  void _askKevin() => say(context, 'Asking Kevin about one thread is coming later.');
+
+  Widget _summaryCard() {
+    final p = context.mail;
+    final s = _sum;
+    final margin = EdgeInsets.symmetric(horizontal: _pad);
+    if (_sumHidden || (s == null && !_sumLoading && !_sumBusy)) {
+      return Align(
+        alignment: Alignment.centerLeft,
+        child: Padding(
+          padding: EdgeInsets.symmetric(horizontal: _pad),
+          child: SoftButton(
+            label: _sumHidden ? "Show Kevin's summary" : 'Sum up with Kevin',
+            onPressed: s != null ? () => setState(() => _sumHidden = false) : _summarize,
+          ),
+        ),
+      );
+    }
+    if (_sumLoading) {
+      return KevinCard(
+        margin: margin,
+        child: Row(
+          children: [
+            SizedBox.square(dimension: 18, child: CircularProgressIndicator(strokeWidth: 2, color: p.chipInk)),
+            const SizedBox(width: 12),
+            Text(
+              'Kevin is reading the thread…',
+              style: TextStyle(fontWeight: FontWeight.w700, color: p.chipInk),
+            ),
+          ],
+        ),
+      );
+    }
+    if (_sumBusy || s == null) {
+      return KevinCard(
+        margin: margin,
+        child: Row(
+          children: [
+            Expanded(
+              child: Text(
+                'Kevin is busy right now.',
+                style: TextStyle(fontWeight: FontWeight.w700, color: p.chipInk),
+              ),
+            ),
+            TextButton(onPressed: _summarize, child: const Text('Try again')),
+          ],
+        ),
+      );
+    }
+    final style = TextStyle(fontSize: 14.5, height: 1.4, color: p.ink);
+    Widget bullet(InlineSpan span) => Padding(
+      padding: const EdgeInsets.only(bottom: 4),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text('•  ', style: style),
+          Expanded(child: Text.rich(span, style: style)),
+        ],
+      ),
+    );
+    final who = _thread?.messages.last.from.name.split(' ').first ?? '';
+    return KevinCard(
+      margin: margin,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  "Kevin's summary of ${s.messageCount} message${s.messageCount == 1 ? '' : 's'}",
+                  style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: p.chipInk),
+                ),
+              ),
+              TextButton(
+                onPressed: () => setState(() => _sumHidden = true),
+                style: TextButton.styleFrom(foregroundColor: p.chipInk, minimumSize: const Size(44, 36)),
+                child: const Text('Hide', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 13)),
+              ),
+            ],
+          ),
+          for (final point in s.points) bullet(TextSpan(text: point)),
+          if (s.asksYou != null)
+            bullet(
+              TextSpan(
+                children: [
+                  TextSpan(
+                    text: who.isEmpty ? 'Asks you: ' : '$who asks you: ',
+                    style: const TextStyle(fontWeight: FontWeight.w800),
+                  ),
+                  TextSpan(text: _lowerFirst(s.asksYou!)),
+                ],
+              ),
+            ),
+          const SizedBox(height: 4),
+          Text(
+            'Made on your home server. Check the messages for details.',
+            style: TextStyle(fontSize: 12, color: p.soft),
+          ),
+        ],
+      ),
+    );
+  }
+
+  static String _lowerFirst(String s) => s.isEmpty ? s : s[0].toLowerCase() + s.substring(1);
+
+  Widget _suggested() {
+    final r = _replies;
+    if (r == null || r.isEmpty) return const SizedBox.shrink();
+    final p = context.mail;
+    return Padding(
+      padding: EdgeInsets.fromLTRB(_pad, 12, 0, 0),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Padding(
+            padding: const EdgeInsets.only(left: 4, bottom: 8),
+            child: Text(
+              "Kevin's suggested replies. A ${widget.wide ? 'click' : 'tap'} starts your draft.",
+              style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: p.soft),
+            ),
+          ),
+          if (widget.wide)
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [for (final reply in r) SoftButton(label: reply, onPressed: () => _reply(reply))],
+            )
+          else
+            SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: Row(
+                children: [
+                  for (final reply in r)
+                    Padding(
+                      padding: const EdgeInsets.only(right: 8),
+                      child: SoftButton(label: reply, onPressed: () => _reply(reply)),
+                    ),
+                ],
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _bottomBar() {
+    final p = context.mail;
+    return Container(
+      padding: const EdgeInsets.fromLTRB(12, 10, 12, 16),
+      decoration: BoxDecoration(
+        color: p.bg,
+        border: Border(top: BorderSide(color: p.edge)),
+      ),
+      child: Row(
+        children: [
+          Expanded(
+            child: PillField(hint: 'Ask Kevin about this thread', onSubmitted: (_) => _askKevin()),
+          ),
+          const SizedBox(width: 8),
+          AccentButton(label: 'Reply', icon: Icons.reply, height: 48, onPressed: () => _reply('')),
+        ],
+      ),
+    );
+  }
+}
+
+/// One message: who sent it, to whom, when, and the text.
+class MessageCard extends StatelessWidget {
+  const MessageCard({super.key, required this.message, this.onReply, this.collapsed = false});
+  final Message message;
+  final VoidCallback? onReply;
+  final bool collapsed;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.mail;
+    final m = message;
+    final others = [
+      ...m.to,
+      ...m.cc,
+    ].where((a) => a.email != m.to.firstOrNull?.email).map((a) => a.name.split(' ').first);
+    final to = others.isEmpty ? 'to you' : 'to you and ${others.join(', ')}';
+    return MailCard(
+      margin: EdgeInsets.zero,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Avatar(m.from),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      m.from.shown,
+                      style: TextStyle(fontWeight: FontWeight.w800, fontSize: 15, color: p.ink),
+                    ),
+                    Text('$to, ${shortDate(m.date)}', style: TextStyle(fontSize: 12, color: p.soft)),
+                  ],
+                ),
+              ),
+              if (onReply != null) IconButton(tooltip: 'Reply', onPressed: onReply, icon: const Icon(Icons.reply)),
+            ],
+          ),
+          const SizedBox(height: 10),
+          if (m.remoteImages > 0)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 8),
+              child: Pill(
+                '${m.remoteImages == 1 ? '1 picture is' : '${m.remoteImages} pictures are'} off until you allow them',
+                kind: PillKind.plain,
+              ),
+            ),
+          SelectableText(
+            m.bodyText,
+            maxLines: collapsed ? 3 : null,
+            style: TextStyle(fontSize: 15, height: 1.5, color: p.ink),
+          ),
+          for (final a in m.attachments)
+            Padding(
+              padding: const EdgeInsets.only(top: 10),
+              child: Row(
+                children: [
+                  Icon(Icons.description_outlined, size: 20, color: p.soft),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      a.filename,
+                      style: TextStyle(fontWeight: FontWeight.w700, color: p.ink),
+                    ),
+                  ),
+                  Text('${(a.size / 1024).ceil()} KB', style: TextStyle(fontSize: 12, color: p.soft)),
+                ],
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+/// The warning Kevin shows instead of the normal thread when it smells
+/// phishing. Links and pictures stay off; replying is off.
+class PhishingView extends StatelessWidget {
+  const PhishingView({
+    super.key,
+    required this.api,
+    required this.thread,
+    required this.onMoved,
+    required this.onSafe,
+    required this.onDelete,
+    this.onBack,
+    this.wide = false,
+  });
+
+  final MailApi api;
+  final Thread thread;
+  final VoidCallback onMoved, onSafe, onDelete;
+  final VoidCallback? onBack;
+  final bool wide;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.mail;
+    // The (latest) message Kevin flagged; the warning is about it.
+    final m = thread.messages.lastWhere((x) => x.kevin.verdict == Verdict.phishing, orElse: () => thread.messages.last);
+    final mark = m.kevin;
+    final pad = wide ? 0.0 : 12.0;
+
+    final warning = Container(
+      margin: EdgeInsets.symmetric(horizontal: pad),
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: p.dangerTint,
+        borderRadius: BorderRadius.circular(24),
+        border: Border(bottom: BorderSide(color: p.dangerEdge, width: 2)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(Icons.warning_amber_rounded, color: p.dangerInk),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Semantics(
+                  header: true,
+                  child: Text(
+                    'Kevin thinks this is phishing',
+                    style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: p.dangerInk),
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Text(
+            '${mark.reason.isEmpty ? 'Something about this message looks like a trick.' : mark.reason} Links and pictures are off.',
+            style: TextStyle(fontSize: 14.5, height: 1.4, color: p.ink),
+          ),
+          if (mark.signals.isNotEmpty) ...[
+            const SizedBox(height: 8),
+            for (final s in mark.signals)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 2),
+                child: Text(
+                  '•  ${signalWords(s)}',
+                  style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: p.dangerInk),
+                ),
+              ),
+          ],
+          const SizedBox(height: 12),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              FilledButton(
+                onPressed: () async {
+                  final home = thread.labels.contains('Kevin/Spam') ? 'Kevin/Spam' : 'INBOX';
+                  final r = await guarded(context, () => api.act(thread.id, 'move', label: 'Kevin/Spam'));
+                  if (r != null && context.mounted) {
+                    say(
+                      context,
+                      'Moved to Kevin/Spam',
+                      action: 'Undo',
+                      onAction: safeUndo(context, () => api.act(thread.id, 'move', label: home)),
+                    );
+                    onMoved();
+                  }
+                },
+                style: FilledButton.styleFrom(
+                  backgroundColor: p.dangerInk,
+                  foregroundColor: Colors.white,
+                  minimumSize: const Size(44, 44),
+                  shape: const StadiumBorder(),
+                ),
+                child: const Text('Move to Kevin/Spam', style: TextStyle(fontWeight: FontWeight.w800)),
+              ),
+              OutlinedButton(
+                onPressed: () async {
+                  final sure = await showDialog<bool>(
+                    context: context,
+                    builder: (c) => AlertDialog(
+                      title: const Text('Mark this as safe?'),
+                      content: Text(
+                        'Only do this if you know ${m.from.email} really sent it. Senders can be faked. '
+                        'Kevin will trust this sender, and links and pictures turn back on.',
+                      ),
+                      actions: [
+                        TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Cancel')),
+                        FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text("It's safe")),
+                      ],
+                    ),
+                  );
+                  if (sure != true || !context.mounted) return;
+                  final r = await guarded(context, () => api.verdict(m.id, 'safe'));
+                  if (r != null && context.mounted) {
+                    say(context, 'Marked safe. Kevin will remember this sender.');
+                    onSafe();
+                  }
+                },
+                style: OutlinedButton.styleFrom(
+                  backgroundColor: p.card,
+                  foregroundColor: p.ink,
+                  side: BorderSide(color: p.edge),
+                  minimumSize: const Size(44, 44),
+                  shape: const StadiumBorder(),
+                ),
+                child: const Text("It's safe", style: TextStyle(fontWeight: FontWeight.w800)),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+
+    final message = MailCard(
+      margin: EdgeInsets.symmetric(horizontal: pad),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Avatar(m.from, unverified: !m.senderVerified),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      m.from.shown,
+                      style: TextStyle(fontWeight: FontWeight.w800, fontSize: 15, color: p.ink),
+                    ),
+                    Text(
+                      '${m.from.email}${m.senderVerified ? '' : ', not verified'}',
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: m.senderVerified ? p.soft : p.dangerInk,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              Text(shortDate(m.date), style: TextStyle(fontSize: 12, color: p.soft)),
+            ],
+          ),
+          const SizedBox(height: 10),
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.symmetric(vertical: 10),
+            decoration: BoxDecoration(color: p.edge.withValues(alpha: 0.5), borderRadius: BorderRadius.circular(12)),
+            alignment: Alignment.center,
+            child: Text(
+              'Pictures are turned off',
+              style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: p.soft),
+            ),
+          ),
+          const SizedBox(height: 10),
+          Text(m.bodyText, style: TextStyle(fontSize: 15, height: 1.5, color: p.ink)),
+          for (final l in m.links) ...[
+            const SizedBox(height: 10),
+            Semantics(
+              label: '${l.text}. Link is off',
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                decoration: BoxDecoration(
+                  color: p.bg,
+                  border: Border.all(color: p.edge),
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: Row(
+                  children: [
+                    Icon(Icons.link_off, size: 18, color: p.soft),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        l.text,
+                        style: TextStyle(
+                          fontWeight: FontWeight.w700,
+                          color: p.soft,
+                          decoration: TextDecoration.lineThrough,
+                        ),
+                      ),
+                    ),
+                    Text(
+                      'Link is off',
+                      style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: p.dangerInk),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            if (l.mismatch && l.host != null)
+              Padding(
+                padding: const EdgeInsets.only(top: 6),
+                child: Text.rich(
+                  TextSpan(
+                    children: [
+                      const TextSpan(text: 'The button names one site, but it really goes to '),
+                      TextSpan(
+                        text: l.host,
+                        style: const TextStyle(fontWeight: FontWeight.w800),
+                      ),
+                      const TextSpan(text: '.'),
+                    ],
+                  ),
+                  style: TextStyle(fontSize: 13, color: p.dangerInk),
+                ),
+              ),
+          ],
+        ],
+      ),
+    );
+
+    return Column(
+      children: [
+        SizedBox(
+          height: 52,
+          child: Row(
+            children: [
+              if (onBack != null) BackButton(onPressed: onBack) else const SizedBox(width: 16),
+              const Spacer(),
+              IconButton(tooltip: 'Delete', icon: const Icon(Icons.delete_outline), onPressed: onDelete),
+              KevinVerdictBadge(
+                mark: mark,
+                onPressed: () => say(context, 'Asking Kevin about one thread is coming later.'),
+              ),
+              const SizedBox(width: 4),
+            ],
+          ),
+        ),
+        Expanded(
+          child: ListView(
+            padding: wide ? const EdgeInsets.symmetric(horizontal: 24) : EdgeInsets.zero,
+            children: [
+              warning,
+              Padding(
+                padding: EdgeInsets.fromLTRB(wide ? 0 : 16, 14, 16, 8),
+                child: Text(
+                  thread.subject,
+                  style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: p.ink),
+                ),
+              ),
+              message,
+              const SizedBox(height: 16),
+            ],
+          ),
+        ),
+        Container(
+          padding: const EdgeInsets.fromLTRB(12, 10, 12, 16),
+          decoration: BoxDecoration(
+            color: p.bg,
+            border: Border(top: BorderSide(color: p.edge)),
+          ),
+          child: Row(
+            children: [
+              Expanded(
+                child: PillField(
+                  hint: 'Ask Kevin why he flagged this',
+                  onSubmitted: (_) => say(context, 'Asking Kevin about one thread is coming later.'),
+                ),
+              ),
+              const SizedBox(width: 8),
+              const AccentButton(label: 'Reply is off', height: 48, onPressed: null),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+}
