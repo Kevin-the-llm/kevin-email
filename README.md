@@ -1,0 +1,83 @@
+# kevin-email
+
+Kevin Email is a self-hosted email app with Kevin, your own AI assistant,
+built in. It is a Flutter app for Android and the web, in front of a small
+Python mail service that runs next to Kevin. Gmail and any IMAP server work
+today.
+
+Kevin runs on your own model and never on a cloud AI. He sums up threads,
+suggests replies, helps write and proofread, sorts the inbox, and screens
+for spam and phishing. Mail is kept encrypted on your server, and the whole
+thing is meant for your home network and VPN only.
+
+To run it, turn on Kevin Email in the Helm chart in
+[kevin-deploy](https://github.com/kevin-the-llm/kevin-deploy). This repo is
+for reading, changing and building the app and the service.
+
+**Status:** the mail service is complete and tested. The app's screens are
+done, but the app still runs on sample mail (`FakeMailApi`); wiring in the
+real client in `app/lib/main.dart` is the next step.
+
+| Folder | What |
+| --- | --- |
+| `server/` | The mail service (`kevinmail`): IMAP sync, the encrypted store, the API, Kevin and the safety rules |
+| `app/` | The Flutter app |
+| `web/` | The image that serves the app's web build |
+| `shared/api/` | The API between the app and the service (OpenAPI), with example JSON |
+| `shared/fixtures/mail/` | Test mail, including phishing and prompt injection |
+| `docs/` | The threat model |
+
+## How the app finds the service
+
+A person signs in with their Kevin (LibreChat) login. They type Kevin's
+address once, like `kevin.example.com`, and the app finds the mail service
+by swapping the first part of the host name: `mail.example.com`. The service
+asks LibreChat whose login it is, and only addresses in `KEVINMAIL_OWNERS`
+get mail.
+
+The Android app trusts the usual public certificate authorities. If your
+server uses its own CA, put its certificate in `app/assets/server_ca.crt`,
+list it under `assets:` in `app/pubspec.yaml`, and build the app yourself.
+That build then trusts your CA and nothing else.
+
+## Mail service settings
+
+Every setting is an environment variable.
+
+| Variable | Meaning |
+| --- | --- |
+| `KEVINMAIL_CHAT_URL` | LibreChat, to check logins |
+| `KEVINMAIL_OWNERS` | Whole email addresses allowed to use mail, comma-separated |
+| `KEVINMAIL_STORE_KEY` | The store's encryption key. Make one with `python -m kevinmail.store.crypto` |
+| `KEVINMAIL_LIBRECHAT_URL`, `KEVINMAIL_LIBRECHAT_EMAIL`, `KEVINMAIL_LIBRECHAT_PASSWORD` | Kevin's own LibreChat login for the service. It needs the tool-less `mail-helper` entry only |
+| `KEVINMAIL_CA_FILE` | Optional: a CA file for LibreChat, if its certificate is not public |
+| `KEVINMAIL_TZ` | Your time zone, default `TZ`, then UTC |
+| `KEVINMAIL_VPN_NETS` | Your VPN's client networks, so Settings can say how a phone connected |
+| `KEVINMAIL_TRUSTED_AUTHSERV` | Mail servers whose `Authentication-Results` are believed, besides Gmail's |
+| `KEVINMAIL_HOST_ALLOWLIST` | Private mail hosts a person may add. Empty in production |
+| `KEVINMAIL_LOG_KEY` | Optional: the key that hides addresses in the logs |
+| `KEVINMAIL_DB` | The store's file, default `/data/kevinmail.db` |
+| `KEVINMAIL_PORT`, `KEVINMAIL_METRICS_PORT` | The API (8080) and Prometheus `/metrics` (9100) |
+
+## Tests
+
+    scripts/test-server.sh       # the service, in its own Python image (needs Docker)
+    scripts/validate-app.sh      # the app; needs Flutter 3.50 (app/tool/install_flutter.sh)
+
+## Images and releases
+
+`scripts/build-images.sh VERSION` builds `kevin-mail` and `kevin-mail-web`.
+To release, change `VERSION` on main. The release workflow then tests,
+publishes `ghcr.io/kevin-the-llm/kevin-mail:<version>` and
+`kevin-mail-web:<version>`, and creates the GitHub release `v<version>` with
+a signed APK on it.
+
+The APK is signed with the release key in four repository secrets:
+`ANDROID_SIGNING_KEYSTORE_BASE64` (the keystore file, base64),
+`ANDROID_SIGNING_STORE_PASSWORD`, `ANDROID_SIGNING_KEY_ALIAS` and
+`ANDROID_SIGNING_KEY_PASSWORD`. Without them the release has the images
+only.
+
+## License
+
+Apache License 2.0. See [LICENSE](LICENSE).
