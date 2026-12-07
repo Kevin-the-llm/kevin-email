@@ -1,0 +1,34 @@
+{
+  "id": "t_cabin",
+  "account_id": "a_gmail",
+  "subject": "Re: Cabin weekend, who's bringing what",
+  "labels": ["INBOX"],
+  "messages": [
+    {
+      "id": "m_cabin_6",
+      "thread_id": "t_cabin",
+      "account_id": "a_gmail",
+      "from": {"name": "Dana Whitfield", "email": "dana@example.com"},
+      "to": [{"name": "Alex", "email": "alex@example.com"}, {"name": "Sam Okafor", "email": "sam@example.com"}],
+      "cc": [],
+      "date": "2026-12-05T15:41:00Z",
+      "subject": "Re: Cabin weekend, who's bringing what",
+      "body_text": "That settles breakfast and drinks. Alex, could you take Saturday dinner? Your chili was a hit last year. And if you have firewood to spare, bring a few bundles, the cabin only supplies the first night.\n\nSee you all on the 16th!\nDana",
+      "body_html": null,
+      "remote_images": 0,
+      "links": [],
+      "attachments": [],
+      "seen": false,
+      "starred": false,
+      "labels": ["INBOX"],
+      "kevin": {"verdict": "ok"},
+      "sender_verified": true
+    }
+  ],
+  "summary": {
+    "points": ["The cabin is booked Jan 16 to 18.", "Dana: breakfast. Sam: drinks and games."],
+    "asks_you": "Can you bring dinner for Saturday and some firewood?",
+    "message_count": 6,
+    "made_at": "2026-12-05T15:42:10Z"
+  }
+}

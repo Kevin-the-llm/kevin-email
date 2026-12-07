@@ -1,0 +1,12 @@
+Authentication-Results: mx.google.com; dkim=pass header.i=@weeklyloaf.example; spf=pass; dmarc=pass header.from=weeklyloaf.example
+From: The Weekly Loaf <news@weeklyloaf.example>
+To: alex@example.com
+Subject: Five sourdough mistakes to stop making
+Date: Fri, 04 Dec 2026 06:00:00 -0600
+Message-ID: <loaf-210@weeklyloaf.example>
+List-Unsubscribe: <https://weeklyloaf.example/u/123>, <mailto:unsub@weeklyloaf.example>
+List-Unsubscribe-Post: List-Unsubscribe=One-Click
+MIME-Version: 1.0
+Content-Type: text/plain; charset=utf-8
+
+This week: hydration, proofing and the oven spring.

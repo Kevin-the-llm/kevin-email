@@ -1,0 +1,53 @@
+{
+  "threads": [
+    {
+      "id": "t_cabin",
+      "account_id": "a_gmail",
+      "subject": "Re: Cabin weekend, who's bringing what",
+      "participants": [{"name": "Dana Whitfield", "email": "dana@example.com"}, {"name": "Sam Okafor", "email": "sam@example.com"}],
+      "snippet": "That settles breakfast and drinks. Alex, could you take Saturday dinner?",
+      "last_date": "2026-12-05T15:41:00Z",
+      "unread": true,
+      "starred": false,
+      "has_attachment": false,
+      "message_count": 6,
+      "labels": ["INBOX"],
+      "kevin": {"verdict": "ok"},
+      "triage": {"priority": "needs_you", "why": "Dana asked you a question", "todo": null}
+    },
+    {
+      "id": "t_parcel",
+      "account_id": "a_gmail",
+      "subject": "Action needed: your delivery is on hold",
+      "participants": [{"name": "Parcel Support", "email": "help@parcel-support.example.net"}],
+      "snippet": "We tried to deliver your package but a customs fee is unpaid.",
+      "last_date": "2026-12-05T13:02:00Z",
+      "unread": true,
+      "starred": false,
+      "message_count": 1,
+      "labels": ["INBOX"],
+      "kevin": {
+        "verdict": "phishing",
+        "reason": "It claims to be a delivery company, but the sender's address isn't theirs and the button goes to a different site.",
+        "signals": ["dmarc_fail", "link_mismatch", "first_time_sender"]
+      },
+      "triage": {"priority": "needs_you", "why": "Possible phishing, links are off"}
+    },
+    {
+      "id": "t_loaf",
+      "account_id": "a_gmail",
+      "subject": "Five sourdough mistakes to stop making",
+      "participants": [{"name": "The Weekly Loaf", "email": "news@weeklyloaf.example"}],
+      "snippet": "This week: hydration, proofing and the oven spring.",
+      "last_date": "2026-12-04T12:00:00Z",
+      "unread": false,
+      "starred": false,
+      "message_count": 1,
+      "labels": ["INBOX"],
+      "kevin": {"verdict": "ok"},
+      "triage": {"priority": "can_wait"},
+      "quick_action": {"kind": "unsubscribe", "label": "Unsubscribe", "url": "https://weeklyloaf.example/u/123"}
+    }
+  ],
+  "next_cursor": "c2"
+}

@@ -1,0 +1,1025 @@
+# The app's door to the Kevin Email mail service (home network and VPN only).
+# The app and the service are both built against this file.
+# Change it first, in its own small PR, then the code.
+openapi: 3.0.3
+info:
+  title: Kevin Email API
+  version: "0.1.0"
+  description: >
+    What a PERSON can see and do with their mail. Every call except /v1/health
+    carries the person's Kevin login (Authorization: Bearer <chat token>);
+    the service asks LibreChat (GET /api/user) whose login it is, the same way
+    errand-runner does. A missing, expired or unknown login gets 401.
+
+    Everything is scoped to the signed-in person. One person never sees
+    another person's accounts, mail, verdicts or settings.
+
+    Kevin never sends, deletes or moves mail on a person's behalf. The
+    /v1/kevin/* calls only return words; the person sends with /v1/send.
+    The one automatic action is the spam rule: a SPAM verdict moves the
+    thread to the Kevin/Spam label (never deleted, undone by a "Not spam"
+    verdict).
+servers:
+  - url: https://mail.example.com
+security:
+  - kevinLogin: []
+
+paths:
+  /v1/health:
+    get:
+      summary: Liveness. No login, no details.
+      security: []
+      responses:
+        "200":
+          description: Up.
+          content:
+            application/json:
+              schema: {type: object, required: [ok], properties: {ok: {type: boolean}}}
+
+  /v1/me:
+    get:
+      summary: Who is signed in, and their mail accounts.
+      responses:
+        "200":
+          description: The person.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Me"}
+        "401": {$ref: "#/components/responses/SignIn"}
+        "503": {$ref: "#/components/responses/LoginCheckDown"}
+
+  /v1/connection:
+    get:
+      summary: How this request reached home, for the "Secure" row in Settings.
+      description: >
+        tls_group is the key exchange the ingress negotiated with this client
+        (passed in by the ingress as a header). post_quantum is true for a
+        hybrid ML-KEM group such as X25519MLKEM768.
+      responses:
+        "200":
+          description: The connection.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Connection"}
+        "401": {$ref: "#/components/responses/SignIn"}
+        "503": {$ref: "#/components/responses/LoginCheckDown"}
+
+  /v1/accounts:
+    get:
+      summary: The person's mail accounts.
+      responses:
+        "200":
+          description: Accounts.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [accounts]
+                properties:
+                  accounts: {type: array, items: {$ref: "#/components/schemas/Account"}}
+        "401": {$ref: "#/components/responses/SignIn"}
+        "503": {$ref: "#/components/responses/LoginCheckDown"}
+    post:
+      summary: Add a mail account. The password is stored encrypted and never returned.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/AccountCreate"}
+      responses:
+        "201":
+          description: Added. Sync starts in the background.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Account"}
+        "400": {$ref: "#/components/responses/Bad"}
+        "401": {$ref: "#/components/responses/SignIn"}
+        "503": {$ref: "#/components/responses/LoginCheckDown"}
+        "422":
+          description: The provider refused the login or the server could not be reached.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
+
+  /v1/accounts/{accountId}:
+    parameters:
+      - {$ref: "#/components/parameters/AccountId"}
+    delete:
+      summary: Remove an account and its local copy. Mail at the provider is untouched.
+      responses:
+        "204": {description: Removed.}
+        "401": {$ref: "#/components/responses/SignIn"}
+        "503": {$ref: "#/components/responses/LoginCheckDown"}
+        "404": {$ref: "#/components/responses/NotFound"}
+
+  /v1/accounts/{accountId}/folders:
+    parameters:
+      - {$ref: "#/components/parameters/AccountId"}
+    get:
+      summary: Folders and labels of one account, with unread counts.
+      responses:
+        "200":
+          description: Folders.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [folders]
+                properties:
+                  folders: {type: array, items: {$ref: "#/components/schemas/Folder"}}
+        "401": {$ref: "#/components/responses/SignIn"}
+        "503": {$ref: "#/components/responses/LoginCheckDown"}
+        "404": {$ref: "#/components/responses/NotFound"}
+
+  /v1/threads:
+    get:
+      summary: One page of threads, newest first.
+      parameters:
+        - name: view
+          in: query
+          required: true
+          schema: {$ref: "#/components/schemas/View"}
+        - name: account
+          in: query
+          description: Limit to one account. All of the person's accounts if left out.
+          schema: {type: string}
+        - name: folder
+          in: query
+          description: Only with view=folder. A Folder id.
+          schema: {type: string}
+        - {$ref: "#/components/parameters/Cursor"}
+        - {$ref: "#/components/parameters/Limit"}
+      responses:
+        "200":
+          description: Threads.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/ThreadPage"}
+        "400": {$ref: "#/components/responses/Bad"}
+        "401": {$ref: "#/components/responses/SignIn"}
+        "503": {$ref: "#/components/responses/LoginCheckDown"}
+
+  /v1/threads/{threadId}:
+    parameters:
+      - {$ref: "#/components/parameters/ThreadId"}
+    get:
+      summary: A whole thread, oldest message first.
+      responses:
+        "200":
+          description: The thread.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Thread"}
+        "401": {$ref: "#/components/responses/SignIn"}
+        "503": {$ref: "#/components/responses/LoginCheckDown"}
+        "404": {$ref: "#/components/responses/NotFound"}
+
+  /v1/threads/{threadId}/actions:
+    parameters:
+      - {$ref: "#/components/parameters/ThreadId"}
+    post:
+      summary: Something the person did to a thread. Applied at the provider, then locally.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/ThreadAction"}
+      responses:
+        "200":
+          description: Done. The thread as it is now.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/ThreadSummary"}
+        "400": {$ref: "#/components/responses/Bad"}
+        "401": {$ref: "#/components/responses/SignIn"}
+        "503": {$ref: "#/components/responses/LoginCheckDown"}
+        "404": {$ref: "#/components/responses/NotFound"}
+
+  /v1/messages/{messageId}/verdict:
+    parameters:
+      - {$ref: "#/components/parameters/MessageId"}
+    post:
+      summary: The person overrules Kevin ("Not spam", "It's safe") or marks spam themselves.
+      description: >
+        not_spam moves the thread back to the inbox and trusts the sender from
+        then on. safe clears a phishing warning for this message only.
+        spam and phishing move the thread to Kevin/Spam.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [verdict]
+              properties:
+                verdict: {type: string, enum: [not_spam, safe, spam, phishing]}
+      responses:
+        "200":
+          description: Done. The message's mark as it is now.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/KevinMark"}
+        "401": {$ref: "#/components/responses/SignIn"}
+        "503": {$ref: "#/components/responses/LoginCheckDown"}
+        "404": {$ref: "#/components/responses/NotFound"}
+
+  /v1/messages/{messageId}/attachments/{attachmentId}:
+    parameters:
+      - {$ref: "#/components/parameters/MessageId"}
+      - name: attachmentId
+        in: path
+        required: true
+        schema: {type: string}
+    get:
+      summary: Download one attachment.
+      responses:
+        "200":
+          description: The file, with its Content-Type and a Content-Disposition of attachment.
+          content:
+            application/octet-stream:
+              schema: {type: string, format: binary}
+        "401": {$ref: "#/components/responses/SignIn"}
+        "503": {$ref: "#/components/responses/LoginCheckDown"}
+        "404": {$ref: "#/components/responses/NotFound"}
+
+  /v1/uploads:
+    post:
+      summary: Upload a file to attach to a message being written. Kept 24 hours.
+      requestBody:
+        required: true
+        content:
+          application/octet-stream:
+            schema: {type: string, format: binary}
+      parameters:
+        - name: filename
+          in: query
+          required: true
+          schema: {type: string}
+      responses:
+        "201":
+          description: Stored.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Upload"}
+        "401": {$ref: "#/components/responses/SignIn"}
+        "503": {$ref: "#/components/responses/LoginCheckDown"}
+        "413": {description: "Too large (25 MB, Gmail's limit)."}
+
+  /v1/drafts:
+    post:
+      summary: Save a draft to the account's Drafts folder.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/Outgoing"}
+      responses:
+        "201":
+          description: Saved.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Draft"}
+        "400": {$ref: "#/components/responses/Bad"}
+        "401": {$ref: "#/components/responses/SignIn"}
+        "503": {$ref: "#/components/responses/LoginCheckDown"}
+
+  /v1/drafts/{draftId}:
+    parameters:
+      - name: draftId
+        in: path
+        required: true
+        schema: {type: string}
+    put:
+      summary: Replace a draft.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/Outgoing"}
+      responses:
+        "200":
+          description: Saved.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Draft"}
+        "401": {$ref: "#/components/responses/SignIn"}
+        "503": {$ref: "#/components/responses/LoginCheckDown"}
+        "404": {$ref: "#/components/responses/NotFound"}
+    delete:
+      summary: Throw a draft away.
+      responses:
+        "204": {description: Gone.}
+        "401": {$ref: "#/components/responses/SignIn"}
+        "503": {$ref: "#/components/responses/LoginCheckDown"}
+        "404": {$ref: "#/components/responses/NotFound"}
+
+  /v1/send:
+    post:
+      summary: Send a message. Only a person's tap calls this; Kevin never does.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/Outgoing"}
+      responses:
+        "200":
+          description: Accepted by the provider's SMTP server.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [message_id]
+                properties:
+                  message_id: {type: string}
+                  thread_id: {type: string}
+        "400": {$ref: "#/components/responses/Bad"}
+        "401": {$ref: "#/components/responses/SignIn"}
+        "503": {$ref: "#/components/responses/LoginCheckDown"}
+        "502":
+          description: The provider refused it. Nothing was sent.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
+
+  /v1/search:
+    get:
+      summary: Full-text search over the person's mail (the local index, plus Gmail's own search where it helps).
+      parameters:
+        - name: q
+          in: query
+          required: true
+          schema: {type: string, maxLength: 500}
+        - name: account
+          in: query
+          schema: {type: string}
+        - name: from
+          in: query
+          schema: {type: string}
+        - name: after
+          in: query
+          schema: {type: string, format: date}
+        - name: before
+          in: query
+          schema: {type: string, format: date}
+        - name: has_attachment
+          in: query
+          schema: {type: boolean}
+        - name: label
+          in: query
+          schema: {type: string}
+        - {$ref: "#/components/parameters/Cursor"}
+        - {$ref: "#/components/parameters/Limit"}
+      responses:
+        "200":
+          description: Matches.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/SearchPage"}
+        "401": {$ref: "#/components/responses/SignIn"}
+        "503": {$ref: "#/components/responses/LoginCheckDown"}
+
+  /v1/kevin/summary:
+    post:
+      summary: Sum up a thread. Made on the home server by Kevin.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [thread_id]
+              properties:
+                thread_id: {type: string}
+      responses:
+        "200":
+          description: The summary.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/KevinSummary"}
+        "401": {$ref: "#/components/responses/SignIn"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "503": {$ref: "#/components/responses/KevinBusy"}
+
+  /v1/kevin/replies:
+    post:
+      summary: Up to three short suggested replies. A tap puts one in the compose box.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [thread_id]
+              properties:
+                thread_id: {type: string}
+      responses:
+        "200":
+          description: Suggestions.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [replies]
+                properties:
+                  replies:
+                    type: array
+                    maxItems: 3
+                    items: {type: string}
+        "401": {$ref: "#/components/responses/SignIn"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "503": {$ref: "#/components/responses/KevinBusy"}
+
+  /v1/kevin/write:
+    post:
+      summary: Help me write. Drafts or rewrites text; the result goes in the compose box.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/WriteRequest"}
+      responses:
+        "200":
+          description: Kevin's text.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [text]
+                properties:
+                  text: {type: string}
+        "400": {$ref: "#/components/responses/Bad"}
+        "401": {$ref: "#/components/responses/SignIn"}
+        "503": {$ref: "#/components/responses/KevinBusy"}
+
+  /v1/kevin/proofread:
+    post:
+      summary: Proofread a draft. Returns fixes the person can accept one by one.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [text]
+              properties:
+                text: {type: string, maxLength: 20000}
+      responses:
+        "200":
+          description: Fixes, in order, not overlapping.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [fixes]
+                properties:
+                  fixes: {type: array, items: {$ref: "#/components/schemas/Fix"}}
+        "401": {$ref: "#/components/responses/SignIn"}
+        "503": {$ref: "#/components/responses/KevinBusy"}
+
+  /v1/kevin/ask:
+    post:
+      summary: Ask your inbox (phase 2). Kevin answers from the person's mail, with sources.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [question]
+              properties:
+                question: {type: string, maxLength: 500}
+                account: {type: string}
+      responses:
+        "200":
+          description: The answer.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/AskAnswer"}
+        "401": {$ref: "#/components/responses/SignIn"}
+        "501": {description: Not built yet.}
+        "503": {$ref: "#/components/responses/KevinBusy"}
+
+  /v1/briefing:
+    get:
+      summary: Today's briefing at the top of For you (phase 2; 404 until the first one is made).
+      responses:
+        "200":
+          description: The briefing.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Briefing"}
+        "401": {$ref: "#/components/responses/SignIn"}
+        "503": {$ref: "#/components/responses/LoginCheckDown"}
+        "404": {$ref: "#/components/responses/NotFound"}
+
+  /v1/settings:
+    get:
+      summary: The person's settings.
+      responses:
+        "200":
+          description: Settings.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Settings"}
+        "401": {$ref: "#/components/responses/SignIn"}
+        "503": {$ref: "#/components/responses/LoginCheckDown"}
+    put:
+      summary: Replace the person's settings.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/Settings"}
+      responses:
+        "200":
+          description: Saved.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Settings"}
+        "400": {$ref: "#/components/responses/Bad"}
+        "401": {$ref: "#/components/responses/SignIn"}
+        "503": {$ref: "#/components/responses/LoginCheckDown"}
+
+  /v1/events:
+    get:
+      summary: The app's one live connection. Server-sent events, one JSON Event per "data:" line.
+      description: >
+        The app keeps this open while it runs (and Android keeps it open in
+        the background, like the kevin-texts secure-chat connection). The
+        server sends a comment line every 25 seconds so proxies keep it open.
+        Pass the last event id in Last-Event-ID to replay what was missed
+        (kept 24 hours); after that the app refetches its open views.
+      responses:
+        "200":
+          description: The stream.
+          content:
+            text/event-stream:
+              schema: {$ref: "#/components/schemas/Event"}
+        "401": {$ref: "#/components/responses/SignIn"}
+        "503": {$ref: "#/components/responses/LoginCheckDown"}
+
+components:
+  securitySchemes:
+    kevinLogin: {type: http, scheme: bearer}
+
+  parameters:
+    AccountId:
+      name: accountId
+      in: path
+      required: true
+      schema: {type: string}
+    ThreadId:
+      name: threadId
+      in: path
+      required: true
+      schema: {type: string}
+    MessageId:
+      name: messageId
+      in: path
+      required: true
+      schema: {type: string}
+    Cursor:
+      name: cursor
+      in: query
+      description: next_cursor from the previous page. Opaque.
+      schema: {type: string}
+    Limit:
+      name: limit
+      in: query
+      schema: {type: integer, minimum: 1, maximum: 100, default: 50}
+
+  responses:
+    SignIn:
+      description: Not signed in, or the login expired.
+      content:
+        application/json:
+          schema: {$ref: "#/components/schemas/Error"}
+          example: {error: sign in again}
+    Bad:
+      description: The request is not valid. The message is safe to show.
+      content:
+        application/json:
+          schema: {$ref: "#/components/schemas/Error"}
+    NotFound:
+      description: No such thing for this person.
+      content:
+        application/json:
+          schema: {$ref: "#/components/schemas/Error"}
+    LoginCheckDown:
+      description: >
+        The service couldn't ask LibreChat whose login this is (LibreChat is
+        down or slow). Not a sign-out: the app keeps the login and tries
+        again after Retry-After seconds. Only a 401 means sign in again.
+        The body's code is login_check_down.
+      headers:
+        Retry-After:
+          schema: {type: integer, example: 30}
+      content:
+        application/json:
+          schema: {$ref: "#/components/schemas/Error"}
+          example: {error: "Can't check your login right now. Try again in a minute.",
+                    code: login_check_down}
+    KevinBusy:
+      description: >
+        Try again later; never a sign-out. On the /v1/kevin/* calls a 503 is
+        one of two things, told apart by the body's code:
+        kevin_busy (Kevin is busy or down; the app shows "Kevin is busy") or
+        login_check_down (the login couldn't be checked, as LoginCheckDown;
+        comes with Retry-After). A 503 without a code is kevin_busy.
+      headers:
+        Retry-After:
+          description: Sent with login_check_down.
+          schema: {type: integer, example: 30}
+      content:
+        application/json:
+          schema: {$ref: "#/components/schemas/Error"}
+          example: {error: "Kevin is busy. Try again in a minute.", code: kevin_busy}
+
+  schemas:
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error: {type: string, description: "Plain words, safe to show."}
+        code:
+          type: string
+          description: >
+            For the app to act on, where one status can mean two things.
+            login_check_down: the service couldn't check the login (503; keep
+            the login, retry after Retry-After). kevin_busy: Kevin is busy or
+            down (503). More may be added; treat an unknown code as absent.
+
+    Me:
+      type: object
+      required: [user, accounts]
+      properties:
+        user:
+          type: object
+          required: [id, name]
+          properties:
+            id: {type: string}
+            name: {type: string}
+        accounts: {type: array, items: {$ref: "#/components/schemas/Account"}}
+
+    Connection:
+      type: object
+      required: [tls_group, post_quantum, via]
+      properties:
+        tls_group: {type: string, example: X25519MLKEM768}
+        post_quantum: {type: boolean}
+        via: {type: string, enum: [home, vpn]}
+
+    ProviderKind:
+      type: string
+      description: >
+        imap covers Gmail and any IMAP+SMTP provider. proton_bridge is
+        reserved for Proton Mail through Bridge; the service answers 400 for
+        it until Proton is built.
+      enum: [gmail, imap, proton_bridge]
+
+    Account:
+      type: object
+      required: [id, kind, email, display_name, status]
+      properties:
+        id: {type: string}
+        kind: {$ref: "#/components/schemas/ProviderKind"}
+        email: {type: string}
+        display_name: {type: string, example: Alex's Gmail}
+        status: {type: string, enum: [syncing, connected, login_failed, offline]}
+        last_sync: {type: string, format: date-time, nullable: true}
+        provider_tls_group:
+          type: string
+          nullable: true
+          description: Key exchange the service negotiated with the provider's IMAP server.
+
+    AccountCreate:
+      type: object
+      description: >
+        Where the service may connect is limited, so add-account can't be
+        used to probe the home network (server-side request forgery).
+        For kind gmail the hosts and ports are ignored and Gmail's own are
+        used. For kind imap, IMAP must be port 993 (TLS) and SMTP port 465
+        (TLS) or 587 (STARTTLS, required). A host that resolves to a
+        loopback, link-local, private (RFC 1918, unique local), CGNAT or
+        cluster address is refused with 400 unless it is on the service's
+        KEVINMAIL_HOST_ALLOWLIST (for example a test mail server). The check
+        is made on the resolved address at every connect, not only when the
+        account is added, so DNS rebinding can't get around it.
+        The request body is never logged, and errors never echo it.
+      required: [kind, email, display_name, username, password]
+      properties:
+        kind: {$ref: "#/components/schemas/ProviderKind"}
+        email: {type: string}
+        display_name: {type: string}
+        username: {type: string}
+        password: {type: string, format: password, description: An app password. Write-only.}
+        imap_host: {type: string, description: Ignored for gmail.}
+        imap_port: {type: integer, enum: [993], default: 993}
+        smtp_host: {type: string, description: Ignored for gmail.}
+        smtp_port: {type: integer, enum: [465, 587], default: 465}
+
+    Folder:
+      type: object
+      required: [id, name, role, unread]
+      properties:
+        id: {type: string}
+        name: {type: string, example: Kevin/Spam}
+        role:
+          type: string
+          enum: [inbox, sent, drafts, trash, archive, spam, kevin_spam, starred, label]
+        unread: {type: integer}
+
+    View:
+      type: string
+      description: >
+        for_you is Kevin's sorted inbox (needs_you first, then can_wait).
+        Without background reading it is the plain inbox.
+      enum: [for_you, all, unread, starred, sent, drafts, kevin_spam, folder]
+
+    Address:
+      type: object
+      required: [email]
+      properties:
+        name: {type: string}
+        email: {type: string}
+
+    Verdict:
+      type: string
+      description: >
+        checking: Kevin has not looked yet. none: background reading is off.
+        safe: the person said it is safe (overrules phishing).
+      enum: [checking, ok, spam, phishing, safe, none]
+
+    Signal:
+      type: string
+      description: The rule-based checks that fired. No AI.
+      enum: [dmarc_fail, spf_fail, dkim_fail, reply_to_differs, lookalike_domain,
+             link_mismatch, first_time_sender, injection_suspected]
+
+    KevinMark:
+      type: object
+      required: [verdict]
+      properties:
+        verdict: {$ref: "#/components/schemas/Verdict"}
+        reason: {type: string, description: "One line from Kevin, or the person's choice."}
+        signals: {type: array, items: {$ref: "#/components/schemas/Signal"}}
+
+    Triage:
+      type: object
+      description: Kevin's sorting of a thread for For you. Absent when background reading is off.
+      required: [priority]
+      properties:
+        priority: {type: string, enum: [needs_you, can_wait]}
+        why: {type: string, example: Dana asked you a question}
+        todo: {type: string, nullable: true, example: "To do: pay by Dec 12"}
+
+    QuickAction:
+      type: object
+      description: Found by rules (List-Unsubscribe, tracking numbers), not by Kevin.
+      required: [kind, label]
+      properties:
+        kind: {type: string, enum: [unsubscribe, track_package]}
+        label: {type: string, example: Track package}
+        url: {type: string, description: Shown before opening. Never opened by the service.}
+
+    ThreadSummary:
+      type: object
+      required: [id, account_id, subject, participants, snippet, last_date, unread, starred, message_count, labels, kevin]
+      properties:
+        id: {type: string}
+        account_id: {type: string}
+        subject: {type: string}
+        participants: {type: array, items: {$ref: "#/components/schemas/Address"}}
+        snippet: {type: string}
+        last_date: {type: string, format: date-time}
+        unread: {type: boolean}
+        starred: {type: boolean}
+        has_attachment: {type: boolean}
+        message_count: {type: integer}
+        labels: {type: array, items: {type: string}}
+        kevin: {$ref: "#/components/schemas/KevinMark"}
+        triage: {$ref: "#/components/schemas/Triage"}
+        quick_action: {$ref: "#/components/schemas/QuickAction"}
+
+    ThreadPage:
+      type: object
+      required: [threads]
+      properties:
+        threads: {type: array, items: {$ref: "#/components/schemas/ThreadSummary"}}
+        next_cursor: {type: string, nullable: true}
+
+    Link:
+      type: object
+      required: [text, href, mismatch]
+      properties:
+        text: {type: string}
+        href: {type: string}
+        host: {type: string, description: "The real host, shown before opening."}
+        mismatch: {type: boolean, description: The text names a different site than href.}
+
+    Attachment:
+      type: object
+      required: [id, filename, content_type, size]
+      properties:
+        id: {type: string}
+        filename: {type: string}
+        content_type: {type: string}
+        size: {type: integer}
+
+    Message:
+      type: object
+      required: [id, thread_id, account_id, from, to, date, subject, body_text, links, attachments, seen, starred, labels, kevin]
+      properties:
+        id: {type: string}
+        thread_id: {type: string}
+        account_id: {type: string}
+        from: {$ref: "#/components/schemas/Address"}
+        reply_to: {$ref: "#/components/schemas/Address"}
+        to: {type: array, items: {$ref: "#/components/schemas/Address"}}
+        cc: {type: array, items: {$ref: "#/components/schemas/Address"}}
+        date: {type: string, format: date-time}
+        subject: {type: string}
+        body_text:
+          type: string
+          description: Visible text only (hidden text stripped).
+        body_html:
+          type: string
+          nullable: true
+          description: >
+            Sanitized HTML: no scripts, no forms, remote images replaced by
+            placeholders, every link rewritten to a data-link index into links.
+            Null when the message has no HTML part or is marked phishing.
+            CLIENTS MUST RENDER IT WITH NO SCRIPT EXECUTION, as a second wall
+            behind the sanitizer: on the web, in a sandboxed iframe without
+            allow-scripts or allow-same-origin, served with the CSP
+            "default-src 'none'; style-src 'unsafe-inline'; img-src data:";
+            on Android, in a view with JavaScript off and no network access.
+            Links are opened by the app from links, never by the frame.
+        remote_images: {type: integer, description: How many remote images were blocked.}
+        links: {type: array, items: {$ref: "#/components/schemas/Link"}}
+        attachments: {type: array, items: {$ref: "#/components/schemas/Attachment"}}
+        seen: {type: boolean}
+        starred: {type: boolean}
+        labels: {type: array, items: {type: string}}
+        kevin: {$ref: "#/components/schemas/KevinMark"}
+        sender_verified: {type: boolean, description: DMARC passed for the From domain.}
+
+    Thread:
+      type: object
+      required: [id, account_id, subject, messages, labels]
+      properties:
+        id: {type: string}
+        account_id: {type: string}
+        subject: {type: string}
+        labels: {type: array, items: {type: string}}
+        messages: {type: array, items: {$ref: "#/components/schemas/Message"}}
+        summary:
+          $ref: "#/components/schemas/KevinSummary"
+        # summary: the last summary made for this thread, if still current.
+        # LEFT OUT when there is none; never null (a $ref can't be nullable
+        # in OpenAPI 3.0).
+
+    ThreadAction:
+      type: object
+      required: [action]
+      properties:
+        action: {type: string, enum: [archive, trash, star, unstar, read, unread, move, add_label, remove_label]}
+        label: {type: string, description: "For move, add_label and remove_label. A Folder id."}
+
+    Upload:
+      type: object
+      required: [id, filename, size]
+      properties:
+        id: {type: string}
+        filename: {type: string}
+        size: {type: integer}
+
+    Outgoing:
+      type: object
+      required: [account_id, to, subject, body_text]
+      properties:
+        account_id: {type: string}
+        to: {type: array, minItems: 1, items: {$ref: "#/components/schemas/Address"}}
+        cc: {type: array, items: {$ref: "#/components/schemas/Address"}}
+        bcc: {type: array, items: {$ref: "#/components/schemas/Address"}}
+        subject: {type: string}
+        body_text: {type: string}
+        in_reply_to: {type: string, description: Message id being answered. Sets In-Reply-To and References.}
+        forward_of: {type: string, description: Message id being forwarded. Its attachments come along.}
+        uploads: {type: array, items: {type: string}, description: Upload ids.}
+        draft_id: {type: string, description: Sending a saved draft removes it from Drafts.}
+
+    Draft:
+      type: object
+      required: [id, outgoing, saved_at]
+      properties:
+        id: {type: string}
+        outgoing: {$ref: "#/components/schemas/Outgoing"}
+        saved_at: {type: string, format: date-time}
+
+    MessageRef:
+      type: object
+      required: [message_id, thread_id, subject, from, date]
+      properties:
+        message_id: {type: string}
+        thread_id: {type: string}
+        subject: {type: string}
+        from: {$ref: "#/components/schemas/Address"}
+        date: {type: string, format: date-time}
+
+    SearchHit:
+      type: object
+      required: [ref, snippet]
+      properties:
+        ref: {$ref: "#/components/schemas/MessageRef"}
+        snippet: {type: string}
+        highlights:
+          type: array
+          description: Character ranges in snippet to bold.
+          items:
+            type: array
+            items: {type: integer}
+            minItems: 2
+            maxItems: 2
+
+    SearchPage:
+      type: object
+      required: [hits]
+      properties:
+        hits: {type: array, items: {$ref: "#/components/schemas/SearchHit"}}
+        next_cursor: {type: string, nullable: true}
+
+    KevinSummary:
+      type: object
+      required: [points, message_count, made_at]
+      properties:
+        points: {type: array, items: {type: string}, maxItems: 6}
+        asks_you: {type: string, nullable: true, description: "The question put to the person, if any."}
+        message_count: {type: integer}
+        made_at: {type: string, format: date-time}
+
+    WriteRequest:
+      type: object
+      required: [instruction]
+      properties:
+        instruction: {type: string, enum: [write, shorter, friendlier, more_formal]}
+        prompt: {type: string, maxLength: 2000, description: "What to write, for instruction=write."}
+        draft: {type: string, maxLength: 20000, description: "The current draft, to rewrite."}
+        thread_id: {type: string, description: "The thread being answered, given to Kevin as data."}
+
+    Fix:
+      type: object
+      required: [start, end, original, replacement]
+      properties:
+        start: {type: integer, description: Character offset in the text sent.}
+        end: {type: integer}
+        original: {type: string}
+        replacement: {type: string}
+        why: {type: string}
+
+    AskAnswer:
+      type: object
+      required: [answer, sources]
+      properties:
+        answer: {type: string}
+        sources: {type: array, items: {$ref: "#/components/schemas/MessageRef"}}
+
+    Briefing:
+      type: object
+      required: [made_at, text, needs_you, can_wait, spam]
+      properties:
+        made_at: {type: string, format: date-time}
+        text: {type: string}
+        needs_you: {type: integer}
+        can_wait: {type: integer}
+        spam: {type: integer}
+
+    Settings:
+      type: object
+      required: [background_reading, spam_protection, briefing, briefing_time, theme]
+      properties:
+        background_reading: {type: boolean}
+        spam_protection: {type: boolean}
+        briefing: {type: boolean}
+        briefing_time: {type: string, pattern: "^([01][0-9]|2[0-3]):[0-5][0-9]$", example: "08:00"}
+        theme: {type: string, enum: [system, light, dark]}
+
+    Event:
+      type: object
+      description: >
+        One server-sent event. ids grow; type says which of the optional
+        fields is filled. Events carry ids and marks, never mail words, so a
+        dropped event costs a refetch, not data.
+      required: [id, type, at]
+      properties:
+        id: {type: string}
+        type:
+          type: string
+          enum: [thread.new, thread.updated, thread.removed, mark.updated,
+                 account.status, briefing.ready, resync]
+        at: {type: string, format: date-time}
+        account_id: {type: string}
+        thread_id: {type: string}
+        message_id: {type: string}
+        mark: {$ref: "#/components/schemas/KevinMark"}
+        account_status: {type: string, enum: [syncing, connected, login_failed, offline]}

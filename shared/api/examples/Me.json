@@ -1,0 +1,14 @@
+{
+  "user": {"id": "u_alex", "name": "Alex"},
+  "accounts": [
+    {
+      "id": "a_gmail",
+      "kind": "gmail",
+      "email": "alex@example.com",
+      "display_name": "Alex's Gmail",
+      "status": "connected",
+      "last_sync": "2026-12-05T15:40:00Z",
+      "provider_tls_group": "X25519MLKEM768"
+    }
+  ]
+}
