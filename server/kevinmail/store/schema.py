@@ -1,0 +1,106 @@
+"""schema.py -- the store's tables and their migrations.
+
+PRAGMA user_version is the schema version. MIGRATIONS[n] takes version n to
+n+1; add new steps at the end and never edit one that has shipped. A store
+newer than this code refuses to open rather than guess.
+
+What is readable in the file, and what is not:
+  readable  opaque ids, owner ids, dates, flags, counts, folder roles,
+            Kevin's verdict word, settings (no mail words in them).
+  sealed    everything that came from mail: subjects, addresses, names,
+            bodies, snippets, label and folder names, raw messages
+            (attachments inside), account details and passwords.
+  blinded   search words, label names, Message-IDs, contacts: HMAC tokens
+            that can be matched but not read.
+
+What the blind index still gives away to someone holding the file: which
+messages share a word (per owner, no order or positions), and so word
+frequencies. Someone who mailed known text before the copy was taken can
+learn which other messages contain those words, not what else they say.
+Spam and phishing are never indexed, to make that harder.
+"""
+
+# Role bits for messages and threads.
+INBOX, SENT, DRAFTS, TRASH, SPAM, KEVIN_SPAM, ARCHIVE = 1, 2, 4, 8, 16, 32, 64
+DEAD = TRASH | SPAM | KEVIN_SPAM
+
+ROLE_BITS = {"inbox": INBOX, "sent": SENT, "drafts": DRAFTS, "trash": TRASH,
+             "spam": SPAM, "kevin_spam": KEVIN_SPAM, "archive": ARCHIVE}
+
+# System labels and what they mean: the parser gives plain words (inbox,
+# sent, drafts, trash, spam); raw X-GM-LABELS use backslash names.
+LABEL_BITS = {"inbox": INBOX, "sent": SENT, "drafts": DRAFTS, "trash": TRASH, "spam": SPAM,
+              "\\inbox": INBOX, "\\sent": SENT, "\\draft": DRAFTS, "\\drafts": DRAFTS,
+              "\\trash": TRASH, "\\spam": SPAM, "\\junk": SPAM, "kevin/spam": KEVIN_SPAM}
+
+MIGRATIONS = [
+    # 0 -> 1: everything for the first release.
+    """
+    CREATE TABLE meta (k TEXT PRIMARY KEY, v BLOB NOT NULL);
+
+    CREATE TABLE accounts (
+        id TEXT PRIMARY KEY, owner_id TEXT NOT NULL,
+        data BLOB NOT NULL, password BLOB NOT NULL);
+    CREATE INDEX accounts_owner ON accounts (owner_id);
+
+    CREATE TABLE folders (
+        account_id TEXT NOT NULL, fkey TEXT NOT NULL, pos INTEGER NOT NULL,
+        role TEXT NOT NULL, data BLOB NOT NULL,
+        PRIMARY KEY (account_id, fkey));
+
+    CREATE TABLE sync_state (
+        account_id TEXT NOT NULL, fkey TEXT NOT NULL,
+        uidvalidity INTEGER NOT NULL, last_uid INTEGER NOT NULL,
+        PRIMARY KEY (account_id, fkey));
+
+    CREATE TABLE messages (
+        rowid INTEGER PRIMARY KEY,
+        id TEXT NOT NULL UNIQUE, account_id TEXT NOT NULL, owner_id TEXT NOT NULL,
+        thread_id TEXT NOT NULL, fkey TEXT NOT NULL, uid INTEGER NOT NULL,
+        date INTEGER NOT NULL, seen INTEGER NOT NULL, starred INTEGER NOT NULL,
+        has_att INTEGER NOT NULL, roles INTEGER NOT NULL, msgid_key TEXT,
+        indexed INTEGER NOT NULL DEFAULT 0,
+        content_key TEXT NOT NULL,
+        folder BLOB NOT NULL, head BLOB NOT NULL, body BLOB NOT NULL,
+        raw BLOB NOT NULL, labels BLOB NOT NULL);
+    CREATE INDEX messages_thread ON messages (thread_id, date);
+    CREATE INDEX messages_folder ON messages (account_id, fkey);
+    CREATE INDEX messages_msgid ON messages (msgid_key);
+    CREATE INDEX messages_owner_date ON messages (owner_id, date, rowid);
+
+    CREATE TABLE msg_labels (mrow INTEGER NOT NULL, lkey TEXT NOT NULL,
+                             PRIMARY KEY (mrow, lkey));
+    CREATE INDEX msg_labels_key ON msg_labels (lkey);
+    CREATE TABLE msg_refs (mrow INTEGER NOT NULL, rkey TEXT NOT NULL);
+    CREATE INDEX msg_refs_key ON msg_refs (rkey);
+    CREATE INDEX msg_refs_row ON msg_refs (mrow);
+
+    CREATE TABLE threads (
+        id TEXT PRIMARY KEY, owner_id TEXT NOT NULL, account_id TEXT NOT NULL,
+        last_date INTEGER NOT NULL, count INTEGER NOT NULL, alive INTEGER NOT NULL,
+        roles INTEGER NOT NULL, roles_alive INTEGER NOT NULL,
+        unread INTEGER NOT NULL, starred INTEGER NOT NULL, has_att INTEGER NOT NULL,
+        alive_unread INTEGER NOT NULL, alive_starred INTEGER NOT NULL,
+        prank INTEGER NOT NULL, summary BLOB NOT NULL);
+    CREATE INDEX threads_date ON threads (owner_id, last_date, id);
+    CREATE INDEX threads_rank ON threads (owner_id, prank, last_date, id);
+
+    CREATE TABLE marks (message_id TEXT PRIMARY KEY, verdict TEXT NOT NULL,
+                        data BLOB NOT NULL);
+    CREATE TABLE triage (thread_id TEXT PRIMARY KEY, priority TEXT NOT NULL,
+                         data BLOB NOT NULL);
+    CREATE TABLE contacts (owner_id TEXT NOT NULL, ckey TEXT NOT NULL,
+                           trusted INTEGER NOT NULL, addr BLOB NOT NULL,
+                           PRIMARY KEY (owner_id, ckey));
+    CREATE TABLE settings (owner_id TEXT PRIMARY KEY, data TEXT NOT NULL);
+
+    -- One sorted SET of blind tokens per message (words "w:", prefixes "p:",
+    -- sender "f:", told apart by the HMAC scope). detail=none keeps no
+    -- positions, so word order can't be read back; phrases are checked on
+    -- the decrypted message. Contentless: FTS5 keeps no copy.
+    CREATE VIRTUAL TABLE fts USING fts5 (
+        t, content='', contentless_delete=1, detail=none, tokenize='unicode61');
+    """,
+]
+
+VERSION = len(MIGRATIONS)

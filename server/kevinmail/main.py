@@ -1,0 +1,235 @@
+"""main.py -- start the mail service: the API, /metrics, sync and Kevin.
+
+The real parts: the encrypted SQLite store, the IMAP sync and Mailbox,
+the Kevin and new-mail hook. KEVINMAIL_FAKES=1 swaps the store, Mailbox
+and Kevin for fakes (local runs and tests); the login check is always real.
+
+Settings, all from the environment:
+
+  KEVINMAIL_CHAT_URL     LibreChat, to check logins (GET /api/user)
+  KEVINMAIL_OWNERS       whole email addresses allowed to use mail, comma-separated
+  KEVINMAIL_CA_FILE      CA file for LibreChat, if its certificate is not public
+  KEVINMAIL_HOST_ALLOWLIST  private mail hosts a person may add (default none)
+  KEVINMAIL_HOST         listen address (default 0.0.0.0)
+  KEVINMAIL_PORT         the API (default 8080)
+  KEVINMAIL_METRICS_PORT /metrics (default 9100)
+  KEVINMAIL_VPN_NETS     VPN client networks, for /v1/connection (10.13.13.0/24)
+  KEVINMAIL_TRUSTED_AUTHSERV mail servers whose Authentication-Results are believed
+                         besides Gmail's mx.google.com (same setting as the sync)
+  KEVINMAIL_DB           the store's file (default /data/kevinmail.db)
+  KEVINMAIL_STORE_KEY    the store's key
+  KEVINMAIL_LIBRECHAT_URL, _EMAIL, _PASSWORD  Kevin's service login
+  KEVINMAIL_FAKES        1 = run on fakes (never in production)
+"""
+from __future__ import annotations
+
+import os
+import signal
+import ssl
+import sys
+import threading
+
+from . import fakes, kevin, providers
+from .api.auth import LibreChatAuth, parse_owners
+from .api.connection import DEFAULT_VPN_NETS, parse_nets
+from .api.devparts import StoreOnlyMailbox
+from .api.events import MemoryEventBus
+from .api.prom import REGISTRY, LabelDictMeter
+from .api.server import Parts, make_api, make_metrics
+from .api.uploads import Uploads
+from .interfaces import ProviderError
+from .logjson import log
+from .metrics import METRICS
+from .providers.imap import ImapProvider
+from .store.crypto import Keyring
+from .store.sqlite_store import SqliteStore
+from .sync.loop import SyncManager
+from .sync.mailbox import ImapMailbox
+
+# Post-quantum key exchange (X25519MLKEM768) needs OpenSSL 3.5 or later.
+MIN_OPENSSL = (3, 5)
+DEFAULT_DB = "/data/kevinmail.db"
+# Sync also re-checks its accounts this often, restarting any loop that died.
+SYNC_CHECK_S = 60
+
+
+class Service:
+    """The parts the API uses, plus what runs beside it and must be stopped."""
+
+    def __init__(self, parts: Parts, collectors=(), sync: SyncManager | None = None):
+        self.parts = parts
+        self.collectors = list(collectors)
+        self.sync = sync
+        self.closers: list = []
+
+    def run_sync(self) -> None:
+        """Start every account's sync now, then re-check each minute."""
+        if self.sync is None:
+            return
+        self.check_sync()
+        while not self.parts.stopping.wait(SYNC_CHECK_S):
+            self.check_sync()
+
+    def check_sync(self) -> None:
+        """One ensure(). A failure (say a locked database) is logged and the
+        next minute tries again, so one error never ends sync for good."""
+        try:
+            self.sync.ensure()
+        except Exception as error:  # noqa: BLE001
+            log("sync_check_failed", error=type(error).__name__)
+
+    def close(self) -> None:
+        """Stop sync first, so nothing new arrives, then Kevin, then the store."""
+        if self.sync is not None:
+            self.sync.stop()
+        for close in self.closers:
+            close()
+
+
+def build_auth(env) -> LibreChatAuth:
+    """The real LibreChat login check, in every mode.
+
+    A fake login with a known token must never be one missing setting away
+    from real mail, so fakes mode uses it too."""
+    if not env.get("KEVINMAIL_CHAT_URL"):
+        raise SystemExit("KEVINMAIL_CHAT_URL is required.")
+    owners = parse_owners(env.get("KEVINMAIL_OWNERS", ""))
+    return LibreChatAuth(env["KEVINMAIL_CHAT_URL"], owners,
+                         ca_file=env.get("KEVINMAIL_CA_FILE") or None)
+
+
+def comma_set(text: str) -> frozenset:
+    """'a, B,,c' -> {'a', 'b', 'c'}"""
+    words = set()
+    for word in text.split(","):
+        if word.strip():
+            words.add(word.strip().lower())
+    return frozenset(words)
+
+
+def base_parts(env, auth, store, mailbox, kevin_part, bus, uploads) -> Parts:
+    """Parts with the settings both modes share."""
+    return Parts(store=store, mailbox=mailbox, kevin=kevin_part, auth=auth,
+                 bus=bus, uploads=uploads,
+                 vpn_nets=parse_nets(env.get("KEVINMAIL_VPN_NETS", DEFAULT_VPN_NETS)),
+                 authserv_ids=comma_set("mx.google.com," + env.get("KEVINMAIL_TRUSTED_AUTHSERV", "")),
+                 mail_host_allow=comma_set(env.get("KEVINMAIL_HOST_ALLOWLIST", "")))
+
+
+def build_fake_service(env) -> Service:
+    """Fake store, Mailbox and Kevin; no sync."""
+    auth = build_auth(env)
+    store = fakes.FakeStore()
+    parts = base_parts(env, auth, store, StoreOnlyMailbox(store), fakes.FakeKevin(),
+                       MemoryEventBus(), Uploads())
+    return Service(parts)
+
+
+def upload_reader(uploads: Uploads):
+    """The UploadReader over the API's uploads. The sync unpacks the answer, so
+    a missing or someone else's upload must be a refusal, not None."""
+    def read(owner_id: str, upload_id: str):
+        found = uploads.get(owner_id, upload_id)
+        if found is None:
+            raise ProviderError("That attachment is gone. Attach it again.")
+        return found
+    return read
+
+
+def metered_provider_for(meter: LabelDictMeter):
+    """providers.provider_for, but with providers reporting to /metrics instead
+    of their own in-memory sink. Other kinds go to providers.provider_for,
+    which refuses them."""
+    def provider_for(kind):
+        kind_name = getattr(kind, "value", kind)
+        if kind_name == "gmail":
+            return ImapProvider("gmail", gmail=True, metrics=meter)
+        if kind_name == "imap":
+            return ImapProvider("imap", gmail=False, metrics=meter)
+        return providers.provider_for(kind)
+    return provider_for
+
+
+def forget_account_metrics(meter: LabelDictMeter, account_id: str) -> None:
+    """Drop a removed account's series, so its frozen heartbeat doesn't
+    trip the stale-sync alert until the next restart."""
+    for name, definition in METRICS.items():
+        label_names = definition[1]
+        if "account" in label_names:
+            meter.clear(name, account=account_id)
+
+
+def account_removed(sync: SyncManager, meter: LabelDictMeter):
+    """Stop the removed account's sync, then forget its metrics."""
+    def removed(account) -> None:
+        sync.ensure()
+        forget_account_metrics(meter, account.id)
+    return removed
+
+
+def build_real_service(env) -> Service:
+    """The encrypted store, IMAP sync and Mailbox, and Kevin, sharing one bus."""
+    auth = build_auth(env)        # a missing setting fails before the store opens
+    meter = LabelDictMeter(REGISTRY)
+    provider_for = metered_provider_for(meter)
+    store = SqliteStore(env.get("KEVINMAIL_DB", DEFAULT_DB), Keyring.from_env(env))
+    bus = MemoryEventBus()
+    uploads = Uploads()
+    mailbox = ImapMailbox(store, provider_for=provider_for, bus=bus,
+                          uploads=upload_reader(uploads))
+    _safety, mail_kevin, new_mail = kevin.build(store, mailbox, bus, REGISTRY, env)
+    sync = SyncManager(store, provider_for=provider_for, hook=new_mail.hook, bus=bus,
+                       metrics=meter)
+    parts = base_parts(env, auth, store, mailbox, mail_kevin, bus, uploads)
+    parts.on_account_added = lambda account: sync.ensure()
+    parts.on_account_removed = account_removed(sync, meter)
+    service = Service(parts, collectors=[store.stats], sync=sync)
+    service.closers = [new_mail.gpu.stop, mailbox.close, store.close]
+    return service
+
+
+def build_service(env=os.environ) -> Service:
+    """Fakes only when KEVINMAIL_FAKES=1 asks; otherwise the real parts."""
+    if env.get("KEVINMAIL_FAKES") == "1":
+        return build_fake_service(env)
+    return build_real_service(env)
+
+
+def build_parts(env=os.environ) -> Parts:
+    """For tests: just the parts the API uses."""
+    return build_service(env).parts
+
+
+def check_openssl() -> None:
+    if ssl.OPENSSL_VERSION_INFO[:2] < MIN_OPENSSL:
+        raise SystemExit("OpenSSL %s is too old for post-quantum TLS; need 3.5 or later."
+                         % ssl.OPENSSL_VERSION)
+
+
+def main(env=os.environ) -> None:
+    check_openssl()
+    service = build_service(env)
+    parts = service.parts
+    host = env.get("KEVINMAIL_HOST", "0.0.0.0")
+    api = make_api(parts, host, int(env.get("KEVINMAIL_PORT", "8080")))
+    metrics = make_metrics(parts.registry, host, int(env.get("KEVINMAIL_METRICS_PORT", "9100")),
+                           collectors=service.collectors)
+    threading.Thread(target=metrics.serve_forever, daemon=True).start()
+    threading.Thread(target=service.run_sync, name="sync-check", daemon=True).start()
+
+    def stop(*_):
+        parts.stopping.set()
+        threading.Thread(target=api.shutdown, daemon=True).start()
+
+    signal.signal(signal.SIGTERM, stop)
+    signal.signal(signal.SIGINT, stop)
+    log("started", openssl=ssl.OPENSSL_VERSION, fakes=env.get("KEVINMAIL_FAKES") == "1",
+        port=api.server_address[1])
+    api.serve_forever()
+    service.close()
+    metrics.shutdown()
+    log("stopped")
+
+
+if __name__ == "__main__":
+    sys.exit(main())

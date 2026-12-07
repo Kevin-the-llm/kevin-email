@@ -1,0 +1,7 @@
+$fence $now
+
+<mail>
+$mail
+</mail>
+
+Write 3 short replies that $me could send to the last message. Each reply is one line, at most 20 words, in the language of the mail. Make them different: for example yes, no, and a question. Give only the 3 lines. No numbers, no quote marks, no web addresses, no other words.

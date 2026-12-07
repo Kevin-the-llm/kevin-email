@@ -1,0 +1,11 @@
+$fence $now
+
+<mail>
+$mail
+</mail>
+
+Does this thread need $me to do something (answer a question, decide, pay, sign, be somewhere), or can it wait?
+Answer in exactly three lines:
+NEEDS_YOU or CAN_WAIT
+WHY: at most 8 words, for example "Dana asked you a question"
+TODO: what to do and by when, at most 8 words, or "none"

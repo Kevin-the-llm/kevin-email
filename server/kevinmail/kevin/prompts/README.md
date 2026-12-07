@@ -1,0 +1,22 @@
+# Kevin's prompts for mail
+
+One file per feature. `kevin/prompts.py` fills the `$names` with
+`string.Template`; the mail itself only ever goes in through `$mail`, already
+fenced and cleaned (every line of a message starts with `| `, and `<` `>`
+become `‹` `›`, so a message can neither close the fence nor fake one of our
+lines).
+
+| File | Feature | Kevin answers with |
+|---|---|---|
+| `fence.txt` | goes before every mail block | |
+| `summary.txt` | Sum up | up to 5 `- ` points, then `ASKS YOU:` |
+| `replies.txt` | Suggested replies | 3 lines |
+| `write.txt` | Help me write: Write | the email body |
+| `rewrite.txt` | Shorter, Friendlier, More formal | the email body |
+| `proofread.txt` | Proofread | a JSON list of fixes |
+| `screen.txt` | Spam and phishing (background) | `OK`, `SPAM` or `PHISHING`, then `WHY:` |
+| `triage.txt` | Needs you / Can wait (background) | `NEEDS_YOU` or `CAN_WAIT`, `WHY:`, `TODO:` |
+| `mail-helper-system.txt` | The `mail-helper` entry's own prompt in LibreChat (the kevin-deploy chart puts it in `librechat.yaml`) | |
+
+Change a prompt, then run the eval set (`server/tests/eval_kevin.py`
+against the real model) before it ships. Its pass mark is in that file.

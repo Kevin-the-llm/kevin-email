@@ -1,0 +1,6 @@
+# The service itself is stdlib only, like errand-runner. Add a library only
+# with a reason in a comment, pinned, and checked by osv-scanner.
+
+# AES-256-GCM and HKDF for the encrypted store. Python's standard
+# library has no AES. Pinned; osv-scanner watches it.
+cryptography==51.0.1

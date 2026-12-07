@@ -1,0 +1,8 @@
+$fence $now
+
+<mail>
+$mail
+</mail>
+
+Here is an email $me is writing: <draft>$draft</draft>
+Rewrite it to be $how. Keep every fact, name, date, number and web address exactly. Do not add new facts. Give only the new body, nothing else.

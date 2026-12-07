@@ -1,0 +1,443 @@
+"""fakes.py -- stand-ins for every seam in interfaces.py.
+
+So each part can be built and tested on its own. A fake keeps
+the contract's rules that matter to its callers (owner scoping, NotFound,
+KevinBusy) and nothing else: no encryption, no IMAP, no model.
+
+Owned jointly: when a part changes the real thing's behaviour in a way
+callers can see, it updates its fake in the same PR.
+"""
+from __future__ import annotations
+
+import dataclasses as dc
+import datetime as dt
+import itertools
+import queue
+import threading
+
+from .interfaces import KevinBusy, LoginFailed, NotFound
+from .models import (
+    KEVIN_SPAM_LABEL, Account, Event, Folder, KevinMark, Owner, Page, Priority, ProviderKind,
+    RawMessage, SafetyReport, Settings, Thread, ThreadSummary, Triage, Verdict,
+)
+
+
+class FakeAuth:
+    def __init__(self, tokens: dict[str, Owner] | None = None):
+        self.tokens = tokens or {"alex-token": Owner("u_alex", "Alex")}
+
+    def who(self, bearer_token: str) -> Owner | None:
+        return self.tokens.get(bearer_token)
+
+
+class FakeStore:
+    """In memory. Threads by thread_id; no index, search is a substring match.
+    Views go by the parser's label words: inbox, sent, drafts, trash, Kevin/Spam."""
+
+    def __init__(self):
+        self._accounts: dict[str, Account] = {}
+        self._passwords: dict[str, str] = {}
+        self._folders: dict[str, list[Folder]] = {}
+        self._sync: dict[tuple[str, str], SyncState] = {}
+        self._messages: dict[str, Message] = {}
+        self._where: dict[str, tuple[str, int]] = {}
+        self._marks: dict[str, KevinMark] = {}
+        self._triage: dict[str, Triage] = {}
+        self._trusted: set[tuple[str, str]] = set()
+        self._settings: dict[str, Settings] = {}
+
+    # accounts
+    def add_account(self, account, password):
+        self._accounts[account.id] = account
+        self._passwords[account.id] = password
+
+    def accounts(self, owner_id):
+        return [a for a in self._accounts.values() if a.owner_id == owner_id]
+
+    def all_accounts(self):
+        return list(self._accounts.values())
+
+    def account(self, owner_id, account_id):
+        a = self._accounts.get(account_id)
+        if not a or a.owner_id != owner_id:
+            raise NotFound(account_id)
+        return a
+
+    def password(self, account_id):
+        return self._passwords[account_id]
+
+    def update_account(self, account):
+        self._accounts[account.id] = account
+
+    def remove_account(self, owner_id, account_id):
+        self.account(owner_id, account_id)
+        del self._accounts[account_id]
+        self._passwords.pop(account_id, None)
+        self._folders.pop(account_id, None)
+        for key in [k for k in self._sync if k[0] == account_id]:
+            del self._sync[key]
+        for mid in [m for m, msg in self._messages.items() if msg.account_id == account_id]:
+            tid = self._messages.pop(mid).thread_id
+            self._where.pop(mid, None)
+            self._marks.pop(mid, None)
+            self._triage.pop(tid, None)
+
+    # sync
+    def sync_state(self, account_id, folder_id):
+        return self._sync.get((account_id, folder_id))
+
+    def save_sync_state(self, state):
+        self._sync[(state.account_id, state.folder_id)] = state
+
+    def save_folders(self, account_id, folders):
+        self._folders[account_id] = folders
+
+    def folders(self, owner_id, account_id):
+        self.account(owner_id, account_id)
+        return self._folders.get(account_id, [])
+
+    # mail
+    def thread_id_for(self, account_id, raw, in_reply_to, references):
+        if raw.gmail_thread_id:
+            return "t_" + raw.gmail_thread_id
+        for ref in [*references, in_reply_to]:
+            for m in self._messages.values():
+                if ref and m.account_id == account_id and m.message_id_header == ref:
+                    return m.thread_id
+        # A UID is unique only within one folder, so the folder is part of it.
+        return "t_%s_%s_%d" % (account_id, raw.folder_id, raw.uid)
+
+    def upsert_message(self, raw, message):
+        new = message.id not in self._messages
+        # As the real store: Message.hidden is never kept.
+        self._messages[message.id] = dc.replace(message, hidden=None)
+        self._where[message.id] = (raw.folder_id, raw.uid)
+        self._marks.setdefault(message.id, KevinMark())
+        return new
+
+    def set_flags(self, account_id, message_id, seen=None, starred=None, labels=None):
+        m = self._messages[message_id]
+        if seen is not None:
+            m.seen = seen
+        if starred is not None:
+            m.starred = starred
+        if labels is not None:
+            m.labels = labels
+
+    def _owned(self, owner_id, message_id):
+        m = self._messages.get(message_id)
+        if not m or self._accounts[m.account_id].owner_id != owner_id:
+            raise NotFound(message_id)
+        return m
+
+    def locate(self, owner_id, message_id):
+        m = self._owned(owner_id, message_id)
+        folder, uid = self._where[message_id]
+        return self._accounts[m.account_id], folder, uid
+
+    def messages_at(self, account_id, folder_id):
+        found = {}
+        for message_id, (folder, uid) in self._where.items():
+            if folder == folder_id and self._messages[message_id].account_id == account_id:
+                found[uid] = message_id
+        return found
+
+    def remove_message(self, account_id, message_id):
+        m = self._messages.get(message_id)
+        if m is None or m.account_id != account_id:
+            raise NotFound(message_id)
+        thread_id = m.thread_id
+        del self._messages[message_id]
+        del self._where[message_id]
+        self._marks.pop(message_id, None)
+        # As the real store: an emptied thread loses its triage too.
+        if not self._thread_in_use(thread_id):
+            self._triage.pop(thread_id, None)
+
+    def _thread_in_use(self, thread_id):
+        for other in self._messages.values():
+            if other.thread_id == thread_id:
+                return True
+        return False
+
+    def _thread_messages(self, owner_id, thread_id):
+        ms = [m for m in self._messages.values()
+              if m.thread_id == thread_id and self._accounts[m.account_id].owner_id == owner_id]
+        if not ms:
+            raise NotFound(thread_id)
+        return sorted(ms, key=lambda m: m.date)
+
+    def _summary(self, owner_id, thread_id):
+        ms = self._thread_messages(owner_id, thread_id)
+        last = ms[-1]
+        return ThreadSummary(
+            id=thread_id, account_id=last.account_id, subject=last.subject,
+            participants=list({m.from_.email: m.from_ for m in ms}.values()),
+            snippet=last.body_text[:140], last_date=last.date,
+            unread=any(not m.seen for m in ms), starred=any(m.starred for m in ms),
+            has_attachment=any(m.attachments for m in ms), message_count=len(ms),
+            labels=sorted({lab for m in ms for lab in m.labels}),
+            kevin=self._marks.get(last.id, KevinMark()),
+            triage=self._triage.get(thread_id))
+
+    def threads(self, owner_id, view, account_id=None, folder_id=None, cursor=None, limit=50):
+        ids = {m.thread_id for m in self._messages.values()
+               if self._accounts[m.account_id].owner_id == owner_id
+               and (account_id is None or m.account_id == account_id)
+               and (view != "folder" or self._where[m.id][0] == folder_id)}
+        out = [s for s in (self._summary(owner_id, t) for t in ids) if self._in_view(s, view)]
+        out.sort(key=lambda s: s.last_date, reverse=True)
+        if view == "for_you":   # needs_you first, then newest first (stable sort)
+            out.sort(key=lambda s: 0 if s.triage and s.triage.priority == Priority.NEEDS_YOU else 1)
+        start = int(cursor or 0)
+        page = out[start:start + limit]
+        nxt = str(start + limit) if start + limit < len(out) else None
+        return Page(page, nxt)
+
+    @staticmethod
+    def _in_view(s, view):
+        # Label words as the parser emits and the store reads
+        # them: inbox, sent, drafts, trash, spam, important, plus Kevin/Spam.
+        # Compared casefolded, as the real store does.
+        labels = {lab.casefold() for lab in s.labels}
+        spam = KEVIN_SPAM_LABEL.casefold() in labels
+        return {
+            "for_you": "inbox" in labels and not spam,
+            "all": not spam and "trash" not in labels,
+            "unread": s.unread and not spam,
+            "starred": s.starred,
+            "sent": "sent" in labels,
+            "drafts": "drafts" in labels,
+            "kevin_spam": spam,
+            "folder": True,
+        }[view]
+
+    def thread(self, owner_id, thread_id):
+        ms = self._thread_messages(owner_id, thread_id)
+        return Thread(thread_id, ms[-1].account_id, ms[-1].subject,
+                      sorted({lab for m in ms for lab in m.labels}), ms)
+
+    def message(self, owner_id, message_id):
+        return self._owned(owner_id, message_id)
+
+    def attachment(self, owner_id, message_id, attachment_id):
+        self._owned(owner_id, message_id)
+        raise NotFound(attachment_id)
+
+    def search(self, owner_id, query, filters, cursor=None, limit=50):
+        q = query.lower()
+        hits = [m for m in self._messages.values()
+                if self._accounts[m.account_id].owner_id == owner_id
+                and (q in m.subject.lower() or q in m.body_text.lower())]
+        return Page(hits[:limit], None)
+
+    # marks
+    def set_mark(self, message_id, mark):
+        self._marks[message_id] = mark
+
+    def mark(self, message_id):
+        return self._marks.get(message_id, KevinMark())
+
+    def set_triage(self, thread_id, triage):
+        self._triage[thread_id] = triage
+
+    def trust_sender(self, owner_id, email):
+        self._trusted.add((owner_id, email.lower()))
+
+    def is_known_sender(self, owner_id, email):
+        return (owner_id, email.lower()) in self._trusted
+
+    # settings
+    def settings(self, owner_id):
+        return self._settings.get(owner_id, Settings())
+
+    def save_settings(self, owner_id, settings):
+        self._settings[owner_id] = settings
+
+
+class FakeSession:
+    tls_group = "X25519MLKEM768"
+
+    def __init__(self, account_id: str, messages: list[bytes]):
+        self.account_id = account_id
+        self.inbox = Folder("INBOX", account_id, "Inbox", "inbox")
+        self.messages = messages
+
+    def list_folders(self):
+        return [self.inbox]
+
+    def fetch_since(self, folder, state):
+        last = state.last_uid if state else 0
+        for uid, raw in enumerate(self.messages, start=1):
+            if uid > last:
+                yield RawMessage(self.account_id, folder.id, uid, raw)
+
+    def fetch_flags(self, folder, uids):
+        return {u: frozenset() for u in uids}
+
+    def idle(self, folder, timeout_s):
+        return False
+
+    def set_flags(self, folder, uid, add, remove):
+        pass
+
+    def move(self, folder, uid, to):
+        pass
+
+    def append(self, folder, rfc822, flags):
+        self.messages.append(rfc822)
+        return len(self.messages)
+
+    def close(self):
+        pass
+
+
+class FakeProvider:
+    """Serves a fixed list of .eml bytes as one INBOX. Records what was sent."""
+    kind = "imap"
+
+    # A fake server's password for tests, not a real secret.
+    def __init__(self, messages: list[bytes] | None = None, password: str = "app-password"):  # nosemgrep: python.lang.security.audit.hardcoded-password-default-argument.hardcoded-password-default-argument
+        self.messages = messages or []
+        self.good_password = password
+        self.sent: list[tuple[bytes, list[str]]] = []
+
+    def connect(self, account, password):
+        if password != self.good_password:
+            raise LoginFailed("The mail server refused the password.")
+        return FakeSession(account.id, self.messages)
+
+    def send(self, account, password, rfc822, recipients):
+        self.sent.append((rfc822, recipients))
+
+
+class FakeSafety:
+    def check(self, owner_id, message):
+        return SafetyReport(signals=[], injection_score=0.0,
+                            kevin_text=message.body_text, quarantined=False)
+
+
+class FakeKevin:
+    """Canned answers. Set busy=True to get KevinBusy, as when the GPU is full."""
+
+    def __init__(self, busy: bool = False):
+        self.busy = busy
+
+    def _check(self):
+        if self.busy:
+            raise KevinBusy("Kevin is busy. Try again in a minute.")
+
+    def summarize(self, owner_id, thread):
+        self._check()
+        return {"points": ["Summary of %d messages." % len(thread.messages)],
+                "asks_you": None, "message_count": len(thread.messages),
+                "made_at": dt.datetime.now(dt.timezone.utc).isoformat()}
+
+    def suggest_replies(self, owner_id, thread):
+        self._check()
+        return ["Sounds good!", "Thanks, I'll take a look.", "Can we talk tomorrow?"]
+
+    def write(self, owner_id, instruction, prompt, draft, thread):
+        self._check()
+        return (draft or prompt or "").strip()
+
+    def proofread(self, owner_id, text):
+        self._check()
+        return []
+
+    def screen(self, owner_id, message, report):
+        self._check()
+        return KevinMark(Verdict.OK)
+
+    def triage(self, owner_id, thread):
+        self._check()
+        return Triage(Priority.CAN_WAIT)
+
+
+class FakeEventBus:
+    """Each subscribe() gets its own queue, registered before the replay so
+    nothing published in between is lost, deduplicated by id, and dropped
+    when the stream closes. Two devices each get every event."""
+
+    def __init__(self):
+        self._ids = itertools.count(1)
+        self._lock = threading.Lock()
+        self.events: list[tuple[str, Event]] = []
+        self._subs: dict[str, list[queue.Queue]] = {}
+
+    def publish(self, event):
+        with self._lock:
+            eid = str(next(self._ids))
+            self.events.append((eid, event))
+            subs = list(self._subs.get(event.owner_id, ()))
+        for q in subs:
+            q.put((eid, event))
+
+    def subscribe(self, owner_id, last_event_id):
+        # Not a generator itself: the queue is registered at the call, not
+        # at the first next(), so nothing published in between is missed.
+        q: queue.Queue = queue.Queue()
+        with self._lock:
+            self._subs.setdefault(owner_id, []).append(q)
+            # No Last-Event-ID: a fresh start, only events from now on.
+            start = int(last_event_id) if last_event_id is not None else \
+                (int(self.events[-1][0]) if self.events else 0)
+            backlog = [(eid, e) for eid, e in self.events
+                       if e.owner_id == owner_id and int(eid) > start]
+        return _Subscription(self, owner_id, q, start, backlog)
+
+    def _drop(self, owner_id, q):
+        with self._lock:
+            subs = self._subs.get(owner_id, [])
+            if q in subs:
+                subs.remove(q)
+
+
+class _Subscription:
+    """One /v1/events stream. Iterate it; close() it when the client goes,
+    even before the first next(), and the bus stops queueing for it."""
+
+    def __init__(self, bus, owner_id, q, start, backlog):
+        self._bus, self._owner, self._q = bus, owner_id, q
+        self._seen = start
+        self._backlog = list(backlog)
+        self._closed = False
+
+    def __iter__(self):
+        return self
+
+    def __next__(self):
+        if self._closed:
+            raise StopIteration
+        if self._backlog:
+            eid, e = self._backlog.pop(0)
+            self._seen = int(eid)
+            return eid, e
+        while True:
+            eid, e = self._q.get()
+            if int(eid) > self._seen:
+                self._seen = int(eid)
+                return eid, e
+
+    def close(self):
+        if not self._closed:
+            self._closed = True
+            self._bus._drop(self._owner, self._q)
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        self.close()
+
+    def __del__(self):
+        self.close()
+
+
+def fake_account(owner_id="u_alex", account_id="a_gmail") -> Account:
+    return Account(id=account_id, owner_id=owner_id, kind=ProviderKind.GMAIL,
+                   email="alex@example.com", display_name="Alex's Gmail",
+                   username="alex@example.com", imap_host="imap.gmail.com",
+                   smtp_host="smtp.gmail.com")
+
+
