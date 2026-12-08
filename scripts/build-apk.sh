@@ -45,7 +45,8 @@ main() {
   build_number=$(build_number_for "$version")
   flutter build apk --release --build-name="$version" --build-number="$build_number"
 
-  local keystore_file
+  # Not local: the EXIT trap runs after main returns, and set -u would
+  # then fail on a local that no longer exists.
   keystore_file=$(mktemp)
   trap 'rm -f "$keystore_file"' EXIT
   echo "$SIGNING_KEYSTORE_BASE64" | base64 -d > "$keystore_file"
