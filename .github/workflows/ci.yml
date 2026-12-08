@@ -44,7 +44,16 @@ jobs:
     timeout-minutes: 45
     container:
       image: ghcr.io/cirruslabs/flutter@sha256:46691e311715845de03a3ba4753a475476936805b29431b1f00f1816981033f8
+      # The host's preinstalled SDKs, mounted so the first step can delete them.
+      volumes:
+        - /usr/share:/host/usr/share
+        - /usr/local/lib:/host/usr/local/lib
+        - /opt:/host/opt
     steps:
+      # A Gradle Android build fills the runner's disk otherwise.
+      - name: Free disk space
+        run: rm -rf /host/usr/share/dotnet /host/usr/share/swift /host/usr/local/lib/android /host/opt/ghc /host/opt/hostedtoolcache
+
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
