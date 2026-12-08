@@ -38,6 +38,27 @@ jobs:
       - name: Analyze and test the app
         run: scripts/validate-app.sh
 
+  # Release builds the APK; this catches a broken Gradle setup on the PR.
+  android:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    container:
+      image: ghcr.io/cirruslabs/flutter@sha256:46691e311715845de03a3ba4753a475476936805b29431b1f00f1816981033f8
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install Flutter 3.50
+        run: app/tool/install_flutter.sh >> "$GITHUB_PATH"
+
+      - name: Build the debug APK
+        working-directory: app
+        run: |
+          git config --global --add safe.directory '*'
+          flutter pub get --enforce-lockfile
+          flutter build apk --debug
+
   images:
     runs-on: ubuntu-latest
     timeout-minutes: 30
