@@ -1,11 +1,81 @@
+import 'dart:async';
+import 'dart:io';
+
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:kevinmail/data/fake_mail_api.dart';
+import 'package:kevinmail/data/home_http.dart';
+import 'package:kevinmail/data/secret_store.dart';
 import 'package:kevinmail/main.dart';
+import 'package:kevinmail/platform/channel.dart';
+import 'package:kevinmail/platform/home.dart';
+import 'package:kevinmail/platform/notifier.dart';
+
+import 'data/fake_home_http.dart';
+
+class _QuietNotifier implements MailNotifier {
+  @override
+  Future<bool> ask() async => false;
+  @override
+  Future<void> cancel(String threadId) async {}
+  @override
+  Future<void> show({required String threadId, required String title, required String text}) async {}
+}
+
+/// An answer from one of the API's example files.
+HomeResponse example(String name) => HomeResponse(200, File('../shared/api/examples/$name.json').readAsStringSync());
+
+/// A home server that knows the login and the calls the inbox makes.
+FakeHomeHttp homeServer() {
+  final http = FakeHomeHttp();
+  http.on('/api/auth/login', (_) => FakeHomeHttp.json(200, loginOk, cookies: {'refreshToken': 'r1'}));
+  http.on('/v1/threads', (_) => example('ThreadPage'));
+  http.on('/v1/settings', (_) => example('Settings'));
+  http.on('/v1/me', (_) => example('Me'));
+  http.on('/v1/briefing', (_) => example('Briefing'));
+  http.on('/v1/connection', (_) => example('Connection'));
+  return http;
+}
+
+Home homeOver(FakeHomeHttp http) => Home.over(
+  http: http,
+  store: MemorySecretStore(),
+  box: MemorySealedBox(),
+  notifier: _QuietNotifier(),
+  kevinBase: 'https://kevin.example.com',
+);
 
 void main() {
-  testWidgets('starts on the inbox', (tester) async {
-    await tester.pumpWidget(KevinMailApp(api: FakeMailApi()));
+  TestWidgetsFlutterBinding.ensureInitialized();
+  setUp(() => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+      .setMockMethodCallHandler(platformChannel, (call) async => null));
+
+  testWidgets('starts on sign-in, asking where Kevin is', (tester) async {
+    await tester.pumpWidget(KevinMailApp(home: homeOver(homeServer())));
     await tester.pumpAndSettle();
-    expect(find.text('For you'), findsWidgets);
+    expect(find.widgetWithText(TextField, "Kevin's address"), findsOneWidget);
+  });
+
+  testWidgets('signing in opens the real inbox from the mail host', (tester) async {
+    final http = homeServer();
+    final live = StreamController<List<int>>();
+    http.streamAnswers.add((_) => HomeStream(200, live.stream, () async => live.close()));
+    final home = homeOver(http);
+    await tester.pumpWidget(KevinMailApp(home: home));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.widgetWithText(TextField, "Kevin's address"), 'kevin.home.example');
+    await tester.enterText(find.widgetWithText(TextField, 'Kevin login'), 'alex@example.com');
+    await tester.enterText(find.widgetWithText(TextField, 'Password'), 'pw');
+    await tester.tap(find.text('Sign in'));
+    await tester.pumpAndSettle();
+    expect(find.text('Sign in'), findsNothing);
+    final hosts = <String>{};
+    for (final request in http.sent) {
+      hosts.add(request.url.host);
+    }
+    expect(hosts, containsAll(['kevin.home.example', 'mail.home.example']));
+
+    // Hang up the live connection, so no retry timer outlives the test.
+    unawaited(home.watch!.stop());
+    await tester.pump(const Duration(minutes: 2));
   });
 }

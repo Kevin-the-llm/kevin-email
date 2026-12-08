@@ -1,18 +1,61 @@
-// Kevin Email. For now the app runs on FakeMailApi's sample mail; wiring in
-// the real client (lib/platform/home.dart) is the next step. Screens are in ui/.
+// Kevin Email. Home (lib/platform/home.dart) holds the Kevin login and the
+// client for the mail service; the screens are in ui/.
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
-import 'data/fake_mail_api.dart';
-import 'data/mail_api.dart';
+import 'platform/home.dart';
 import 'ui/app.dart';
 
-void main() => runApp(KevinMailApp(api: FakeMailApi()));
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  final home = await Home.start();
+  // A kept login opens straight on the inbox, with no sign-in screen first.
+  await home.resume();
+  runApp(KevinMailApp(home: home));
+}
 
-class KevinMailApp extends StatelessWidget {
-  const KevinMailApp({super.key, required this.api});
-
-  final MailApi api;
+class KevinMailApp extends StatefulWidget {
+  const KevinMailApp({super.key, required this.home});
+  final Home home;
 
   @override
-  Widget build(BuildContext context) => MailApp(api: api);
+  State<KevinMailApp> createState() => _KevinMailAppState();
+}
+
+class _KevinMailAppState extends State<KevinMailApp> {
+  /// Goes up whenever the login or the server changes, so the screens
+  /// start over on the new state instead of keeping the old client.
+  int _generation = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    widget.home.signedIn.addListener(_startOver);
+  }
+
+  @override
+  void dispose() {
+    widget.home.signedIn.removeListener(_startOver);
+    super.dispose();
+  }
+
+  void _startOver() {
+    if (mounted) setState(() => _generation++);
+  }
+
+  /// Signs in at the typed address. A new address means a new client even
+  /// when the person was signed in already, so the screens start over here too.
+  Future<void> _signIn(String address, String email, String password) async {
+    await widget.home.signIn(address: address, email: email, password: password);
+    _startOver();
+  }
+
+  @override
+  Widget build(BuildContext context) => MailApp(
+    key: ValueKey(_generation),
+    api: widget.home.api,
+    signedIn: widget.home.signedIn.value,
+    signIn: _signIn,
+    askAddress: !kIsWeb,
+  );
 }

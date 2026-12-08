@@ -2,7 +2,7 @@
 //
 // SHARED CONTRACT. One method per call in shared/api/openapi.yaml that the
 // screens need. HttpMailApi implements it over HTTPS to the mail service;
-// FakeMailApi stands in for it in the app for now and in widget tests.
+// FakeMailApi stands in for it in widget tests.
 import 'models.dart';
 
 /// Kevin could not answer right now (the API's 503). Show "Kevin is busy".
