@@ -1,0 +1,204 @@
+"""validate.py -- checks on what the app sends, matching openapi.yaml.
+
+Hand-written rather than read from the YAML so the image stays stdlib only.
+test_api_contract.py sends the spec's own examples and edge cases through
+these to keep them honest. Every refusal is a Bad with words safe to show.
+"""
+from __future__ import annotations
+
+import datetime as dt
+import re
+
+from ..models import Address, Outgoing, ProviderKind, Settings
+
+
+class Bad(ValueError):
+    """400 with this message."""
+
+
+def obj(body) -> dict:
+    if not isinstance(body, dict):
+        raise Bad("send a JSON object")
+    return body
+
+
+def string(body: dict, name: str, required: bool = True, max_len: int = 1000,
+           allowed: tuple | None = None) -> str | None:
+    v = body.get(name)
+    if v is None:
+        if required:
+            raise Bad("%s is required" % name)
+        return None
+    if not isinstance(v, str):
+        raise Bad("%s must be text" % name)
+    if len(v) > max_len:
+        raise Bad("%s is too long" % name)
+    if allowed is not None and v not in allowed:
+        raise Bad("%s must be one of %s" % (name, ", ".join(allowed)))
+    return v
+
+
+def integer(body: dict, name: str, default: int, lo: int, hi: int) -> int:
+    v = body.get(name, default)
+    if v is None:
+        return default
+    if not isinstance(v, int) or isinstance(v, bool) or not lo <= v <= hi:
+        raise Bad("%s must be a whole number from %d to %d" % (name, lo, hi))
+    return v
+
+
+def boolean(body: dict, name: str) -> bool:
+    v = body.get(name)
+    if not isinstance(v, bool):
+        raise Bad("%s must be true or false" % name)
+    return v
+
+
+_EMAIL = re.compile(r"^[^\s@<>,;\"]+@[^\s@<>,;\"]+$")
+_HOST = re.compile(r"^[A-Za-z0-9.\-]{1,253}$")
+
+
+def email(v, name: str) -> str:
+    if not isinstance(v, str) or len(v) > 320 or not _EMAIL.fullmatch(v):
+        raise Bad("%s is not an email address" % name)
+    return v
+
+
+def addresses(body: dict, name: str, required: bool = False, max_items: int = 100) -> list[Address]:
+    v = body.get(name)
+    if v is None:
+        if required:
+            raise Bad("%s is required" % name)
+        return []
+    if not isinstance(v, list) or len(v) > max_items:
+        raise Bad("%s must be a list of up to %d addresses" % (name, max_items))
+    out = []
+    for item in v:
+        if not isinstance(item, dict):
+            raise Bad("each address in %s needs an email" % name)
+        nm = item.get("name", "")
+        if not isinstance(nm, str) or len(nm) > 200 or "\n" in nm or "\r" in nm:
+            raise Bad("a name in %s is not valid" % name)
+        out.append(Address(email(item.get("email"), name), nm))
+    if required and not out:
+        raise Bad("%s needs at least one address" % name)
+    return out
+
+
+def host(v, name: str) -> str:
+    if not isinstance(v, str) or not _HOST.fullmatch(v):
+        raise Bad("%s is not a host name" % name)
+    return v
+
+
+def date(v: str | None, name: str) -> dt.date | None:
+    if v is None:
+        return None
+    try:
+        return dt.date.fromisoformat(v)
+    except ValueError:
+        raise Bad("%s must be a date like 2026-12-05" % name) from None
+
+
+ACCOUNT_KINDS = tuple(k.value for k in ProviderKind)
+GMAIL = {"imap_host": "imap.gmail.com", "imap_port": 993,
+         "smtp_host": "smtp.gmail.com", "smtp_port": 465}
+
+
+def account_create(body) -> dict:
+    """AccountCreate, with Gmail's servers filled in."""
+    b = obj(body)
+    kind = string(b, "kind", allowed=ACCOUNT_KINDS)
+    if kind == ProviderKind.PROTON_BRIDGE.value:
+        raise Bad("Proton Mail isn't supported yet")
+    out = {"kind": ProviderKind(kind),
+           "email": email(b.get("email"), "email"),
+           "display_name": string(b, "display_name", max_len=100),
+           "username": string(b, "username", max_len=320),
+           "password": string(b, "password", max_len=1000)}
+    if not out["password"]:
+        raise Bad("password is required")
+    if kind == ProviderKind.GMAIL.value:
+        out.update(GMAIL)
+        return out
+    # Mail over TLS only, and only mail ports, so this can't be used to probe
+    # other services: IMAP on 993, SMTP on 465 (TLS) or 587 (STARTTLS).
+    out["imap_host"] = host(b.get("imap_host"), "imap_host")
+    out["imap_port"] = integer(b, "imap_port", 993, 1, 65535)
+    out["smtp_host"] = host(b.get("smtp_host"), "smtp_host")
+    out["smtp_port"] = integer(b, "smtp_port", 465, 1, 65535)
+    if out["imap_port"] != 993:
+        raise Bad("imap_port must be 993 (IMAP over TLS)")
+    if out["smtp_port"] not in (465, 587):
+        raise Bad("smtp_port must be 465 or 587")
+    return out
+
+
+MAX_BODY_TEXT = 1_000_000
+
+
+def outgoing(body) -> Outgoing:
+    b = obj(body)
+    uploads = b.get("uploads") or []
+    if not isinstance(uploads, list) or len(uploads) > 50 or \
+            not all(isinstance(u, str) and len(u) <= 100 for u in uploads):
+        raise Bad("uploads must be a list of upload ids")
+    subject = string(b, "subject", max_len=1000)
+    if "\n" in subject or "\r" in subject:
+        raise Bad("subject must be one line")
+    return Outgoing(
+        account_id=string(b, "account_id", max_len=100),
+        to=addresses(b, "to", required=True),
+        subject=subject,
+        body_text=string(b, "body_text", max_len=MAX_BODY_TEXT),
+        cc=addresses(b, "cc"), bcc=addresses(b, "bcc"),
+        in_reply_to=string(b, "in_reply_to", required=False, max_len=200),
+        forward_of=string(b, "forward_of", required=False, max_len=200),
+        uploads=list(uploads),
+        draft_id=string(b, "draft_id", required=False, max_len=200))
+
+
+_TIME = re.compile(r"^([01][0-9]|2[0-3]):[0-5][0-9]$")
+
+
+def settings(body) -> Settings:
+    b = obj(body)
+    t = string(b, "briefing_time", max_len=5)
+    if not _TIME.fullmatch(t):
+        raise Bad("briefing_time must be like 08:00")
+    return Settings(background_reading=boolean(b, "background_reading"),
+                    spam_protection=boolean(b, "spam_protection"),
+                    briefing=boolean(b, "briefing"), briefing_time=t,
+                    theme=string(b, "theme", allowed=("system", "light", "dark")))
+
+
+THREAD_ACTIONS = ("archive", "trash", "star", "unstar", "read", "unread",
+                  "move", "add_label", "remove_label")
+
+
+def thread_action(body) -> tuple[str, str | None]:
+    b = obj(body)
+    action = string(b, "action", allowed=THREAD_ACTIONS)
+    label = string(b, "label", required=action in ("move", "add_label", "remove_label"),
+                   max_len=500)
+    return action, label
+
+
+WRITE_INSTRUCTIONS = ("write", "shorter", "friendlier", "more_formal")
+
+
+def write_request(body) -> dict:
+    b = obj(body)
+    out = {"instruction": string(b, "instruction", allowed=WRITE_INSTRUCTIONS),
+           "prompt": string(b, "prompt", required=False, max_len=2000),
+           "draft": string(b, "draft", required=False, max_len=20000),
+           "thread_id": string(b, "thread_id", required=False, max_len=200)}
+    if out["instruction"] == "write" and not (out["prompt"] or out["draft"]):
+        raise Bad("say what to write")
+    if out["instruction"] != "write" and not out["draft"]:
+        raise Bad("there is no draft to rewrite")
+    return out
+
+
+VIEWS = ("for_you", "all", "unread", "starred", "sent", "drafts", "kevin_spam", "folder")
+VERDICTS = ("not_spam", "safe", "spam", "phishing")

@@ -1,0 +1,241 @@
+"""service.py -- MailKevin, the Kevin in interfaces.py.
+
+Four on-tap features, in Alex's order (each one waits in the GPU line
+ahead of background work):
+  summarize        Sum up: up to 5 points and the question put to the person
+  suggest_replies  three short replies; a tap puts one in the compose box
+  write            Help me write: write, shorter, friendlier, more_formal
+  proofread        fixes with character offsets, accepted one by one
+and two background ones, called by the new-message hook (hook.py), which
+is already in the line:
+  screen           spam / phishing / ok, with the rules' signals
+  triage           needs you / can wait, for the For you view
+
+Every message reaches a prompt only through Safety (its kevin_text) and
+prompts.mail_block. Every answer goes through guard.py. Kevin returns words
+only: nothing here sends, moves or deletes mail.
+"""
+from __future__ import annotations
+
+import datetime as dt
+import time
+from typing import Callable
+
+from ..interfaces import KevinBusy, NotFound, Safety, Store
+from ..logjson import hid, log
+from ..models import KevinMark, Message, SafetyReport, Signal, Thread, Triage, Verdict
+from ..safety.check import kevin_text as safety_kevin_text, rules_say_phishing
+from . import guard, prompts
+from .client import Transport
+from .gpu import GpuQueue
+from .meter import Meter, NullMeter
+
+INSTRUCTIONS = {"write", "shorter", "friendlier", "more_formal"}
+HOW = {"shorter": "shorter: about half as long, same facts",
+       "friendlier": "friendlier and warmer, still plain",
+       "more_formal": "more formal and polite, as for work"}
+PROMPT_MAX = 2000
+DRAFT_MAX = 20000
+TAP_TIMEOUT_S = 90
+BACKGROUND_TIMEOUT_S = 180
+
+
+class KevinRefused(KevinBusy):
+    """Kevin answered, but not in a form that can be used."""
+
+
+def utcnow() -> dt.datetime:
+    return dt.datetime.now(dt.timezone.utc)
+
+
+class MailKevin:
+    def __init__(self, transport: Transport, safety: Safety, store: Store | None = None,
+                 gpu: GpuQueue | None = None, meter: Meter | None = None,
+                 clock: Callable[[], dt.datetime] = utcnow):
+        self.transport = transport
+        self.safety = safety
+        self.store = store
+        self.gpu = gpu or GpuQueue(threads=0)
+        self.meter = meter or NullMeter()
+        self.clock = clock
+
+    # ---- plumbing ----------------------------------------------------------
+
+    def _ask(self, feature: str, prompt: str, parse: Callable[[str], object],
+             tap: bool = True):
+        """Ask, time it, count failures, and parse. A parse that gives None
+        is asked once more (models slip); then KevinRefused."""
+        timeout = TAP_TIMEOUT_S if tap else BACKGROUND_TIMEOUT_S
+
+        deadline = time.monotonic() + timeout
+
+        def once():
+            for attempt in (1, 2):
+                # The second ask gets only what is left: a tap the person was
+                # already told is busy must not hold the GPU for another 90 s.
+                left = deadline - time.monotonic()
+                if left < 5:
+                    raise KevinBusy("Kevin took too long.")
+                answer = self.transport.ask(prompt, left)
+                out = parse(answer)
+                if out is not None:
+                    return out
+                log("kevin_unclear_answer", feature=feature, attempt=attempt)
+            raise KevinRefused("Kevin's answer could not be used. Try again.")
+
+        started = time.monotonic()
+        try:
+            return self.gpu.run(once, timeout_s=timeout, feature=feature) if tap else once()
+        except KevinRefused:
+            self.meter.inc("kevinmail_kevin_failures_total", feature=feature, reason="refused_output")
+            raise
+        except KevinBusy as e:
+            reason = "timeout" if "too long" in str(e) else "busy"
+            self.meter.inc("kevinmail_kevin_failures_total", feature=feature, reason=reason)
+            raise
+        except Exception:
+            self.meter.inc("kevinmail_kevin_failures_total", feature=feature, reason="error")
+            raise
+        finally:
+            self.meter.observe("kevinmail_kevin_request_seconds", time.monotonic() - started,
+                               feature=feature)
+
+    def _me(self, owner_id: str, messages: list[tuple[Message, SafetyReport]]) -> set[str]:
+        """Ids of the messages Kevin may call "Me": really the person's, not
+        just From: their address (hook.is_really_mine)."""
+        if self.store is None:
+            return set()
+        from .hook import is_really_mine
+        try:
+            return {m.id for m, r in messages if is_really_mine(self.store, owner_id, m, r)}
+        except NotFound:
+            return set()
+
+    def _stored_mark(self, message: Message) -> KevinMark | None:
+        return self.store.mark(message.id) if self.store is not None else None
+
+    def _check(self, owner_id: str, m: Message) -> SafetyReport:
+        """The check for a stored message, with the stored mark as the word
+        that counts. The stored copy has no hidden-text report any more, so
+        a check now can miss what the check at sync found:
+          - quarantined at sync (is_quarantine_mark): held, whatever now says;
+          - the person said "It's safe": released, whatever now says.
+        Only a hold counts, not a flag: flagged mail Kevin read at sync he
+        may read again."""
+        r = self.safety.check(owner_id, m)
+        mark = self._stored_mark(m)
+        if mark is not None and mark.verdict == Verdict.SAFE:
+            if r.quarantined:
+                return SafetyReport(r.signals, r.injection_score, safety_kevin_text(m), False)
+            return r
+        if not r.quarantined and mark is not None and is_quarantine_mark(mark):
+            return SafetyReport(r.signals, r.injection_score, "", True)
+        return r
+
+    def _thread_block(self, owner_id: str, thread: Thread, with_headers=False) -> str:
+        if not thread.messages:
+            raise NotFound(thread.id)
+        picked = thread.messages[-prompts.THREAD_MESSAGES:]
+        pairs = [(m, self._check(owner_id, m)) for m in picked]
+        return prompts.mail_block(pairs, self._me(owner_id, pairs), with_headers)
+
+    def _now(self) -> str:
+        return prompts.now_words(self.clock())
+
+    # ---- on tap ------------------------------------------------------------------
+
+    def summarize(self, owner_id: str, thread: Thread) -> dict:
+        prompt = prompts.fill("summary", now=self._now(), mail=self._thread_block(owner_id, thread))
+        points, asks = self._ask("summary", prompt, guard.parse_summary)
+        return {"points": points, "asks_you": asks, "message_count": len(thread.messages),
+                "made_at": self.clock().isoformat()}
+
+    def suggest_replies(self, owner_id: str, thread: Thread) -> list[str]:
+        prompt = prompts.fill("replies", now=self._now(), mail=self._thread_block(owner_id, thread))
+        return self._ask("replies", prompt, lambda a: guard.parse_replies(a) or None)
+
+    def write(self, owner_id: str, instruction: str, prompt: str | None,
+              draft: str | None, thread: Thread | None) -> str:
+        """ValueError for a request that cannot be done (the API answers 400)."""
+        if instruction not in INSTRUCTIONS:
+            raise ValueError("Unknown instruction.")
+        prompt, draft = (prompt or "").strip(), (draft or "").strip()
+        if len(prompt) > PROMPT_MAX or len(draft) > DRAFT_MAX:
+            raise ValueError("That is too long for Kevin.")
+        mail = self._thread_block(owner_id, thread) if thread and thread.messages else "(no mail: a new email)"
+        # Links the PERSON gave may stay in Kevin's text; any other is taken out.
+        allowed = guard.hosts_in(prompt) | guard.hosts_in(draft)
+        if instruction == "write":
+            ask = prompt or draft
+            if not ask:
+                raise ValueError("Say what to write.")
+            text = prompts.fill("write", now=self._now(), mail=mail,
+                                ask=prompts.angle_safe(ask))
+        else:
+            if not draft:
+                raise ValueError("There is no draft to rewrite.")
+            text = prompts.fill("rewrite", now=self._now(), mail=mail,
+                                draft=prompts.angle_safe(draft), how=HOW[instruction])
+        return self._ask("write", text, lambda a: guard.parse_body(a, allowed) or None)
+
+    def proofread(self, owner_id: str, text: str) -> list[dict]:
+        if len(text or "") > DRAFT_MAX:
+            raise ValueError("That is too long for Kevin.")
+        if not (text or "").strip():
+            return []
+        prompt = prompts.fill("proofread", draft=prompts.angle_safe(text))
+        return self._ask("proofread", prompt, lambda a: guard.parse_fixes(a, text))
+
+    # ---- background (the hook calls these from inside the GPU line) -------------
+
+    def screen(self, owner_id: str, message: Message, report: SafetyReport) -> KevinMark:
+        signals = list(report.signals)
+        if report.quarantined:
+            return quarantine_mark(signals)
+        if rules_say_phishing(signals):
+            return KevinMark(Verdict.PHISHING, rules_reason(signals), signals)
+        block = prompts.mail_block([(message, report)], self._me(owner_id, [(message, report)]),
+                                   with_headers=True)
+        prompt = prompts.fill("screen", now=self._now(), mail=block,
+                              signals=prompts.signal_words(signals))
+        verdict, why = self._ask("screen", prompt, guard.parse_verdict, tap=False)
+        log("kevin_screen", message=hid(message.id), verdict=verdict.value)
+        return KevinMark(verdict, why, signals)
+
+    def triage(self, owner_id: str, thread: Thread) -> Triage:
+        prompt = prompts.fill("triage", now=self._now(), mail=self._thread_block(owner_id, thread))
+        prio, why, todo = self._ask("triage", prompt, guard.parse_triage, tap=False)
+        return Triage(prio, why, todo)
+
+
+def _with(signals, s):
+    return signals if s in signals else signals + [s]
+
+
+# The mark of a message the prescan held. The reason is ours, word for word,
+# so the hold can be told from a phishing mark Kevin gave (KevinMark has no
+# field for it). A Kevin talked into writing this exact line only holds mail.
+QUARANTINE_REASON = "It hides instructions for an AI, so Kevin did not read it."
+
+
+def quarantine_mark(signals) -> KevinMark:
+    return KevinMark(Verdict.PHISHING, QUARANTINE_REASON, _with(list(signals), Signal.INJECTION_SUSPECTED))
+
+
+def is_quarantine_mark(mark: KevinMark) -> bool:
+    return (mark.verdict == Verdict.PHISHING and mark.reason == QUARANTINE_REASON
+            and Signal.INJECTION_SUSPECTED in mark.signals)
+
+
+_RULE_REASONS = [
+    (Signal.LOOKALIKE_DOMAIN, "The sender or a link copies a well-known name."),
+    (Signal.LINK_MISMATCH, "A link opens a different site than it says."),
+    (Signal.DMARC_FAIL, "The sender's address is likely faked."),
+    (Signal.REPLY_TO_DIFFERS, "Answers would go somewhere else."),
+]
+
+
+def rules_reason(signals) -> str:
+    """One line for a phishing mark the rules made by themselves."""
+    said = [why for s, why in _RULE_REASONS if s in signals][:2]
+    return " ".join(said) or "The safety checks failed."

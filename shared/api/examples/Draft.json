@@ -1,0 +1,11 @@
+{
+  "id": "d_1",
+  "outgoing": {
+    "account_id": "a_gmail",
+    "to": [{"name": "Dana Whitfield", "email": "dana@example.com"}],
+    "subject": "Re: Cabin weekend, who's bringing what",
+    "body_text": "Hi Dana,\n\nHappy to! Chili and firewood are on me.\n\nAlex",
+    "in_reply_to": "m_t_cabin_6"
+  },
+  "saved_at": "2026-12-05T15:50:00Z"
+}

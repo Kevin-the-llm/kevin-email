@@ -1,0 +1,9 @@
+{
+  "id": "1842",
+  "type": "mark.updated",
+  "at": "2026-12-05T13:02:20Z",
+  "account_id": "a_gmail",
+  "thread_id": "t_parcel",
+  "message_id": "m_parcel_1",
+  "mark": {"verdict": "phishing", "reason": "The button goes to a different site.", "signals": ["link_mismatch"]}
+}

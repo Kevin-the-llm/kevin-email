@@ -1,0 +1,30 @@
+name: kevinmail
+description: "A household email app, with Kevin."
+publish_to: 'none'
+# Releases use only the first two numbers. CI sets the rest.
+version: 0.1.0+1
+
+environment:
+  sdk: ^3.12.0
+
+dependencies:
+  flutter:
+    sdk: flutter
+  # The web build's fetch (lib/data/home_http_web.dart). From the Dart team.
+  # Android keeps Kevin's login and the cache key in its own Keystore
+  # (android/.../Vault.kt), so no storage plugin is needed.
+  web: ^1.1.1
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^6.0.0
+
+flutter:
+  uses-material-design: true
+  # A build for a server with its own CA adds assets/server_ca.crt here
+  # (lib/platform/home.dart). Without it the app trusts the public CAs.
+  fonts:
+    - family: Nunito
+      fonts:
+        - asset: assets/fonts/Nunito.ttf

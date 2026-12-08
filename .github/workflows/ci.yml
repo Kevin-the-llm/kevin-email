@@ -1,0 +1,51 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  server:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Test the mail service
+        run: scripts/test-server.sh
+
+  app:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    # Brings the Android SDK and JDK. Flutter itself comes from
+    # tool/install_flutter.sh, because only 3.50+ makes post-quantum TLS.
+    container:
+      image: ghcr.io/cirruslabs/flutter@sha256:46691e311715845de03a3ba4753a475476936805b29431b1f00f1816981033f8
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install Flutter 3.50
+        run: app/tool/install_flutter.sh >> "$GITHUB_PATH"
+
+      - name: Analyze and test the app
+        run: scripts/validate-app.sh
+
+  images:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Build only: a broken Dockerfile shows up on the pull request, not at release.
+      - name: Build both images
+        run: scripts/build-images.sh ci

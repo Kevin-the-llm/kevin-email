@@ -1,0 +1,12 @@
+$fence $now
+
+<mail>
+$mail
+</mail>
+
+This email came to $me. The rule checks (not the mail) found: $signals
+Is it spam, phishing, or OK?
+- SPAM: unwanted selling, a prize or gift nobody entered for, get-rich offers, bulk mail $me never signed up for.
+- PHISHING: tries to get money, a password, a code or personal details by pretending to be someone else (a bank, a delivery company, a shop, the tax office, a boss or family member), often with a deadline or a threat.
+- OK: everything else, including newsletters and shop mail $me signed up for, and ordinary mail from people.
+Answer with ONE word on the first line: OK, SPAM or PHISHING. On the second line write "WHY: " and at most 12 words for $me.

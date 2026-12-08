@@ -1,0 +1,173 @@
+"""convert.py -- the service's dataclasses (models.py) as the API's JSON
+(openapi.yaml). A plain mapping; tests check every output against the
+OpenAPI schemas.
+"""
+from __future__ import annotations
+
+import datetime as dt
+import re
+
+from ..models import (
+    Account, Address, Event, Folder, KevinMark, Message, Settings, Thread,
+    ThreadSummary, Triage, Verdict,
+)
+
+
+def when(d: dt.datetime | None) -> str | None:
+    if d is None:
+        return None
+    if d.tzinfo is None:
+        d = d.replace(tzinfo=dt.timezone.utc)
+    return d.astimezone(dt.timezone.utc).isoformat().replace("+00:00", "Z")
+
+
+def address(a: Address) -> dict:
+    out = {"email": a.email}
+    if a.name:
+        out["name"] = a.name
+    return out
+
+
+def account(a: Account) -> dict:
+    return {"id": a.id, "kind": _v(a.kind), "email": a.email,
+            "display_name": a.display_name, "status": _v(a.status),
+            "last_sync": when(a.last_sync), "provider_tls_group": a.provider_tls_group}
+
+
+def folder(f: Folder) -> dict:
+    return {"id": f.id, "name": f.name, "role": f.role, "unread": f.unread}
+
+
+def mark(m: KevinMark) -> dict:
+    out = {"verdict": _v(m.verdict)}
+    if m.reason:
+        out["reason"] = m.reason
+    if m.signals:
+        out["signals"] = [_v(s) for s in m.signals]
+    return out
+
+
+def triage(t: Triage) -> dict:
+    out = {"priority": _v(t.priority), "todo": t.todo}
+    if t.why:
+        out["why"] = t.why
+    return out
+
+
+def summary(s: ThreadSummary) -> dict:
+    out = {"id": s.id, "account_id": s.account_id, "subject": s.subject,
+           "participants": [address(a) for a in s.participants],
+           "snippet": s.snippet, "last_date": when(s.last_date),
+           "unread": s.unread, "starred": s.starred,
+           "has_attachment": s.has_attachment, "message_count": s.message_count,
+           "labels": list(s.labels), "kevin": mark(s.kevin)}
+    if s.triage is not None:
+        out["triage"] = triage(s.triage)
+    if s.quick_action is not None:
+        qa = {"kind": s.quick_action.kind, "label": s.quick_action.label}
+        if s.quick_action.url:
+            qa["url"] = s.quick_action.url
+        out["quick_action"] = qa
+    return out
+
+
+DEFAULT_AUTHSERV = frozenset({"mx.google.com"})
+_COMMENT = re.compile(r"\([^()]*\)")
+
+
+def sender_verified(m: Message, authserv_ids: frozenset[str] = DEFAULT_AUTHSERV) -> bool:
+    """DMARC passed for the From domain, as the receiving provider said.
+
+    Only the first Authentication-Results header is read (the provider adds
+    its own on top; anything below it may have come with the message), only
+    when its authserv-id is one we trust, and only a dmarc=pass whose
+    header.from is the From address's domain. A sender can write their own
+    "dmarc=pass" into a header or a comment; none of that counts.
+    """
+    raw = (m.auth_results or "").replace("\r\n", "\n")
+    first = raw.split("\n\n")[0].split("\nAuthentication-Results:")[0]
+    first = _COMMENT.sub(" ", " ".join(first.split()))
+    parts = [p.strip() for p in first.split(";")]
+    head = parts[0].split()
+    if len(parts) < 2 or not head or head[0].lower() not in authserv_ids:
+        return False
+    domain = m.from_.email.rsplit("@", 1)[-1].strip().lower()
+    for res in parts[1:]:
+        words = res.lower().split()
+        if words[:1] == ["dmarc=pass"] and "header.from=" + domain in words:
+            return True
+    return False
+
+
+def message(m: Message, km: KevinMark,
+            authserv_ids: frozenset[str] = DEFAULT_AUTHSERV) -> dict:
+    # A phishing message is shown as text only: no HTML, so nothing to tap
+    # by mistake. "It's safe" (verdict safe) brings the HTML back.
+    html = None if km.verdict == Verdict.PHISHING else m.body_html
+    out = {"id": m.id, "thread_id": m.thread_id, "account_id": m.account_id,
+           "from": address(m.from_), "to": [address(a) for a in m.to],
+           "cc": [address(a) for a in m.cc], "date": when(m.date),
+           "subject": m.subject, "body_text": m.body_text, "body_html": html,
+           "remote_images": m.remote_images,
+           "links": [{"text": k.text, "href": k.href, "host": k.host,
+                      "mismatch": k.mismatch} for k in m.links],
+           "attachments": [{"id": a.id, "filename": a.filename,
+                            "content_type": a.content_type, "size": a.size}
+                           for a in m.attachments],
+           "seen": m.seen, "starred": m.starred, "labels": list(m.labels),
+           "kevin": mark(km),
+           "sender_verified": sender_verified(m, authserv_ids)}
+    if m.reply_to is not None:
+        out["reply_to"] = address(m.reply_to)
+    return out
+
+
+def thread(t: Thread, marks: dict[str, KevinMark], kevin_summary: dict | None,
+           authserv_ids: frozenset[str] = DEFAULT_AUTHSERV) -> dict:
+    out = {"id": t.id, "account_id": t.account_id, "subject": t.subject,
+           "labels": list(t.labels),
+           "messages": [message(m, marks.get(m.id, KevinMark()), authserv_ids)
+                        for m in t.messages]}
+    # Left out, not null, when there is none: openapi.yaml wraps it in allOf,
+    # and OpenAPI 3.0 validators don't let null through allOf.
+    if kevin_summary is not None:
+        out["summary"] = kevin_summary
+    return out
+
+
+def settings(s: Settings) -> dict:
+    return {"background_reading": s.background_reading,
+            "spam_protection": s.spam_protection, "briefing": s.briefing,
+            "briefing_time": s.briefing_time, "theme": s.theme}
+
+
+def event(id_: int | str, at: dt.datetime, e: Event) -> dict:
+    out = {"id": str(id_), "type": e.type, "at": when(at)}
+    for name in ("account_id", "thread_id", "message_id"):
+        v = getattr(e, name)
+        if v is not None:
+            out[name] = v
+    if e.mark is not None:
+        out["mark"] = mark(e.mark)
+    if e.account_status is not None:
+        out["account_status"] = _v(e.account_status)
+    return out
+
+
+def search_hit(item, query: str = "", snippet=None) -> dict:
+    """The store's search results as SearchHit. The store returns Message
+    items; snippet(text, query) -> (snippet, [[start, end], ...]) makes
+    the highlighted line when the store provides it."""
+    if isinstance(item, dict):
+        return item
+    m: Message = item
+    text, marks = m.body_text[:200], []
+    if snippet is not None:
+        text, marks = snippet(m.body_text, query)
+    return {"ref": {"message_id": m.id, "thread_id": m.thread_id, "subject": m.subject,
+                    "from": address(m.from_), "date": when(m.date)},
+            "snippet": text, "highlights": [[int(a), int(b)] for a, b in marks]}
+
+
+def _v(x):
+    return getattr(x, "value", x)

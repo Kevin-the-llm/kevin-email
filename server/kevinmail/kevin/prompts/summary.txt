@@ -1,0 +1,8 @@
+$fence $now
+
+<mail>
+$mail
+</mail>
+
+Sum up this email thread for $me in at most 5 short points. Each point is one line that starts with "- ". Say who wants what, and any day, time, place or amount. Use small words. Do not copy web addresses.
+After the points, write one more line that starts with "ASKS YOU: " and gives the question or request the thread puts to $me, in at most 15 words, or "ASKS YOU: none" if there is none.

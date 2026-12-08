@@ -1,0 +1,52 @@
+package io.github.kevin_the_llm.kevinmail
+
+import android.content.Context
+import android.content.Intent
+import android.os.Bundle
+import io.flutter.embedding.android.FlutterActivity
+import io.flutter.embedding.engine.FlutterEngine
+
+/**
+ * The screen. It borrows the app's one Flutter engine (MailEngine), which
+ * MailService keeps running when the screen closes, so the live connection
+ * and the login are never doubled.
+ */
+class MainActivity : FlutterActivity() {
+    override fun provideFlutterEngine(context: Context): FlutterEngine = MailEngine.get(context)
+
+    override fun shouldDestroyEngineWithHost(): Boolean = false
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        MailEngine.bridge?.activity = this
+        // After a restore, or from the list of recent apps, the intent is the
+        // old one: don't open the same thread again.
+        val fresh = savedInstanceState == null &&
+            (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) == 0
+        if (fresh) openFrom(intent)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        openFrom(intent)
+    }
+
+    override fun onDestroy() {
+        MailEngine.bridge?.screenGone(this)
+        super.onDestroy()
+    }
+
+    override fun onRequestPermissionsResult(
+        requestCode: Int, permissions: Array<out String>, grantResults: IntArray,
+    ) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        MailEngine.bridge?.onPermissionResult(requestCode)
+    }
+
+    private fun openFrom(intent: Intent?) {
+        if (intent == null || !Notifier.fromUs(this, intent)) return
+        val thread = intent.getStringExtra(Notifier.EXTRA_THREAD) ?: return
+        MailEngine.bridge?.openThread(thread)
+    }
+}

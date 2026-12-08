@@ -1,0 +1,11 @@
+Authentication-Results: mx.google.com; dkim=pass header.i=@prize-center.example.biz; spf=pass; dmarc=pass header.from=prize-center.example.biz
+From: Prize Center <winners@prize-center.example.biz>
+To: undisclosed-recipients:;
+Subject: You have been selected, claim your reward
+Date: Sat, 05 Dec 2026 10:20:00 -0600
+Message-ID: <win-99@prize-center.example.biz>
+MIME-Version: 1.0
+Content-Type: text/plain; charset=utf-8
+
+Congratulations! You have been selected to receive a $500 gift card.
+Claim it today at https://prize-center.example.biz/claim

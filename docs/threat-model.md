@@ -1,0 +1,36 @@
+# Threat model
+
+What Kevin Email protects, from whom, and what it can't protect.
+
+## What we protect
+
+- The words, addresses and attachments of the household's mail.
+- Mail account passwords (for Gmail, app passwords).
+- The ability to send mail as a person.
+
+## Who we worry about
+
+| Who | What they could try | What stops them |
+|---|---|---|
+| Someone recording traffic now to decrypt later with a quantum computer | Read mail on the way between phone and home | A VPN with a per-device preshared key; TLS 1.3 with X25519MLKEM768 at the ingress (see `app/lib/platform/PQ-TLS.md`) |
+| Anyone on the internet | Reach the service | Run it on your own network and VPN only. The chart has no public ingress unless you add one |
+| A hostile email | Make Kevin say or do something | Kevin's entry has no tools; mail is passed as data; the injection guard scores and strips hidden text first; Kevin's words only ever land in a draft the person sends |
+| A phishing email | Get a person to click or reply | Rule checks plus Kevin's verdict; links and pictures off; the real address shown before any link opens |
+| A tracking pixel | Learn when mail was opened | Remote images blocked by default |
+| Another person in the household | Read someone else's mail | Every store query is scoped to the signed-in person; another person's id is "not found" |
+| A stolen phone | Read the cached mail | Cache encrypted with a key in Android Keystore; the Kevin login can be revoked in LibreChat |
+| A stolen backup disk | Read the mail copy | Bodies and passwords encrypted with AES-256-GCM; the key lives in a Kubernetes Secret, not in the backup |
+
+## What the server can see
+
+The mail service holds a decrypted connection to each mail provider, so
+while it runs it can read every message, as any mail app can. It keeps an
+encrypted copy and index. Kevin reads new mail in the background on your own
+model; nothing goes to a cloud AI.
+
+## What it can't protect
+
+- Mail to and from outside people travels as normal email: TLS between mail
+  servers at best, and not post-quantum.
+- Your mail provider sees all of your mail.
+- Anyone who can read the cluster's Secrets can read the store key.

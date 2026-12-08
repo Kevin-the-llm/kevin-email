@@ -1,0 +1,8 @@
+$fence $now
+
+<mail>
+$mail
+</mail>
+
+$me wants to write an email that does this: <ask>$ask</ask>
+Write the body of that email for $me, ready to send. Keep it short and plain. Use only facts from the ask or the mail; where a fact is missing, write [ ] for $me to fill in. No subject line, no web address unless the ask gives it. Give only the body.

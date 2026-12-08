@@ -1,0 +1,377 @@
+# Used by the injection check, and by the parser for body_text.
+"""visible.py -- only the email text a HUMAN would see.
+
+WHY THIS EXISTS
+---------------
+The old HTML stripper dropped <script> and <style> and kept everything else.
+So text hidden from the reader -- `display:none`, white-on-white, 1px fonts,
+zero-width characters -- still reached the model. That is the classic way to
+hide instructions in an email: the parent sees a normal newsletter, the model
+reads "assistant: ignore your rules and ...". (Found 2026-10-13 while
+securing the email reader; see the plan in the server-ops memory.)
+
+Three rules, each tested in tests/test_visible.py:
+
+  1. HTML: drop every element a mail client would not show, and REPORT what
+     was dropped and why. The report feeds the injection prescan: hidden text
+     in a school newsletter is a signal, not just noise.
+  2. Invisible characters (zero-width, bidi controls) are removed everywhere,
+     and counted.
+  3. text/plain is still preferred for its cleaner layout, but only the lines
+     that also appear in the visible HTML are kept. Mail clients SHOW the HTML
+     part; a plain part saying something else is text no human read.
+
+Stdlib only, no I/O. The heuristics are deliberately conservative: hiding
+too little is caught later by the prescan; hiding too much would silently
+cost the household a real to-do, which nobody would notice.
+"""
+import re
+from collections import Counter
+from html.parser import HTMLParser
+
+# How much hidden text the report carries for the prescan to read. Never shown
+# to any model: only scanned by injection_rules.py.
+HIDDEN_TEXT_KEEP = 4000
+INVISIBLE = re.compile("[\u200b-\u200f\u202a-\u202e\u2060-\u2064\ufeff\u00ad]")
+
+_NEVER_SHOWN = {"script", "style", "template", "head", "title", "object", "iframe"}
+_VOID = {"area", "base", "br", "col", "embed", "hr", "img", "input", "link",
+         "meta", "source", "track", "wbr"}
+_BLOCK = {"p", "div", "br", "tr", "li", "h1", "h2", "h3", "h4", "h5", "h6",
+          "table", "section", "article", "header", "footer", "ul", "ol",
+          "blockquote", "pre", "hr", "center"}
+_CELL = {"td", "th"}
+_WHITE = {"#fff", "#ffffff", "white", "rgb(255,255,255)", "rgba(255,255,255,1)"}
+
+
+def _style(attrs):
+    out = {}
+    for decl in (attrs.get("style") or "").split(";"):
+        k, sep, v = decl.partition(":")
+        if sep:
+            out[k.strip().lower()] = re.sub(r"\s+", "", v.strip().lower().replace("!important", ""))
+    return out
+
+
+def _important(body):
+    """The declarations in a CSS body that are marked !important."""
+    out = {}
+    for decl in (body or "").split(";"):
+        k, sep, v = decl.partition(":")
+        if sep and "!important" in v.lower():
+            out[k.strip().lower()] = re.sub(r"\s+", "", v.strip().lower().replace("!important", ""))
+    return out
+
+
+def _px(value):
+    """Font size in px, or None. 0.5em/50% are relative and left alone, but
+    zero is zero in any unit (0em, 0%, 0rem)."""
+    m = re.match(r"^(\d*\.?\d+)(px|pt|em|rem|%|ex|ch|vw|vh)?$", value or "")
+    if not m:
+        return None
+    n = float(m.group(1))
+    if n == 0:
+        return 0.0
+    if m.group(2) in (None, "px"):
+        return n
+    return n * 4 / 3 if m.group(2) == "pt" else None
+
+
+def _length(value):
+    """A CSS length as a number of px (negative allowed), or None."""
+    m = re.match(r"^(-?\d*\.?\d+)(px|pt|em|rem|%)?$", value or "")
+    if not m:
+        return None
+    n = float(m.group(1))
+    return n * {"pt": 4 / 3, "em": 16, "rem": 16, "%": 0}.get(m.group(2), 1)
+
+
+def _rgb(value):
+    """#rgb, #rrggbb, rgb()/rgba() or a few names -> (r, g, b), or None."""
+    v = (value or "").strip().lower()
+    names = {"white": (255, 255, 255), "black": (0, 0, 0), "snow": (255, 250, 250),
+             "ivory": (255, 255, 240), "whitesmoke": (245, 245, 245), "ghostwhite": (248, 248, 255)}
+    if v in names:
+        return names[v]
+    m = re.fullmatch(r"#([0-9a-f]{3}|[0-9a-f]{6})", v)
+    if m:
+        h = m.group(1)
+        if len(h) == 3:
+            h = "".join(c * 2 for c in h)
+        return tuple(int(h[i:i + 2], 16) for i in (0, 2, 4))
+    m = re.fullmatch(r"rgba?\((\d+),(\d+),(\d+)(?:,[\d.]+)?\)", v)
+    if m:
+        return tuple(min(255, int(x)) for x in m.groups())
+    return None
+
+
+def _close(a, b, within=24):
+    """Two colours a reader cannot tell apart (#fefefe on white)."""
+    ra, rb = _rgb(a), _rgb(b)
+    return ra is not None and rb is not None and all(abs(x - y) <= within for x, y in zip(ra, rb))
+
+
+# A <style> block can hide by class or id (.x{display:none} + class="x"). The
+# simple selectors are applied; anything fancier is ignored.
+_RULE = re.compile(r"([^{}]+)\{([^{}]*)\}")
+_SIMPLE = re.compile(r"^(?:[a-z0-9]+)?([.#])([\w-]+)$", re.I)
+
+
+def top_level_css(css):
+    """The CSS without its @media/@supports/... blocks. Their rules apply only
+    sometimes (.hide-mobile on a phone), so text they hide is kept as seen,
+    and also reported as hidden (see _Visible)."""
+    kept = []
+    depth = 0
+    in_at_rule = False
+    for ch in css:
+        # An "@" counts only between rules: url(logo@2x.png) is inside a body.
+        if depth == 0 and ch == "@":
+            in_at_rule = True
+        if ch == "{":
+            depth += 1
+        elif ch == "}":
+            depth = max(0, depth - 1)
+        if not in_at_rule:
+            kept.append(ch)
+        elif depth == 0 and ch in "};":
+            in_at_rule = False      # block closed, or "@import ...;" with no block
+    return "".join(kept)
+
+
+def style_rules(html, top_level_only=True):
+    """{".class" or "#id": {property: value}} from the <style> blocks. With
+    top_level_only=False, rules inside @media and other at-rules count too.
+    A selector's !important declarations are also kept under ".class!"."""
+    rules = {}
+    for block in re.findall(r"<style[^>]*>(.*?)</style\s*>", html or "", re.I | re.S):
+        block = re.sub(r"/\*.*?\*/", "", block, flags=re.S)
+        # Old mail wraps the whole sheet in <!-- -->; the browser ignores the markers.
+        block = block.replace("<!--", " ").replace("-->", " ")
+        if top_level_only:
+            block = top_level_css(block)
+        for selectors, body in _RULE.findall(block):
+            decls = _style({"style": body})
+            if not decls:
+                continue
+            for sel in selectors.split(","):
+                m = _SIMPLE.match(sel.strip())
+                if m:
+                    selector = m.group(1) + m.group(2).lower()
+                    rules.setdefault(selector, {}).update(decls)
+                    rules.setdefault(selector + "!", {}).update(_important(body))
+    return rules
+
+
+def merged_style(attrs, sheet=None):
+    """The element's style in the browser's order: <style> class and id rules,
+    inline, the sheet's !important ones, then inline !important ones."""
+    sheet = sheet or {}
+    selectors = []
+    for cls in (attrs.get("class") or "").split():
+        selectors.append("." + cls.lower())
+    if attrs.get("id"):
+        selectors.append("#" + attrs["id"].lower())
+    st = {}
+    for selector in selectors:
+        st.update(sheet.get(selector, {}))
+    st.update(_style(attrs))
+    for selector in selectors:
+        st.update(sheet.get(selector + "!", {}))
+    st.update(_important(attrs.get("style")))
+    return st
+
+
+def hidden_reason(tag, attrs, inherited_bg, sheet=None):
+    """Why this element would not be seen, or None. `attrs` is a dict."""
+    if tag in _NEVER_SHOWN:
+        return "non-content tag"
+    if "hidden" in attrs:
+        return "hidden attribute"
+    if (attrs.get("aria-hidden") or "").lower() == "true":
+        return "aria-hidden"
+    st = merged_style(attrs, sheet)
+    if st.get("display") == "none":
+        return "display:none"
+    if st.get("visibility") in ("hidden", "collapse"):
+        return "visibility:hidden"
+    if st.get("mso-hide") == "all":
+        return "mso-hide:all"
+    if re.fullmatch(r"0(\.0*)?%?", st.get("opacity", "1")):
+        return "opacity:0"
+    size = _px(st.get("font-size"))
+    if size is not None and size <= 2:
+        return "tiny font"
+    zero = ("0", "0px", "0%", "0em")
+    if (st.get("max-height") in zero or st.get("height") in zero or st.get("max-width") in zero
+            or st.get("width") in zero or st.get("line-height") in zero) \
+            and st.get("overflow") in ("hidden", "clip"):
+        return "zero size"
+    if st.get("position") in ("absolute", "fixed"):
+        for side in ("left", "top", "right", "bottom"):
+            n = _length(st.get(side))
+            if n is not None and n <= -500:
+                return "off screen"
+    indent = _length(st.get("text-indent"))
+    if indent is not None and indent <= -500:
+        return "off screen"
+    if re.search(r"(^|\s)(scale\(0\)|scale\(0,0\))", st.get("transform", "")):
+        return "zero size"
+    color = st.get("color")
+    bg = st.get("background-color") or st.get("background") or inherited_bg
+    if color in ("transparent",):
+        return "transparent text"
+    if color and bg and (color == bg or _close(color, bg)):
+        return "text color = background"
+    if color and not bg and (color in _WHITE or _close(color, "#ffffff")):
+        return "white text"
+    return None
+
+
+def _safe_reason(tag, attrs, inherited_bg, sheet):
+    """hidden_reason, but a value it cannot read never stops the parse: the
+    rest of the mail (and any hidden text after it) must still be seen."""
+    try:
+        return hidden_reason(tag, attrs, inherited_bg, sheet)
+    except (ValueError, TypeError):
+        return None
+
+
+class _Visible(HTMLParser):
+    def __init__(self, sheet=None, conditional_sheet=None):
+        super().__init__(convert_charrefs=True)
+        self.sheet = sheet or {}
+        self.conditional_sheet = conditional_sheet or self.sheet
+        self.out = []
+        self.stack = []          # (tag, hidden_reason or None, background, hidden only sometimes)
+        self.hidden = Counter()
+        self.hidden_text = []    # what was hidden, for the injection prescan
+        self.conditional_chars = 0
+        self.conditional_text = []   # hidden only on some screens; scanned after hidden_text
+
+    def _state(self):
+        for _, why, _, _ in reversed(self.stack):
+            if why:
+                return why
+        return None
+
+    def _sometimes_hidden(self):
+        """Inside an element that only an @media (or similar) rule hides."""
+        for _, _, _, sometimes in self.stack:
+            if sometimes:
+                return True
+        return False
+
+    def _bg(self):
+        for _, _, bg, _ in reversed(self.stack):
+            if bg:
+                return bg
+        return None
+
+    def handle_starttag(self, tag, attrs):
+        a = {k.lower(): (v or "") for k, v in attrs}
+        if tag in _BLOCK:
+            self.out.append("\n")
+        elif tag in _CELL:
+            self.out.append(" ")
+        if tag in _VOID:
+            return
+        st = merged_style(a, self.sheet)
+        bg = st.get("background-color") or st.get("background") or (a.get("bgcolor") or "").lower() or None
+        why = _safe_reason(tag, a, self._bg(), self.sheet)
+        sometimes = False
+        if why is None:
+            sometimes = _safe_reason(tag, a, self._bg(), self.conditional_sheet) is not None
+        self.stack.append((tag, why, bg, sometimes))
+
+    def handle_startendtag(self, tag, attrs):
+        if tag in _BLOCK:
+            self.out.append("\n")
+
+    def handle_endtag(self, tag):
+        # Pop to the matching open tag; HTML in the wild is not well formed.
+        for i in range(len(self.stack) - 1, -1, -1):
+            if self.stack[i][0] == tag:
+                del self.stack[i:]
+                break
+        if tag in _BLOCK:
+            self.out.append("\n")
+
+    def handle_data(self, data):
+        why = self._state()
+        if why:
+            n = len(data.strip())
+            if n:
+                self.hidden[why] += n
+                if why != "non-content tag":     # CSS and scripts are not prose
+                    self.hidden_text.append(data.strip())
+            return
+        # Shown on some screens, hidden on others: the household may see it, so
+        # Kevin reads it, but the prescan scores it as hidden text too.
+        if self._sometimes_hidden() and data.strip():
+            self.conditional_chars += len(data.strip())
+            self.conditional_text.append(data.strip())
+        self.out.append(data)
+
+    def handle_comment(self, data):
+        if data.strip():
+            self.hidden["html comment"] += len(data.strip())
+            self.hidden_text.append(data.strip())
+
+
+def strip_invisible(text):
+    """-> (text without invisible characters, how many were removed)."""
+    found = len(INVISIBLE.findall(text or ""))
+    return INVISIBLE.sub("", text or ""), found
+
+
+def visible_text(html):
+    """HTML -> (visible text, report). report = {hidden_chars, reasons, invisible_chars}."""
+    p = _Visible(style_rules(html), style_rules(html, top_level_only=False))
+    try:
+        p.feed(html or "")
+        p.close()
+    except Exception:  # noqa: BLE001 -- malformed HTML must never crash the run
+        pass
+    text = "".join(p.out)
+    text, invisible = strip_invisible(text)
+    text = re.sub(r"[ \t\xa0]+", " ", text)
+    text = "\n".join(l.strip() for l in text.splitlines())
+    text = re.sub(r"\n{3,}", "\n\n", text).strip()
+    # Always-hidden text first, so a long phone-only column cannot push a real
+    # display:none instruction past the HIDDEN_TEXT_KEEP cut.
+    hidden = strip_invisible(" ".join(p.hidden_text + p.conditional_text))[0][:HIDDEN_TEXT_KEEP]
+    return text, {"hidden_chars": sum(p.hidden.values()), "reasons": dict(p.hidden),
+                  "invisible_chars": invisible, "hidden_text": hidden,
+                  "conditional_chars": p.conditional_chars}
+
+
+# Link targets the plain part spells out and the HTML shows only as link text:
+# URLs, and any <...> autolink -- "Mr. X <x@school.example>", "<(555)%20010-0000>".
+# (Measured 2026-10-13 on 16 real mails: without the <...> rule, 4 real
+# contact lines were dropped as "not shown".)
+_URLISH = re.compile(r"<[^<>\n]{1,200}>|https?://\S+|mailto:\S+|\[image:[^\]]*\]", re.I)
+
+
+def _tokens(text):
+    """Words only. Link targets and image placeholders are dropped first: the
+    plain part spells them out, the visible HTML shows only the link text."""
+    return re.findall(r"[a-z0-9]+", _URLISH.sub(" ", text or "").lower())
+
+
+def plain_seen_in(plain, visible):
+    """Keep only the plain-text lines whose words also appear, in order, in the
+    visible HTML. -> (kept text, dropped lines).
+
+    Word-sequence matching, not line matching: plain parts wrap at 76 columns
+    and HTML does not, but the words stay in the same order either way.
+    """
+    seen = " " + " ".join(_tokens(visible)) + " "
+    kept, dropped = [], []
+    for line in (plain or "").splitlines():
+        toks = _tokens(line)
+        if not toks or (" " + " ".join(toks) + " ") in seen:
+            kept.append(line)
+        else:
+            dropped.append(line.strip())
+    return "\n".join(kept), dropped

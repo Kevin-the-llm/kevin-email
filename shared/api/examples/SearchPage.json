@@ -1,0 +1,16 @@
+{
+  "hits": [
+    {
+      "ref": {
+        "message_id": "m_pinecrest_1",
+        "thread_id": "t_pinecrest",
+        "subject": "Your booking is confirmed",
+        "from": {"name": "Pinecrest Cabins", "email": "stay@pinecrest.example.com"},
+        "date": "2026-11-22T17:00:00Z"
+      },
+      "snippet": "...check out by 11 AM on Sunday. Late...",
+      "highlights": [[3, 12]]
+    }
+  ],
+  "next_cursor": null
+}

@@ -1,0 +1,280 @@
+// The app's frame: theme from Settings, the sign-in gate, and the switch
+// between the phone screens and the three-pane web layout.
+import 'package:flutter/material.dart';
+
+import '../data/mail_api.dart';
+import '../data/models.dart';
+import 'compose.dart';
+import 'inbox.dart';
+import 'look.dart';
+import 'search.dart';
+import 'settings.dart';
+import 'sign_in.dart';
+import 'spam.dart';
+import 'thread.dart';
+import 'web.dart';
+import 'widgets.dart';
+
+/// Wider than this gets the three-pane layout.
+const wideLayoutWidth = 1000.0;
+
+class MailApp extends StatefulWidget {
+  const MailApp({super.key, required this.api, this.signIn, this.signedIn = true});
+  final MailApi api;
+
+  /// the Kevin login. Without it the sign-in screen just retries.
+  final SignIn? signIn;
+  final bool signedIn;
+
+  @override
+  State<MailApp> createState() => _MailAppState();
+}
+
+class _MailAppState extends State<MailApp> {
+  ThemeMode _mode = ThemeMode.system;
+  final _navigator = GlobalKey<NavigatorState>();
+  late bool _signedIn = widget.signedIn;
+
+  @override
+  void initState() {
+    super.initState();
+    if (_signedIn) _loadTheme();
+  }
+
+  Future<void> _loadTheme() async {
+    try {
+      _applySettings(await widget.api.settings());
+    } on SignInAgain {
+      if (mounted) setState(() => _signedIn = false);
+    } catch (_) {
+      // Keep the system theme when home can't be reached.
+    }
+  }
+
+  void _applySettings(Settings s) {
+    if (!mounted) return;
+    setState(
+      () => _mode = switch (s.theme) {
+        'light' => ThemeMode.light,
+        'dark' => ThemeMode.dark,
+        _ => ThemeMode.system,
+      },
+    );
+  }
+
+  Future<void> _signIn(String user, String password) async {
+    await widget.signIn?.call(user, password);
+    if (!mounted) return;
+    setState(() => _signedIn = true);
+    _loadTheme();
+  }
+
+  @override
+  Widget build(BuildContext context) => MaterialApp(
+    title: 'Kevin Email',
+    navigatorKey: _navigator,
+    debugShowCheckedModeBanner: false,
+    theme: mailTheme(Brightness.light),
+    darkTheme: mailTheme(Brightness.dark),
+    themeMode: _mode,
+    builder: (context, child) => SignInNeeded(
+      onSignInNeeded: () {
+        if (!_signedIn) return;
+        // Close Thread, Compose and the rest, so sign-in isn't hidden under them.
+        _navigator.currentState?.popUntil((r) => r.isFirst);
+        setState(() => _signedIn = false);
+      },
+      child: child!,
+    ),
+    home: _signedIn
+        ? MailHome(api: widget.api, onSettings: _applySettings)
+        : SignInScreen(onSignIn: _signIn),
+  );
+}
+
+class MailHome extends StatelessWidget {
+  const MailHome({super.key, required this.api, this.onSettings});
+  final MailApi api;
+  final ValueChanged<Settings>? onSettings;
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, box) => box.maxWidth >= wideLayoutWidth
+        ? WebLayout(api: api, onSettings: onSettings)
+        : InboxScreen(api: api, onSettings: onSettings),
+  );
+}
+
+/// The phone inbox: search pill, view chips, the list, and Compose.
+class InboxScreen extends StatefulWidget {
+  const InboxScreen({super.key, required this.api, this.onSettings});
+  final MailApi api;
+  final ValueChanged<Settings>? onSettings;
+
+  @override
+  State<InboxScreen> createState() => _InboxScreenState();
+}
+
+class _InboxScreenState extends State<InboxScreen> {
+  MailView _view = MailView.forYou;
+  final _scaffold = GlobalKey<ScaffoldState>();
+  final _list = GlobalKey<InboxListState>();
+  String _initial = '';
+
+  @override
+  void initState() {
+    super.initState();
+    _loadMe();
+  }
+
+  Future<void> _loadMe() async {
+    try {
+      final me = await widget.api.me();
+      if (mounted) setState(() => _initial = me.name.isEmpty ? '' : me.name.characters.first.toUpperCase());
+    } catch (_) {}
+  }
+
+  Future<void> _push(Widget screen) async {
+    await Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => screen));
+    _list.currentState?.reload();
+  }
+
+  void _choose(MailView v) {
+    Navigator.of(context).maybePop(); // the drawer
+    if (v == MailView.kevinSpam) {
+      _push(SpamScreen(api: widget.api));
+    } else {
+      setState(() => _view = v);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.mail;
+    return Scaffold(
+      key: _scaffold,
+      drawer: Drawer(
+        child: SafeArea(
+          child: ListView(
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 16, 20, 12),
+                child: Row(
+                  children: [
+                    const KevinOctopus(size: 32),
+                    const SizedBox(width: 10),
+                    Text(
+                      'Kevin Email',
+                      style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: p.ink),
+                    ),
+                  ],
+                ),
+              ),
+              for (final v in MailView.values)
+                ListTile(
+                  selected: v == _view,
+                  selectedColor: p.accent,
+                  title: Text(viewName(v), style: const TextStyle(fontWeight: FontWeight.w700)),
+                  onTap: () => _choose(v),
+                ),
+              const Divider(),
+              ListTile(
+                leading: const Icon(Icons.settings_outlined),
+                title: const Text('Settings', style: TextStyle(fontWeight: FontWeight.w700)),
+                onTap: () {
+                  Navigator.of(context).pop();
+                  _push(
+                    SettingsScreen(api: widget.api, onSettings: widget.onSettings),
+                  );
+                },
+              ),
+            ],
+          ),
+        ),
+      ),
+      floatingActionButton: FloatingActionButton.extended(
+        onPressed: () => _push(ComposeScreen(api: widget.api)),
+        backgroundColor: p.accent,
+        foregroundColor: p.onAccent,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        icon: const Icon(Icons.edit_outlined),
+        label: const Text('Compose', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 15)),
+      ),
+      body: SafeArea(
+        child: Column(
+          children: [
+            Container(
+              margin: const EdgeInsets.fromLTRB(12, 14, 12, 0),
+              height: 52,
+              padding: const EdgeInsets.symmetric(horizontal: 6),
+              decoration: BoxDecoration(
+                color: p.card,
+                border: Border.all(color: p.edge),
+                borderRadius: BorderRadius.circular(99),
+              ),
+              child: Row(
+                children: [
+                  IconButton(
+                    tooltip: 'Open menu',
+                    icon: const Icon(Icons.menu),
+                    onPressed: () => _scaffold.currentState?.openDrawer(),
+                  ),
+                  Expanded(
+                    child: Semantics(
+                      button: true,
+                      child: InkWell(
+                        onTap: () => _push(SearchScreen(api: widget.api)),
+                        child: SizedBox(
+                          height: 48,
+                          child: Align(
+                            alignment: Alignment.centerLeft,
+                            child: Text('Search or ask your inbox', style: TextStyle(fontSize: 15, color: p.soft)),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                  Tooltip(
+                    message: 'Account and settings',
+                    child: InkWell(
+                      customBorder: const CircleBorder(),
+                      onTap: () => _push(
+                        SettingsScreen(api: widget.api, onSettings: widget.onSettings),
+                      ),
+                      child: Container(
+                        width: 48,
+                        height: 48,
+                        alignment: Alignment.center,
+                        child: Container(
+                          width: 36,
+                          height: 36,
+                          alignment: Alignment.center,
+                          decoration: BoxDecoration(color: p.tint, shape: BoxShape.circle),
+                          child: _initial.isEmpty
+                              ? Icon(Icons.person_outline, size: 20, color: p.chipInk)
+                              : Text(
+                                  _initial,
+                                  style: TextStyle(fontWeight: FontWeight.w800, color: p.chipInk),
+                                ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            ViewChips(view: _view, onChanged: (v) => setState(() => _view = v)),
+            Expanded(
+              child: InboxList(
+                key: _list,
+                api: widget.api,
+                view: _view,
+                onOpen: (t) => _push(ThreadScreen(api: widget.api, threadId: t.id, summary: t)),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}

@@ -1,0 +1,68 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:kevinmail/data/home_http.dart';
+import 'package:kevinmail/data/mail_api.dart';
+import 'package:kevinmail/data/secret_store.dart';
+import 'package:kevinmail/platform/channel.dart';
+import 'package:kevinmail/platform/home.dart';
+import 'package:kevinmail/platform/notifier.dart';
+
+import '../data/fake_home_http.dart';
+
+class _NeverAnswers implements MailNotifier {
+  @override
+  Future<bool> ask() => Completer<bool>().future; // the dialog is never answered
+  @override
+  Future<void> cancel(String threadId) async {}
+  @override
+  Future<void> show({required String threadId, required String title, required String text}) async {}
+}
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  final android = <String>[];
+  setUp(() => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+      .setMockMethodCallHandler(platformChannel, (call) async {
+    android.add(call.method);
+    return null;
+  }));
+
+  test('a login that runs out in the background ends everything here', () async {
+    final http = FakeHomeHttp();
+    final box = MemorySealedBox();
+    final store = MemorySecretStore();
+    final home = Home.over(
+        http: http, store: store, box: box, notifier: _NeverAnswers(), kevinBase: 'https://kevin.example.com');
+    http.on('/api/auth/login', (_) => FakeHomeHttp.json(200, {'token': 't1'}, cookies: {'refreshToken': 'r1'}));
+    http.on('/v1/threads', (_) => HomeResponse(200, File('../shared/api/examples/ThreadPage.json').readAsStringSync()));
+    final live = StreamController<List<int>>();
+    http.streamAnswers.add((_) => HomeStream(200, live.stream, () async => live.close()));
+
+    // Sign-in finishes although the permission question is never answered.
+    await home.signIn(address: 'kevin.example.com', email: 'a@b.c', password: 'pw')
+        .timeout(const Duration(seconds: 2));
+    expect(home.signedIn.value, isTrue);
+    expect(home.watch!.running, isTrue);
+    await home.api!.threads(MailView.forYou);
+    expect(box.files, isNotEmpty);
+
+    // The server now refuses the login: the stream drops, renewal says no.
+    http.on('/api/auth/refresh', (_) => FakeHomeHttp.json(401, {}));
+    http.streamAnswers
+      ..clear()
+      ..add((_) => HomeStream(401, const Stream.empty(), () async {}));
+    await live.close();
+    await Future<void>.delayed(const Duration(seconds: 2));
+
+    expect(home.signedIn.value, isFalse);
+    expect(box.files, isEmpty, reason: 'the cache goes with the login');
+    expect(await home.api!.cache!.threadCount(), 0);
+    expect(store.values.containsKey('kevin.refresh'), isFalse);
+    expect(jsonEncode(store.values), isNot(contains('r1')));
+    expect(android, containsAllInOrder(['backgroundOn', 'backgroundOff']),
+        reason: 'the background service and its "on" setting go too');
+  });
+}

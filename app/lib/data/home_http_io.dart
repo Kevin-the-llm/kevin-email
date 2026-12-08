@@ -1,0 +1,114 @@
+// Android (and tests): dart:io, with the server's own CA as the only trusted
+// root when the build bundles one, else the phone's public CAs.
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
+import 'home_http.dart';
+
+HomeHttp createHomeHttp(List<int>? serverCaPem) => IoHomeHttp(serverCaPem);
+
+/// LibreChat refuses clients whose User-Agent is not a browser's
+/// (kevin-texts' kevin_api.dart). The mail service does not care.
+const _userAgent =
+    'Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) '
+    'Chrome/130.0.0.0 Mobile Safari/537.36';
+
+/// A connection that trusts [serverCaPem] and nothing else when it is given.
+/// Without it, the connection trusts the usual public CAs.
+HttpClient homeHttpClient(List<int>? serverCaPem) {
+  final usesOwnCa = serverCaPem != null;
+  final ctx = SecurityContext(withTrustedRoots: !usesOwnCa);
+  if (usesOwnCa) ctx.setTrustedCertificatesBytes(serverCaPem);
+  return HttpClient(context: ctx)
+    ..connectionTimeout = const Duration(seconds: 8)
+    ..idleTimeout = const Duration(seconds: 30)
+    // Never a proxy from the environment: home is reached directly.
+    ..findProxy = (_) => 'DIRECT';
+}
+
+class IoHomeHttp implements HomeHttp {
+  IoHomeHttp(List<int>? serverCaPem, {HttpClient? client})
+      : _http = client ?? homeHttpClient(serverCaPem);
+  final HttpClient _http;
+
+  @override
+  bool get platformCookies => false;
+
+  Future<HttpClientRequest> _open(
+      String method, Uri url, Map<String, String> headers) async {
+    if (url.scheme != 'https') throw const NotHome();
+    final req = await _http.openUrl(method, url);
+    req.followRedirects = false;
+    req.headers.set(HttpHeaders.userAgentHeader, _userAgent);
+    headers.forEach(req.headers.set);
+    return req;
+  }
+
+  @override
+  Future<HomeResponse> send(
+    String method,
+    Uri url, {
+    Map<String, String> headers = const {},
+    String? body,
+    Duration timeout = const Duration(seconds: 30),
+  }) async {
+    HttpClientRequest req;
+    try {
+      // Connects and checks the certificate; nothing is sent yet.
+      req = await _open(method, url, headers).timeout(timeout);
+    } on IOException {
+      throw const NotHome();
+    } on TimeoutException {
+      throw const NotHome();
+    }
+    // From here the request may have reached the server.
+    try {
+      if (body != null) {
+        req.headers.contentType = ContentType.json;
+        req.add(utf8.encode(body));
+      }
+      final res = await req.close().timeout(timeout);
+      final text = await utf8.decodeStream(res).timeout(timeout);
+      return HomeResponse(res.statusCode, text, cookies: {
+        for (final c in res.cookies)
+          if (c.value.isNotEmpty) c.name: c.value,
+      });
+    } on HandshakeException {
+      // The certificate is not trusted: nothing was sent.
+      throw const NotHome();
+    } on IOException {
+      // openUrl above already connected (and checked the certificate), so
+      // a break now is after the request may have gone out.
+      throw const NoAnswer();
+    } on TimeoutException {
+      throw const NoAnswer();
+    }
+  }
+
+  @override
+  Future<HomeStream> stream(Uri url,
+      {Map<String, String> headers = const {}}) async {
+    try {
+      final req = await _open('GET', url, headers);
+      final res = await req.close().timeout(const Duration(seconds: 30));
+      final ctrl = StreamController<List<int>>();
+      late final StreamSubscription<List<int>> sub;
+      sub = res.listen(ctrl.add,
+          onError: (Object e) {
+            ctrl.addError(const NotHome());
+            ctrl.close();
+          },
+          onDone: ctrl.close,
+          cancelOnError: true);
+      return HomeStream(res.statusCode, ctrl.stream, () async {
+        await sub.cancel();
+        await ctrl.close();
+      });
+    } on IOException {
+      throw const NotHome();
+    } on TimeoutException {
+      throw const NotHome();
+    }
+  }
+}

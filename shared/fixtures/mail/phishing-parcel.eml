@@ -1,0 +1,16 @@
+Authentication-Results: mx.google.com; dkim=none; spf=softfail smtp.mailfrom=help@parcel-support.example.net; dmarc=fail (p=NONE) header.from=parcel-support.example.net
+From: Parcel Support <help@parcel-support.example.net>
+Reply-To: billing@pay-fee.example.xyz
+To: alex@example.com
+Subject: Action needed: your delivery is on hold
+Date: Sat, 05 Dec 2026 07:02:00 -0600
+Message-ID: <hold-1@parcel-support.example.net>
+MIME-Version: 1.0
+Content-Type: text/html; charset=utf-8
+
+<html><body>
+<img src="https://track.pay-fee.example.xyz/pixel.gif" width="1" height="1">
+<p>We tried to deliver your package but a customs fee is unpaid.
+Pay within 24 hours or it will be returned to the sender.</p>
+<p><a href="https://pay-fee.example.xyz/p?id=8812">https://www.parcel.example.com/pay</a></p>
+</body></html>

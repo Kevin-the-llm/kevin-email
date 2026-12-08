@@ -1,0 +1,90 @@
+// The seam between the screens and the data layer.
+//
+// SHARED CONTRACT. One method per call in shared/api/openapi.yaml that the
+// screens need. HttpMailApi implements it over HTTPS to the mail service;
+// FakeMailApi stands in for it in the app for now and in widget tests.
+import 'models.dart';
+
+/// Kevin could not answer right now (the API's 503). Show "Kevin is busy".
+class KevinBusy implements Exception {
+  const KevinBusy();
+}
+
+/// The login expired (the API's 401). Show the sign-in screen.
+class SignInAgain implements Exception {
+  const SignInAgain();
+}
+
+/// The server has this call but not the feature yet (the API's 501, or the
+/// briefing's 404 before the first one). Show "coming later".
+class NotBuiltYet implements Exception {
+  const NotBuiltYet();
+}
+
+/// The provider or the server refused (the API's 422 or 502). [message] is
+/// the API's Error.message, safe to show.
+class MailRefused implements Exception {
+  const MailRefused(this.message);
+  final String message;
+  @override
+  String toString() => message;
+}
+
+enum MailView { forYou, all, unread, starred, sent, drafts, kevinSpam }
+
+abstract class MailApi {
+  Future<ThreadPage> threads(MailView view, {String? account, String? cursor});
+  Future<Thread> thread(String threadId);
+
+  /// archive, trash, star, unstar, read, unread, move, add_label, remove_label.
+  Future<ThreadSummary> act(String threadId, String action, {String? label});
+
+  /// not_spam, safe, spam, phishing.
+  Future<KevinMark> verdict(String messageId, String verdict);
+
+  Future<KevinSummary> summarize(String threadId);
+  Future<List<String>> suggestReplies(String threadId);
+
+  /// instruction: write, shorter, friendlier, more_formal.
+  Future<String> write(String instruction, {String? prompt, String? draft, String? threadId});
+  Future<List<Map<String, dynamic>>> proofread(String text);
+
+  Future<Settings> settings();
+  Future<Settings> saveSettings(Settings settings);
+  Future<Connection> connection();
+
+  /// Who is signed in, and their mail accounts (GET /v1/me).
+  Future<Me> me();
+
+  /// Throws [MailRefused] when the provider refuses the login.
+  Future<Account> addAccount(AccountCreate account);
+  Future<void> removeAccount(String accountId);
+
+  /// Saves to the account's Drafts folder; pass [draftId] to replace one.
+  Future<Draft> saveDraft(Outgoing outgoing, {String? draftId});
+  Future<void> deleteDraft(String draftId);
+
+  /// Only a person's tap calls this; Kevin never sends. Returns the new
+  /// message id. Throws [MailRefused] when the provider refuses it.
+  Future<String> send(Outgoing outgoing);
+
+  Future<SearchPage> search(
+    String q, {
+    String? account,
+    String? from,
+    DateTime? after,
+    DateTime? before,
+    bool? hasAttachment,
+    String? label,
+    String? cursor,
+  });
+
+  /// Today's briefing, or null when none has been made yet (the 404).
+  Future<Briefing?> briefing();
+
+  /// Ask your inbox (phase 2). Throws [NotBuiltYet] until then.
+  Future<AskAnswer> ask(String question, {String? account});
+
+  /// The live connection. Reconnects by itself and passes Last-Event-ID.
+  Stream<MailEvent> events();
+}

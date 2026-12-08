@@ -1,0 +1,226 @@
+"""interfaces.py -- the seams between the mail service's parts.
+
+SHARED CONTRACT. Each Protocol below is implemented by exactly one part of
+the service and used by others. Every
+implementation ships with a fake in fakes.py's style so its users can build
+and test before it exists. Change this file only in a small PR of its own.
+
+Rules every implementation keeps:
+  - Every Store call is scoped to an owner id. One person never sees
+    another's data, even by a guessed id: an id from another owner is
+    "not found".
+  - Nothing here logs mail words, addresses or subjects. Hash ids in logs.
+  - Kevin never sends, deletes or moves mail. Only Mailbox does, called by
+    the API for a person's tap, or by the spam rule (move to Kevin/Spam).
+"""
+from __future__ import annotations
+
+import datetime as dt
+from typing import Callable, Iterable, Iterator, Protocol, runtime_checkable
+
+from .models import (
+    Account, Event, Folder, KevinMark, Message, Outgoing, Owner, Page, RawMessage,
+    SafetyReport, Settings, SyncState, Thread, ThreadSummary, Triage,
+)
+
+
+# ---- Sync: providers, parsing, the sync loop, actions at the provider -----
+
+class ProviderError(Exception):
+    """The provider refused or could not be reached. Message is safe to show."""
+
+
+class LoginFailed(ProviderError):
+    """Wrong or revoked password (Gmail revokes app passwords without warning)."""
+
+
+@runtime_checkable
+class ProviderSession(Protocol):
+    """One open connection to one account's IMAP server."""
+
+    tls_group: str | None     # negotiated key exchange, e.g. X25519MLKEM768
+
+    def list_folders(self) -> list[Folder]: ...
+
+    def fetch_since(self, folder: Folder, state: SyncState | None) -> Iterator[RawMessage]:
+        """Messages with UID above state.last_uid, in ASCENDING UID order (all
+        of them if state is None or UIDVALIDITY changed). Ascending, so sync
+        can save last_uid after each stored message and an interrupted first
+        sync resumes where it stopped instead of skipping older mail."""
+
+    def fetch_flags(self, folder: Folder, uids: Iterable[int]) -> dict[int, frozenset[str]]: ...
+
+    def idle(self, folder: Folder, timeout_s: int) -> bool:
+        """Wait for a change (IMAP IDLE). True if something changed."""
+
+    def set_flags(self, folder: Folder, uid: int, add: set[str], remove: set[str]) -> None: ...
+
+    def move(self, folder: Folder, uid: int, to: Folder) -> None: ...
+
+    def append(self, folder: Folder, rfc822: bytes, flags: set[str]) -> int:
+        """Store a message (drafts, sent copies). Returns its UID."""
+
+    def close(self) -> None: ...
+
+
+@runtime_checkable
+class MailProvider(Protocol):
+    """IMAP+SMTP for one kind of account. Proton Bridge is just another one."""
+
+    kind: str
+
+    def connect(self, account: Account, password: str) -> ProviderSession:
+        """Before every connect (and send), resolve the host and refuse a
+        loopback, link-local, private, CGNAT or cluster address unless it is
+        on KEVINMAIL_HOST_ALLOWLIST, and connect to the address that was
+        checked (no second lookup), so DNS rebinding can't reach the home
+        network. Ports: IMAP 993; SMTP 465, or 587 with STARTTLS required.
+        Raises ProviderError for a refused host.
+        KEVINMAIL_HOST_ALLOWLIST is a comma-separated list of host names,
+        matched exactly (case-insensitive, no wildcards) against the account's
+        configured host before resolving. A match only skips the private-
+        address refusal; the port rules still apply. Empty in production."""
+
+    def send(self, account: Account, password: str, rfc822: bytes,
+             recipients: list[str]) -> None: ...
+
+
+@runtime_checkable
+class Parser(Protocol):
+    """RFC 822 bytes to a Message: visible text, sanitized HTML, real links."""
+
+    def parse(self, raw: RawMessage, message_id: str, thread_id: str) -> Message: ...
+
+
+@runtime_checkable
+class Mailbox(Protocol):
+    """Changes a person asked for, applied at the provider and then the store."""
+
+    def apply(self, owner_id: str, thread_id: str, action: str,
+              label: str | None = None) -> ThreadSummary: ...
+
+    def send(self, owner_id: str, outgoing: Outgoing) -> tuple[str, str]:
+        """Returns (message_id, thread_id)."""
+
+    def save_draft(self, owner_id: str, outgoing: Outgoing,
+                   draft_id: str | None = None) -> str: ...
+
+    def delete_draft(self, owner_id: str, draft_id: str) -> None: ...
+
+    def test_login(self, account: Account, password: str) -> None:
+        """Raises LoginFailed or ProviderError."""
+
+
+# ---- Store: the encrypted copy, the index, credentials --------------------
+
+class NotFound(KeyError):
+    """No such thing for this owner."""
+
+
+@runtime_checkable
+class Store(Protocol):
+    # accounts and secrets (password encrypted at rest; never returned by the API)
+    def add_account(self, account: Account, password: str) -> None: ...
+    def accounts(self, owner_id: str) -> list[Account]: ...
+    def all_accounts(self) -> list[Account]:
+        """For the sync loop only."""
+    def account(self, owner_id: str, account_id: str) -> Account: ...
+    def password(self, account_id: str) -> str: ...
+    def update_account(self, account: Account) -> None: ...
+    def remove_account(self, owner_id: str, account_id: str) -> None: ...
+
+    # sync bookkeeping
+    def sync_state(self, account_id: str, folder_id: str) -> SyncState | None: ...
+    def save_sync_state(self, state: SyncState) -> None: ...
+    def save_folders(self, account_id: str, folders: list[Folder]) -> None: ...
+    def folders(self, owner_id: str, account_id: str) -> list[Folder]: ...
+
+    # mail
+    def thread_id_for(self, account_id: str, raw: RawMessage,
+                      in_reply_to: str | None, references: list[str]) -> str:
+        """Pick the thread: X-GM-THRID when present, else References."""
+    def upsert_message(self, raw: RawMessage, message: Message) -> bool:
+        """Store body encrypted and index it. True if it was new."""
+    def set_flags(self, account_id: str, message_id: str, seen: bool | None = None,
+                  starred: bool | None = None, labels: list[str] | None = None) -> None: ...
+    def locate(self, owner_id: str, message_id: str) -> tuple[Account, str, int]:
+        """(account, folder_id, uid) for acting on a message at the provider."""
+    def messages_at(self, account_id: str, folder_id: str) -> dict[int, str]:
+        """{uid: message id} for every message stored at this folder. For the
+        sync loop, to find mail the provider expunged."""
+    def remove_message(self, account_id: str, message_id: str) -> None:
+        """Forget a message the provider expunged (the sync loop only; the
+        API never deletes). Raises NotFound when it isn't stored."""
+    def threads(self, owner_id: str, view: str, account_id: str | None = None,
+                folder_id: str | None = None, cursor: str | None = None,
+                limit: int = 50) -> Page: ...
+    def thread(self, owner_id: str, thread_id: str) -> Thread: ...
+    def message(self, owner_id: str, message_id: str) -> Message: ...
+    def attachment(self, owner_id: str, message_id: str, attachment_id: str) -> tuple[str, str, bytes]:
+        """(filename, content_type, bytes)."""
+    def search(self, owner_id: str, query: str, filters: dict,
+               cursor: str | None = None, limit: int = 50) -> Page: ...
+
+    # Kevin's marks
+    def set_mark(self, message_id: str, mark: KevinMark) -> None: ...
+    def mark(self, message_id: str) -> KevinMark: ...
+    def set_triage(self, thread_id: str, triage: Triage) -> None: ...
+    def trust_sender(self, owner_id: str, email: str) -> None: ...
+    def is_known_sender(self, owner_id: str, email: str) -> bool:
+        """Trusted, or someone the owner has written to."""
+
+    # per-person settings
+    def settings(self, owner_id: str) -> Settings: ...
+    def save_settings(self, owner_id: str, settings: Settings) -> None: ...
+
+
+# ---- Kevin and safety ------------------------------------------------------
+
+class KevinBusy(Exception):
+    """Kevin is down or the GPU queue is full. The API answers 503."""
+
+
+@runtime_checkable
+class Safety(Protocol):
+    """Rules, no AI. Runs before Kevin sees anything."""
+
+    def check(self, owner_id: str, message: Message) -> SafetyReport: ...
+
+
+@runtime_checkable
+class Kevin(Protocol):
+    """The mail-helper entry in LibreChat (tool-less). Returns words only."""
+
+    def summarize(self, owner_id: str, thread: Thread) -> dict:
+        """KevinSummary as in openapi.yaml."""
+    def suggest_replies(self, owner_id: str, thread: Thread) -> list[str]: ...
+    def write(self, owner_id: str, instruction: str, prompt: str | None,
+              draft: str | None, thread: Thread | None) -> str: ...
+    def proofread(self, owner_id: str, text: str) -> list[dict]: ...
+    def screen(self, owner_id: str, message: Message, report: SafetyReport) -> KevinMark:
+        """Spam and phishing verdict for one new message."""
+    def triage(self, owner_id: str, thread: Thread) -> Triage: ...
+
+
+# Called by the sync loop for each new message, after it is stored. Kevin
+# provides the implementation (screen, triage, the spam rule) and queues the
+# work so sync never waits on the GPU.
+NewMessageHook = Callable[[str, Message], None]
+
+
+# ---- API: login and the live connection ------------------------------------
+
+@runtime_checkable
+class Auth(Protocol):
+    def who(self, bearer_token: str) -> Owner | None:
+        """Ask LibreChat GET /api/user. Cached briefly. None means 401."""
+
+
+@runtime_checkable
+class EventBus(Protocol):
+    def publish(self, event: Event) -> None: ...
+    def subscribe(self, owner_id: str, last_event_id: str | None) -> Iterator[tuple[str, Event]]:
+        """Replays from last_event_id (24 h), then blocks for new ones."""
+
+
+Clock = Callable[[], dt.datetime]

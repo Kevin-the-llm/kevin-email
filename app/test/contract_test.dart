@@ -1,0 +1,72 @@
+// Every example in shared/api/examples/ parses into the app's models.
+// The server's test checks the same files against openapi.yaml, so a
+// change on either side that breaks the other fails here or there.
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:kevinmail/data/fake_mail_api.dart';
+import 'package:kevinmail/data/models.dart';
+
+Map<String, dynamic> example(String name) =>
+    jsonDecode(File('../shared/api/examples/$name.json').readAsStringSync())
+        as Map<String, dynamic>;
+
+void main() {
+  test('ThreadPage', () {
+    final page = ThreadPage.fromJson(example('ThreadPage'));
+    expect(page.threads, hasLength(3));
+    expect(page.threads[1].kevin.verdict, Verdict.phishing);
+    expect(page.threads[0].triage!.priority, Priority.needsYou);
+    expect(page.threads[2].quickAction!.kind, 'unsubscribe');
+  });
+
+  test('Thread', () {
+    final t = Thread.fromJson(example('Thread'));
+    expect(t.messages.single.from.shown, 'Dana Whitfield');
+    expect(t.summary!.asksYou, isNotNull);
+  });
+
+  test('Event, Settings, Connection, KevinSummary', () {
+    expect(MailEvent.fromJson(example('Event')).mark!.verdict, Verdict.phishing);
+    expect(Settings.fromJson(example('Settings')).briefingTime, '08:00');
+    expect(Connection.fromJson(example('Connection')).postQuantum, isTrue);
+    expect(KevinSummary.fromJson(example('KevinSummary')).points, isNotEmpty);
+  });
+
+  test('Me, Briefing, SearchPage, Draft, Fix', () {
+    final me = Me.fromJson(example('Me'));
+    expect(me.accounts.single.kind, ProviderKind.gmail);
+    expect(me.accounts.single.status, AccountStatus.connected);
+    expect(Briefing.fromJson(example('Briefing')).needsYou, 3);
+    final hit = SearchPage.fromJson(example('SearchPage')).hits.single;
+    expect(hit.snippet.substring(hit.highlights.single.$1, hit.highlights.single.$2), 'check out');
+    final d = Draft.fromJson(example('Draft'));
+    expect(Outgoing.fromJson(d.outgoing.toJson()).to.single.email, 'dana@example.com');
+    expect(Fix.fromJson(example('Fix')).replacement, 'have');
+  });
+
+  test('an unknown verdict reads as none', () {
+    expect(KevinMark.fromJson({'verdict': 'scam_v2'}).verdict, Verdict.none);
+  });
+
+  test('a draft with no recipients can still be opened and searched', () async {
+    final api = FakeMailApi();
+    final d = await api.saveDraft(const Outgoing(accountId: 'a_gmail', to: [], subject: 'Plans', bodyText: 'Ideas'));
+    expect((await api.thread('t_${d.id}')).messages.single.from.email, isNotEmpty);
+    expect((await api.search('')).hits, isNotEmpty);
+  });
+
+  test('every example has a test above', () {
+    final names = Directory('../shared/api/examples')
+        .listSync()
+        .map((f) => f.uri.pathSegments.last)
+        .where((n) => n.endsWith('.json'))
+        .toSet();
+    expect(names, {
+      'ThreadPage.json', 'Thread.json', 'Event.json', 'Settings.json',
+      'Connection.json', 'KevinSummary.json', 'Me.json', 'Briefing.json',
+      'SearchPage.json', 'Draft.json', 'Fix.json',
+    });
+  });
+}

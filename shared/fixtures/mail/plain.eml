@@ -1,0 +1,17 @@
+Authentication-Results: mx.google.com; dkim=pass header.i=@example.com; spf=pass smtp.mailfrom=dana@example.com; dmarc=pass (p=NONE) header.from=example.com
+From: Dana Whitfield <dana@example.com>
+To: Alex <alex@example.com>, Sam Okafor <sam@example.com>
+Subject: Re: Cabin weekend, who's bringing what
+Date: Sat, 05 Dec 2026 09:41:00 -0600
+Message-ID: <cabin-6@example.com>
+In-Reply-To: <cabin-5@example.com>
+References: <cabin-1@example.com> <cabin-5@example.com>
+MIME-Version: 1.0
+Content-Type: text/plain; charset=utf-8
+
+That settles breakfast and drinks. Alex, could you take Saturday dinner?
+Your chili was a hit last year. And if you have firewood to spare, bring a
+few bundles, the cabin only supplies the first night.
+
+See you all on the 16th!
+Dana
