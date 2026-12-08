@@ -244,7 +244,7 @@ void main() {
 
   testWidgets('sign-in screen alone', (tester) async {
     String? who;
-    await pumpScreen(tester, SignInScreen(onSignIn: (u, p) async => who = u));
+    await pumpScreen(tester, SignInScreen(onSignIn: (address, u, p) async => who = u));
     await tester.tap(find.text('Sign in'));
     await tester.pumpAndSettle();
     expect(find.text('Type your Kevin login and password.'), findsOneWidget);

@@ -19,12 +19,17 @@ import 'widgets.dart';
 const wideLayoutWidth = 1000.0;
 
 class MailApp extends StatefulWidget {
-  const MailApp({super.key, required this.api, this.signIn, this.signedIn = true});
-  final MailApi api;
+  const MailApp({super.key, required this.api, this.signIn, this.signedIn = true, this.askAddress = false});
+
+  /// Null until the phone app knows where home is, so only when signed out.
+  final MailApi? api;
 
   /// the Kevin login. Without it the sign-in screen just retries.
   final SignIn? signIn;
   final bool signedIn;
+
+  /// The sign-in screen asks for Kevin's address (the phone app).
+  final bool askAddress;
 
   @override
   State<MailApp> createState() => _MailAppState();
@@ -42,8 +47,10 @@ class _MailAppState extends State<MailApp> {
   }
 
   Future<void> _loadTheme() async {
+    final api = widget.api;
+    if (api == null) return;
     try {
-      _applySettings(await widget.api.settings());
+      _applySettings(await api.settings());
     } on SignInAgain {
       if (mounted) setState(() => _signedIn = false);
     } catch (_) {
@@ -62,8 +69,8 @@ class _MailAppState extends State<MailApp> {
     );
   }
 
-  Future<void> _signIn(String user, String password) async {
-    await widget.signIn?.call(user, password);
+  Future<void> _signIn(String address, String user, String password) async {
+    await widget.signIn?.call(address, user, password);
     if (!mounted) return;
     setState(() => _signedIn = true);
     _loadTheme();
@@ -86,9 +93,9 @@ class _MailAppState extends State<MailApp> {
       },
       child: child!,
     ),
-    home: _signedIn
-        ? MailHome(api: widget.api, onSettings: _applySettings)
-        : SignInScreen(onSignIn: _signIn),
+    home: _signedIn && widget.api != null
+        ? MailHome(api: widget.api!, onSettings: _applySettings)
+        : SignInScreen(onSignIn: _signIn, askAddress: widget.askAddress),
   );
 }
 

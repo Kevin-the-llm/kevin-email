@@ -3,23 +3,31 @@
 // signing in and keeps the token in Android Keystore.
 import 'package:flutter/material.dart';
 
+import '../data/home_http.dart';
+import '../data/kevin_login.dart';
 import '../data/mail_api.dart';
 import '../data/models.dart';
 import 'look.dart';
 import 'widgets.dart';
 
-/// Signs in; throws to say it failed (the message is shown).
-typedef SignIn = Future<void> Function(String username, String password);
+/// Signs in; throws to say it failed (the message is shown). [address] is
+/// Kevin's address as typed, or empty when the screen does not ask for it.
+typedef SignIn = Future<void> Function(String address, String username, String password);
 
 class SignInScreen extends StatefulWidget {
-  const SignInScreen({super.key, required this.onSignIn});
+  const SignInScreen({super.key, required this.onSignIn, this.askAddress = false});
   final SignIn onSignIn;
+
+  /// The phone app asks where Kevin is. The web app is served from home,
+  /// so it already knows.
+  final bool askAddress;
 
   @override
   State<SignInScreen> createState() => _SignInScreenState();
 }
 
 class _SignInScreenState extends State<SignInScreen> {
+  final _address = TextEditingController();
   final _user = TextEditingController();
   final _pass = TextEditingController();
   bool _busy = false;
@@ -27,12 +35,17 @@ class _SignInScreenState extends State<SignInScreen> {
 
   @override
   void dispose() {
+    _address.dispose();
     _user.dispose();
     _pass.dispose();
     super.dispose();
   }
 
   Future<void> _go() async {
+    if (widget.askAddress && _address.text.trim().isEmpty) {
+      setState(() => _error = "Type Kevin's address, like kevin.example.com.");
+      return;
+    }
     if (_user.text.trim().isEmpty || _pass.text.isEmpty) {
       setState(() => _error = 'Type your Kevin login and password.');
       return;
@@ -42,14 +55,21 @@ class _SignInScreenState extends State<SignInScreen> {
       _error = null;
     });
     try {
-      await widget.onSignIn(_user.text.trim(), _pass.text);
+      await widget.onSignIn(_address.text.trim(), _user.text.trim(), _pass.text);
     } catch (e) {
-      if (mounted) {
-        setState(() => _error = e is MailRefused ? e.message : "That didn't work. Check the login and try again.");
-      }
+      if (mounted) setState(() => _error = _failureWords(e));
     } finally {
       if (mounted) setState(() => _busy = false);
     }
+  }
+
+  /// What to tell the person when signing in failed.
+  String _failureWords(Object error) {
+    if (error is MailRefused) return error.message;
+    if (error is SignInFailed) return error.message;
+    if (error is FormatException) return "That isn't a Kevin address. It looks like kevin.example.com.";
+    if (error is NotHome) return "Kevin can't be reached. Are you at home or on the VPN?";
+    return "That didn't work. Check the login and try again.";
   }
 
   @override
@@ -80,6 +100,16 @@ class _SignInScreenState extends State<SignInScreen> {
                       style: TextStyle(fontSize: 15, color: p.soft),
                     ),
                     const SizedBox(height: 24),
+                    if (widget.askAddress) ...[
+                      LabeledField(
+                        label: "Kevin's address",
+                        hint: 'kevin.example.com',
+                        controller: _address,
+                        keyboard: TextInputType.url,
+                        autofill: const [AutofillHints.url],
+                      ),
+                      const SizedBox(height: 12),
+                    ],
                     LabeledField(label: 'Kevin login', controller: _user, autofill: const [AutofillHints.username]),
                     const SizedBox(height: 12),
                     LabeledField(

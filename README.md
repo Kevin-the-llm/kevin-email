@@ -14,9 +14,8 @@ To run it, turn on Kevin Email in the Helm chart in
 [kevin-deploy](https://github.com/kevin-the-llm/kevin-deploy). This repo is
 for reading, changing and building the app and the service.
 
-**Status:** the mail service is complete and tested. The app's screens are
-done, but the app still runs on sample mail (`FakeMailApi`); wiring in the
-real client in `app/lib/main.dart` is the next step.
+**Status:** the mail service and the app are complete and tested. The app
+signs in to your server and shows your real mail.
 
 | Folder | What |
 | --- | --- |
@@ -39,6 +38,13 @@ The Android app trusts the usual public certificate authorities. If your
 server uses its own CA, put its certificate in `app/assets/server_ca.crt`,
 list it under `assets:` in `app/pubspec.yaml`, and build the app yourself.
 That build then trusts your CA and nothing else.
+
+The web app is served from the mail host itself, so it needs no address.
+The ingress sends `/v1/` to the mail service and everything else to the
+`kevin-mail-web` image. That image passes sign-in calls at `/kevin/api/auth/`
+to LibreChat at `KEVIN_CHAT_URL` (default `http://librechat:3080`), so the
+login cookie belongs to the mail host. The image writes its nginx config at
+start, so `/etc/nginx/conf.d` must be writable (an `emptyDir` will do).
 
 ## Mail service settings
 
