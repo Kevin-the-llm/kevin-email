@@ -34,6 +34,7 @@ import urllib.request
 import uuid
 from typing import Callable, Protocol
 
+from ..api.auth import NoRedirect, check_chat_url
 from ..interfaces import KevinBusy
 
 USER_AGENT = ("Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) "
@@ -62,6 +63,8 @@ class LibreChat:
     def __init__(self, base: str, email: str, password: str, ca_file: str | None = None,
                  spec: str = HELPER_SPEC, opener: Callable | None = None,
                  sleep: Callable[[float], None] = time.sleep, poll_s: float = 1.0):
+        # Kevin's own password goes to this address: https, or a cluster Service.
+        check_chat_url(base)
         self.base = base.rstrip("/")
         self.email, self.password = email, password
         self.spec_name = spec
@@ -80,7 +83,8 @@ class LibreChat:
             ctx = ssl.create_default_context(cafile=ca_file) if ca_file else ssl.create_default_context()
             ctx.minimum_version = ssl.TLSVersion.TLSv1_3
             handler = urllib.request.HTTPSHandler(context=ctx)
-            self._open = urllib.request.build_opener(handler).open
+            # NoRedirect: a redirect would carry the login to another host.
+            self._open = urllib.request.build_opener(handler, NoRedirect).open
 
     @classmethod
     def from_env(cls, env=os.environ) -> "LibreChat":

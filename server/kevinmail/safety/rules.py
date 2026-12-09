@@ -21,7 +21,9 @@ from ..models import Address, Link, Signal
 
 # ---- Authentication-Results (RFC 8601) --------------------------------------
 
-_RESULT = re.compile(r"\b(spf|dkim|dmarc)\s*=\s*([a-z]+)", re.I)
+# A result opens its part of the header: "dmarc=pass (p=NONE) header.from=x".
+_RESULT = re.compile(r"\s*(spf|dkim|dmarc)\s*=\s*([a-z]+)", re.I)
+_QUOTED = re.compile(r'"[^"]*"')
 
 
 def provider_header(header: str) -> str:
@@ -47,11 +49,19 @@ def auth_results(header: str) -> dict[str, list[str]]:
 
     From the provider's header only (provider_header). Comments in
     parentheses are dropped first: "(p=NONE)" and the like are not results,
-    and an attacker can put "dmarc=pass" in a comment.
+    and an attacker can put "dmarc=pass" in a comment. Only the word that
+    opens a ";" part is a result: the sender chooses the values after it, and
+    smtp.mailfrom=dmarc=pass@evil.example is a legal address.
     """
     text = re.sub(r"\([^()]*\)", " ", provider_header(header))
+    # A quoted string may hold a ";" the sender chose.
+    text = _QUOTED.sub(" ", text)
     out: dict[str, list[str]] = {}
-    for method, result in _RESULT.findall(text):
+    for part in text.split(";"):
+        found = _RESULT.match(part)
+        if found is None:
+            continue
+        method, result = found.groups()
         out.setdefault(method.lower(), []).append(result.lower())
     return out
 

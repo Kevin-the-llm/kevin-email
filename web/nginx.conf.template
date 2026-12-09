@@ -45,9 +45,21 @@ server {
 
     # Sign-in with Kevin's login, passed to the chat server, so its renewal
     # cookie belongs to this host. Only the login calls pass, nothing else.
-    location /kevin/api/auth/ {
-        proxy_pass ${KEVIN_CHAT_URL}/api/auth/;
-        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    # X-Forwarded-For is the address nginx saw: a caller's own header would
+    # let it dodge the chat server's login limit.
+    location = /kevin/api/auth/login {
+        proxy_pass ${KEVIN_CHAT_URL}/api/auth/login;
+        proxy_set_header X-Forwarded-For $remote_addr;
+        proxy_set_header X-Forwarded-Proto https;
+    }
+    location = /kevin/api/auth/refresh {
+        proxy_pass ${KEVIN_CHAT_URL}/api/auth/refresh;
+        proxy_set_header X-Forwarded-For $remote_addr;
+        proxy_set_header X-Forwarded-Proto https;
+    }
+    location = /kevin/api/auth/logout {
+        proxy_pass ${KEVIN_CHAT_URL}/api/auth/logout;
+        proxy_set_header X-Forwarded-For $remote_addr;
         proxy_set_header X-Forwarded-Proto https;
     }
 }

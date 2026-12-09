@@ -39,6 +39,15 @@ class AuthResults(unittest.TestCase):
         self.assertEqual(rules.auth_results(h)["dmarc"], ["fail"])
         self.assertFalse(rules.auth_passed(h))
 
+    def test_a_pass_in_the_senders_own_address_is_not_a_pass(self):
+        # "=" is legal before the @, so the envelope sender can spell a result.
+        h = ("mx.google.com; spf=pass smtp.mailfrom=dmarc=pass@evil.example; "
+             "dkim=none")
+        self.assertEqual(rules.auth_results(h), {"spf": ["pass"], "dkim": ["none"]})
+        self.assertFalse(rules.auth_passed(h))
+        quoted = 'mx.google.com; spf=pass smtp.mailfrom="a; dmarc=pass"@evil.example'
+        self.assertFalse(rules.auth_passed(quoted))
+
     def test_none_and_missing_are_not_failures(self):
         self.assertEqual(rules.auth_signals("mx; dkim=none; spf=none; dmarc=none"), [])
         self.assertEqual(rules.auth_signals(""), [])

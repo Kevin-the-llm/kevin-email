@@ -63,7 +63,7 @@ Every setting is an environment variable.
 | `KEVINMAIL_HOST_ALLOWLIST` | Private mail hosts a person may add. Empty in production |
 | `KEVINMAIL_LOG_KEY` | Optional: the key that hides addresses in the logs |
 | `KEVINMAIL_DB` | The store's file, default `/data/kevinmail.db` |
-| `KEVINMAIL_PORT`, `KEVINMAIL_METRICS_PORT` | The API (8080) and Prometheus `/metrics` (9100) |
+| `KEVINMAIL_PORT`, `KEVINMAIL_METRICS_PORT` | The API (8080) and Prometheus `/metrics` (9100). `/metrics` has no login and names account ids: never publish 9100, and put 8080 behind your ingress (the kevin-deploy chart does both) |
 
 ## Tests
 
