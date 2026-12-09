@@ -29,10 +29,12 @@ signs in to your server and shows your real mail.
 ## How the app finds the service
 
 A person signs in with their Kevin (LibreChat) login. They type Kevin's
-address once, like `kevin.example.com`, and the app finds the mail service
-by swapping the first part of the host name: `mail.example.com`. The service
-asks LibreChat whose login it is, and only addresses in `KEVINMAIL_OWNERS`
-get mail.
+address once, like `kevin.example.com`, and the app asks that server where
+the mail service is: it reads `https://kevin.example.com/.well-known/kevin`
+and uses the `mail` address in it (kevin-server 0.3.0 and the kevin-deploy
+chart 0.5.0 publish that file). The app never guesses a host name. Sign-in
+says so if the server lists no mail service. The service asks LibreChat
+whose login it is, and only addresses in `KEVINMAIL_OWNERS` get mail.
 
 The Android app trusts the usual public certificate authorities. If your
 server uses its own CA, put its certificate in `app/assets/server_ca.crt`,

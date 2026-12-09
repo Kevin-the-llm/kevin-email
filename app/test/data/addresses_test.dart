@@ -17,9 +17,16 @@ void main() {
     expect(goodServerAddress('https://localhost'), isFalse);
   });
 
-  test('siblings swap the first label', () {
-    expect(mailAddress('https://kevin.example.com'), 'https://mail.example.com');
+  test('the mail service comes from the server list', () {
+    expect(listedMailAddress('{"version": 1, "mail": "https://post.example.com/"}'), 'https://post.example.com');
+  });
 
-    expect(mailAddress('https://librechat.lan.example:8443'), 'https://mail.lan.example:8443');
+  test('no safe mail address in the list means none, never a guess', () {
+    expect(listedMailAddress('{"version": 1}'), isNull);
+    expect(listedMailAddress('{"mail": "http://mail.example.com"}'), isNull);
+    expect(listedMailAddress('{"mail": "https://mail.example.com@other.example"}'), isNull);
+    expect(listedMailAddress('{"mail": 7}'), isNull);
+    expect(listedMailAddress('<html>a web page</html>'), isNull);
+    expect(listedMailAddress('[]'), isNull);
   });
 }

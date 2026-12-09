@@ -2,8 +2,8 @@
 // screens: the login, the mail API, the cache and the watch.
 //
 // Android: the person types Kevin's address at sign-in ("kevin.example.com");
-// the mail service is "mail.example.com". The login and the cache are sealed
-// in the Keystore.
+// Kevin's server lists where the mail service is. The login and the cache
+// are sealed in the Keystore.
 // Web: the app is served from the mail host, so everything is the page's own
 // origin; Kevin's login is at /kevin on it. Nothing is kept on disk.
 import 'dart:async';
@@ -41,8 +41,9 @@ class Home {
     required SealedBox box,
     required MailNotifier notifier,
     required String kevinBase,
+    required String mailBase,
   }) =>
-      Home._(http: http, store: store, box: box, notifier: notifier).._connect(kevinBase);
+      Home._(http: http, store: store, box: box, notifier: notifier).._connect(kevinBase, mailBase: mailBase);
 
   final HomeHttp http;
   final SecretStore store;
@@ -50,6 +51,7 @@ class Home {
   final MailNotifier notifier;
 
   static const _addressKey = 'kevin.address';
+  static const _mailAddressKey = 'mail.address';
 
   KevinLogin? login;
   HttpMailApi? api;
@@ -76,19 +78,45 @@ class Home {
     if (kIsWeb) {
       home._connect(Uri.base.origin, webAuth: true);
     } else if (kept != null) {
-      home._connect(kept);
+      await home._connectToKept(kept);
     }
     return home;
   }
 
-  void _connect(String kevinBase, {bool webAuth = false}) {
+  /// Connect with the addresses kept from the last sign-in. An install from
+  /// before the server list kept no mail address: it asks Kevin's server
+  /// once, and if that fails the person signs in again when at home.
+  Future<void> _connectToKept(String kevinBase) async {
+    var mailBase = await store.read(_mailAddressKey);
+    if (mailBase == null) {
+      try {
+        mailBase = await _findMail(kevinBase);
+      } on NotHome {
+        logEvent('home.no_server_list');
+      }
+      if (mailBase == null) return;
+      await store.write(_mailAddressKey, mailBase);
+    }
+    _connect(kevinBase, mailBase: mailBase);
+  }
+
+  /// The mail service Kevin's server lists, or null if it lists none.
+  Future<String?> _findMail(String kevinBase) async {
+    final res = await http.send('GET', Uri.parse('$kevinBase$serverListPath'));
+    if (res.status != 200) return null;
+    return listedMailAddress(res.body);
+  }
+
+  /// [mailBase] is needed everywhere but on the web, where the page's own
+  /// origin is the mail service.
+  void _connect(String kevinBase, {String? mailBase, bool webAuth = false}) {
     final l = login = KevinLogin(
       http: http,
       authBase: webAuth ? '$kevinBase/kevin' : kevinBase,
       store: store,
     );
     api = HttpMailApi(
-      base: webAuth ? kevinBase : mailAddress(kevinBase),
+      base: webAuth ? kevinBase : mailBase!,
       http: http,
       login: l,
       cache: MailCache(box),
@@ -133,8 +161,11 @@ class Home {
     if (!kIsWeb) {
       final a = kevinAddress(address ?? 'kevin.example.com');
       if (!goodServerAddress(a)) throw const FormatException('Not a home address');
-      _connect(a);
+      final mailBase = await _findMail(a);
+      if (mailBase == null) throw const SignInFailed('This Kevin server lists no mail service.');
+      _connect(a, mailBase: mailBase);
       await store.write(_addressKey, a);
+      await store.write(_mailAddressKey, mailBase);
     }
     await login!.signIn(email, password);
     logEvent('login.ok');

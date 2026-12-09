@@ -1,6 +1,7 @@
 // The server's addresses. The person types Kevin's address once at sign-in
-// ("kevin.example.com"); the mail service is found from it by swapping the
-// first label of the host name ("kevin.example.com" -> "mail.example.com").
+// ("kevin.example.com"). Kevin's server lists where the mail service is, at
+// /.well-known/kevin, and the app uses that. It never guesses a host name.
+import 'dart:convert';
 
 /// Kevin's address as the person typed it, made plain: no "://" gets
 /// "https://", and a doubled "https://https://" loses one. A typo like
@@ -26,14 +27,22 @@ bool goodServerAddress(String address) {
   return named && plain && !u.path.startsWith('//');
 }
 
-/// [kevinBase] with the first label of the host replaced by [label].
-String siblingAddress(String kevinBase, String label) {
-  final u = Uri.parse(kevinBase);
-  final labels = u.host.split('.');
-  labels[0] = label;
-  return u.replace(host: labels.join('.'), path: '').toString();
-}
+/// Where Kevin's server lists its other servers. No login is needed.
+const serverListPath = '/.well-known/kevin';
 
-/// The mail service: "kevin.example.com" -> "mail.example.com".
-String mailAddress(String kevinBase) => siblingAddress(kevinBase, 'mail');
+/// The mail service's address from the body of Kevin's server list, or null
+/// if the list names none. Only a safe https address counts, because the
+/// login is sent there.
+String? listedMailAddress(String serverListBody) {
+  Object? serverList;
+  try {
+    serverList = jsonDecode(serverListBody);
+  } on FormatException {
+    return null;
+  }
+  if (serverList is! Map) return null;
+  final address = serverList['mail'];
+  if (address is! String || !goodServerAddress(address)) return null;
+  return address.trim().replaceAll(RegExp(r'/+$'), '');
+}
 
