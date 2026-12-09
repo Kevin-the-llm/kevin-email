@@ -54,6 +54,13 @@ def check_chat_url(url: str) -> None:
                      "*.svc.cluster.local Service name)")
 
 
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    """Refuses every redirect, so a login never follows one to another host."""
+
+    def redirect_request(self, *args, **kwargs):
+        return None
+
+
 class AuthUnavailable(Exception):
     """LibreChat could not say whose login this is. Not the same as "no one's"."""
 
@@ -91,8 +98,13 @@ class LibreChatAuth:
             ctx.minimum_version = ssl.TLSVersion.TLSv1_3
 
             # check_chat_url above allows only https, or http to a cluster Service.
+            # No redirects: urllib would send the person's token on to
+            # wherever the answer points.
+            direct = urllib.request.build_opener(
+                urllib.request.HTTPSHandler(context=ctx), NoRedirect)
+
             def opener(req, timeout):
-                return urllib.request.urlopen(req, timeout=timeout, context=ctx)  # nosemgrep: python.lang.security.audit.dynamic-urllib-use-detected.dynamic-urllib-use-detected
+                return direct.open(req, timeout=timeout)  # nosemgrep: python.lang.security.audit.dynamic-urllib-use-detected.dynamic-urllib-use-detected
         self.chat_url = chat_url.rstrip("/")
         self.owners = owners
         self.timeout = timeout
@@ -117,9 +129,21 @@ class LibreChatAuth:
         owner = self._ask(bearer_token)
         with self._lock:
             if len(self._cache) >= self.MAX_ENTRIES:
-                self._cache.clear()
+                self._make_room()
             self._cache[key] = (owner, now)
         return owner
+
+    def _make_room(self) -> None:
+        """Drop the logins that were refused. A flood of made-up tokens then
+        costs only its own entries, and the people signed in stay cached."""
+        refused_keys = []
+        for key, (owner, _at) in self._cache.items():
+            if owner is None:
+                refused_keys.append(key)
+        for key in refused_keys:
+            del self._cache[key]
+        if len(self._cache) >= self.MAX_ENTRIES:
+            self._cache.clear()
 
     def _ask(self, token: str) -> Owner | None:
         req = urllib.request.Request(self.chat_url + "/api/user", headers={

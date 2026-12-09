@@ -81,6 +81,11 @@ def client(fake, password="pw"):
 
 class LibreChatClient(unittest.TestCase):
 
+    def test_the_login_never_goes_out_in_plain_http(self):
+        with self.assertRaises(ValueError):
+            LibreChat("http://kevin.example.com", "mail@home", "pw")
+        LibreChat("http://librechat.kevin.svc.cluster.local:3080", "mail@home", "pw")
+
     def test_asks_the_tool_less_entry_as_a_temporary_chat(self):
         fake = FakeLibreChat(answer="SPAM\nWHY: a prize")
         self.assertEqual(client(fake).ask("prompt"), "SPAM\nWHY: a prize")
