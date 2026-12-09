@@ -35,7 +35,13 @@ void main() {
     final box = MemorySealedBox();
     final store = MemorySecretStore();
     final home = Home.over(
-        http: http, store: store, box: box, notifier: _NeverAnswers(), kevinBase: 'https://kevin.example.com');
+        http: http,
+        store: store,
+        box: box,
+        notifier: _NeverAnswers(),
+        kevinBase: 'https://kevin.example.com',
+        mailBase: 'https://post.example.com');
+    http.on('/.well-known/kevin', (_) => FakeHomeHttp.json(200, {'version': 1, 'mail': 'https://post.example.com'}));
     http.on('/api/auth/login', (_) => FakeHomeHttp.json(200, {'token': 't1'}, cookies: {'refreshToken': 'r1'}));
     http.on('/v1/threads', (_) => HomeResponse(200, File('../shared/api/examples/ThreadPage.json').readAsStringSync()));
     final live = StreamController<List<int>>();
@@ -48,6 +54,8 @@ void main() {
     expect(home.watch!.running, isTrue);
     await home.api!.threads(MailView.forYou);
     expect(box.files, isNotEmpty);
+    expect(http.sent.last.url.host, 'post.example.com', reason: 'mail goes to the listed server, not a guessed one');
+    expect(store.values['mail.address'], 'https://post.example.com');
 
     // The server now refuses the login: the stream drops, renewal says no.
     http.on('/api/auth/refresh', (_) => FakeHomeHttp.json(401, {}));

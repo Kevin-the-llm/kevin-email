@@ -28,6 +28,7 @@ HomeResponse example(String name) => HomeResponse(200, File('../shared/api/examp
 FakeHomeHttp homeServer() {
   final http = FakeHomeHttp();
   http.on('/api/auth/login', (_) => FakeHomeHttp.json(200, loginOk, cookies: {'refreshToken': 'r1'}));
+  http.on('/.well-known/kevin', (_) => FakeHomeHttp.json(200, {'version': 1, 'mail': 'https://post.home.example'}));
   http.on('/v1/threads', (_) => example('ThreadPage'));
   http.on('/v1/settings', (_) => example('Settings'));
   http.on('/v1/me', (_) => example('Me'));
@@ -42,6 +43,7 @@ Home homeOver(FakeHomeHttp http) => Home.over(
   box: MemorySealedBox(),
   notifier: _QuietNotifier(),
   kevinBase: 'https://kevin.example.com',
+  mailBase: 'https://mail.example.com',
 );
 
 void main() {
@@ -72,7 +74,8 @@ void main() {
     for (final request in http.sent) {
       hosts.add(request.url.host);
     }
-    expect(hosts, containsAll(['kevin.home.example', 'mail.home.example']));
+    expect(hosts, containsAll(['kevin.home.example', 'post.home.example']));
+    expect(hosts, isNot(contains('mail.home.example')), reason: 'no host name is guessed');
 
     // Hang up the live connection, so no retry timer outlives the test.
     unawaited(home.watch!.stop());
