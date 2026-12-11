@@ -28,7 +28,7 @@ class Addresses(unittest.TestCase):
             self.assertTrue(hosts.is_public(ip), ip)
         for ip in ["127.0.0.1", "10.43.0.10", "192.168.1.5", "172.16.0.1", "169.254.169.254",
                    "100.64.1.1", "0.0.0.0", "::1", "fe80::1", "fc00::1", "::ffff:192.168.1.1",
-                   "224.0.0.1", "240.0.0.1"]:
+                   "224.0.0.1", "240.0.0.1", "64:ff9b::c0a8:101", "2002:c0a8:101::1", "fec0::1"]:
             self.assertFalse(hosts.is_public(ip), ip)
 
     def test_refuses_home_addresses(self):
