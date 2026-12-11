@@ -19,6 +19,7 @@ fetched again, which is safe (upserts are idempotent).
 from __future__ import annotations
 
 import base64
+import dataclasses
 import os
 import sys
 import zlib
@@ -30,16 +31,22 @@ from .sqlite_store import SqliteStore
 NEW_ENV = "KEVINMAIL_STORE_NEW_KEY"
 
 
-def rekey(old: SqliteStore, new_path: str, new_keys: Keyring) -> dict:
-    """Copy everything in old into a new store at new_path, sealed with new_keys."""
+def rekey(old: SqliteStore, new_path: str, new_keys: Keyring,
+          owner_moves: dict | None = None) -> dict:
+    """Copy everything in old into a new store at new_path, sealed with new_keys.
+
+    owner_moves, {old owner id: new owner id}, hands each listed person's
+    things to their new id on the way (owner_move.py)."""
     if os.path.exists(new_path):
         raise FileExistsError(new_path)
+    if owner_moves is None:
+        owner_moves = {}
     new = SqliteStore(new_path, new_keys)
     try:
-        counts = _copy_accounts(old, new)
+        counts = _copy_accounts(old, new, owner_moves)
         counts["messages"] = _copy_messages(old, new)
         _copy_marks_and_triage(old, new)
-        _copy_contacts_and_settings(old, new)
+        _copy_contacts_and_settings(old, new, owner_moves)
     except BaseException:
         new.close()
         os.remove(new_path)
@@ -48,11 +55,13 @@ def rekey(old: SqliteStore, new_path: str, new_keys: Keyring) -> dict:
     return counts
 
 
-def _copy_accounts(old: SqliteStore, new: SqliteStore) -> dict:
+def _copy_accounts(old: SqliteStore, new: SqliteStore, owner_moves: dict) -> dict:
     """Accounts, passwords, folders and the sync positions we can map back."""
     counts = {"accounts": 0, "sync_states_dropped": 0}
     for account in old.all_accounts():
-        new.add_account(account, old.password(account.id))
+        new_owner_id = owner_moves.get(account.owner_id, account.owner_id)
+        moved_account = dataclasses.replace(account, owner_id=new_owner_id)
+        new.add_account(moved_account, old.password(account.id))
         folders = old.folders(account.owner_id, account.id)
         new.save_folders(account.id, folders)
         folder_ids = {}
@@ -98,16 +107,18 @@ def _copy_marks_and_triage(old: SqliteStore, new: SqliteStore) -> None:
             new.set_triage(row["thread_id"], triage)
 
 
-def _copy_contacts_and_settings(old: SqliteStore, new: SqliteStore) -> None:
+def _copy_contacts_and_settings(old: SqliteStore, new: SqliteStore, owner_moves: dict) -> None:
     """Known senders and per-person settings."""
     with new._transaction() as db:
         for row in old._rows("SELECT * FROM contacts"):
             where = "contacts:%s:%s" % (row["owner_id"], row["ckey"])
             address = old.keys.open(row["addr"], where).decode()
-            new._add_contact(db, row["owner_id"], address, bool(row["trusted"]))
+            new_owner_id = owner_moves.get(row["owner_id"], row["owner_id"])
+            new._add_contact(db, new_owner_id, address, bool(row["trusted"]))
         for row in old._rows("SELECT * FROM settings"):
+            new_owner_id = owner_moves.get(row["owner_id"], row["owner_id"])
             db.execute("INSERT OR REPLACE INTO settings VALUES (?,?)",
-                       (row["owner_id"], row["data"]))
+                       (new_owner_id, row["data"]))
 
 
 def main(argv: list[str]) -> int:

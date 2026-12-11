@@ -30,7 +30,7 @@ import sys
 import threading
 
 from . import fakes, kevin, providers
-from .api.auth import LibreChatAuth, parse_owners
+from .api.auth import LibreChatAuth, owner_moves, parse_owners
 from .api.connection import DEFAULT_VPN_NETS, parse_nets
 from .api.devparts import StoreOnlyMailbox
 from .api.events import MemoryEventBus
@@ -42,6 +42,7 @@ from .logjson import log
 from .metrics import METRICS
 from .providers.imap import ImapProvider
 from .store.crypto import Keyring
+from .store.owner_move import move_owners
 from .store.sqlite_store import SqliteStore
 from .sync.loop import SyncManager
 from .sync.mailbox import ImapMailbox
@@ -172,7 +173,13 @@ def build_real_service(env) -> Service:
     auth = build_auth(env)        # a missing setting fails before the store opens
     meter = LabelDictMeter(REGISTRY)
     provider_for = metered_provider_for(meter)
-    store = SqliteStore(env.get("KEVINMAIL_DB", DEFAULT_DB), Keyring.from_env(env))
+    store_path = env.get("KEVINMAIL_DB", DEFAULT_DB)
+    store_keys = Keyring.from_env(env)
+    # Mail from before 0.2.0 sits under short owner ids: move it first.
+    moved = move_owners(store_path, store_keys, owner_moves(auth.owners))
+    if moved is not None:
+        log("owners_moved", **moved)
+    store = SqliteStore(store_path, store_keys)
     bus = MemoryEventBus()
     uploads = Uploads()
     mailbox = ImapMailbox(store, provider_for=provider_for, bus=bus,
