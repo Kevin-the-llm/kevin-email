@@ -634,6 +634,45 @@ class SecurityReviewTest(Base):
             new.close()
 
 
+class OwnerMoveTest(Base):
+    NEW_ALEX = "u_alex@example.com"
+
+    def move(self):
+        """Run the move as the service does at start, then open the result."""
+        from kevinmail.store.owner_move import move_owners
+        self.store.close()
+        counts = move_owners(self.path, Keyring(KEY), {ALEX: self.NEW_ALEX})
+        self.store = SqliteStore(self.path, Keyring(KEY))
+        return counts
+
+    def test_mail_under_an_old_id_goes_to_the_new_one(self):
+        m = self.add(eml("plain.eml"), labels=["\\Inbox", "Cabin"])
+        self.store.trust_sender(ALEX, "dana@example.com")
+        self.store.save_settings(ALEX, Settings(briefing_time="06:00"))
+        counts = self.move()
+        self.assertEqual((counts["accounts"], counts["messages"]), (2, 1))
+        self.assertEqual(self.store.password("a_j"), "alex-app-password-123")
+        self.assertEqual(self.store.accounts(ALEX), [])
+        self.assertEqual([a.id for a in self.store.accounts(self.NEW_ALEX)], ["a_j"])
+        self.assertEqual([a.id for a in self.store.accounts(SAM)], ["a_s"])
+        found = self.store.search(self.NEW_ALEX, "chili", {"label": "Cabin"}).items
+        self.assertEqual([x.id for x in found], [m.id])
+        self.assertEqual(self.store.search(ALEX, "chili", {}).items, [])
+        self.assertTrue(self.store.is_known_sender(self.NEW_ALEX, "dana@example.com"))
+        self.assertEqual(self.store.settings(self.NEW_ALEX).briefing_time, "06:00")
+        self.assertTrue(os.path.exists(self.path + ".before-owner-move"))
+
+    def test_a_moved_store_is_left_alone(self):
+        self.move()
+        self.assertIsNone(self.move())
+
+    def test_a_new_store_is_left_alone(self):
+        from kevinmail.store.owner_move import move_owners
+        missing = os.path.join(self.dir.name, "none.db")
+        self.assertIsNone(move_owners(missing, Keyring(KEY), {ALEX: self.NEW_ALEX}))
+        self.assertFalse(os.path.exists(missing))
+
+
 class ThreadIdStabilityTest(Base):
     def test_lone_message_keeps_its_thread_after_a_move_and_a_rekey(self):
         from kevinmail.store.rekey import rekey

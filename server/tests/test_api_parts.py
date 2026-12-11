@@ -18,7 +18,7 @@ import test_api_helpers  # noqa: F401 -- puts server/ on sys.path
 
 from kevinmail import main
 from kevinmail.api.auth import (
-    AuthUnavailable, LibreChatAuth, check_chat_url, owner_key, parse_owners,
+    AuthUnavailable, LibreChatAuth, check_chat_url, old_owner_key, owner_moves, parse_owners,
 )
 from kevinmail.api.hosts import PrivateHost, check_mail_host
 from kevinmail.api.connection import is_post_quantum
@@ -62,12 +62,16 @@ class AuthTest(unittest.TestCase):
         self.auth = LibreChatAuth("https://chat.example/", parse_owners(" alex@example.com, "),
                                   opener=self.chat, clock=lambda: self.now[0])
 
-    def test_owner_key(self):
-        self.assertEqual(owner_key("Alex.Morgan@x.com"), "alex-morgan")
+    def test_old_owner_key(self):
+        self.assertEqual(old_owner_key("Alex.Morgan@x.com"), "alex-morgan")
+
+    def test_only_an_old_id_with_one_owner_moves(self):
+        moves = owner_moves({"alex.morgan@x.com", "sam@x.com", "sam@other.example"})
+        self.assertEqual(moves, {"u_alex-morgan": "u_alex.morgan@x.com"})
 
     def test_listed_owner_gets_in_and_is_cached(self):
         owner = self.auth.who("good")
-        self.assertEqual((owner.id, owner.name), ("u_alex", "Alex"))
+        self.assertEqual((owner.id, owner.name), ("u_alex@example.com", "Alex"))
         self.auth.who("good")
         self.assertEqual(self.chat.calls, 1)
         self.now[0] += 61
@@ -97,16 +101,17 @@ class AuthTest(unittest.TestCase):
     def test_owner_list(self):
         self.assertEqual(parse_owners(" Alex@Example.com ,dana@example.com"),
                          {"alex@example.com", "dana@example.com"})
-        for bad in ("alex", "alex@a.example,alex@b.example"):
-            with self.assertRaises(ValueError):
-                parse_owners(bad)
+        with self.assertRaises(ValueError):
+            parse_owners("alex")
+        # Namesakes at two domains are two people now.
+        self.assertEqual(len(parse_owners("alex@a.example,alex@b.example")), 2)
 
     def test_chat_trouble_is_not_a_sign_out(self):
         self.chat.down = True
         with self.assertRaises(AuthUnavailable):
             self.auth.who("good")
         self.chat.down = False
-        self.assertEqual(self.auth.who("good").id, "u_alex")
+        self.assertEqual(self.auth.who("good").id, "u_alex@example.com")
 
     def test_token_is_not_kept(self):
         self.auth.who("good")

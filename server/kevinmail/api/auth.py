@@ -10,9 +10,9 @@ The login's whole address must be listed (case aside): a namesake at another
 domain, or alex_@ for alex@, gets nothing. Empty means nobody, so a new
 LibreChat account gets nothing until it is listed.
 
-The owner id is u_<the address's local part as a slug>, the key memory-mcp
-and errand-runner use, so it means the same person across the house.
-parse_owners() refuses a list where two addresses would share an id.
+The owner id is u_<the whole address, lower case>, so sam@old.example and
+sam@new.example never share a mailbox. Before 0.2.0 it was the part before
+the @ as a slug; owner_moves() says which old ids move to which new ones.
 
 If LibreChat can't be asked (down, slow, 5xx), who() raises AuthUnavailable
 and the API answers 503, not 401: a hiccup must not sign the app out.
@@ -70,16 +70,34 @@ def parse_owners(text: str) -> frozenset[str]:
     for o in owners:
         if "@" not in o:
             raise ValueError("KEVINMAIL_OWNERS lists whole email addresses")
-    keys = [owner_key(o) for o in owners]
-    if len(set(keys)) != len(keys):
-        raise ValueError("two KEVINMAIL_OWNERS addresses would share an owner id")
     return owners
 
 
-def owner_key(email: str) -> str:
-    """The email's local part as a slug: alex.morgan@x -> alex-morgan."""
+def owner_id_for(email: str) -> str:
+    """A person's owner id: u_ and their whole address, lower case."""
+    return "u_" + (email or "").strip().lower()
+
+
+def old_owner_key(email: str) -> str:
+    """The key before 0.2.0: the local part as a slug, alex.morgan@x ->
+    alex-morgan. Only for moving old mail to the new id."""
     local = (email or "").split("@")[0]
     return re.sub(r"[^a-z0-9]+", "-", local.strip().lower()).strip("-")[:64]
+
+
+def owner_moves(owners) -> dict:
+    """{old owner id: new owner id} for every owner whose old id is theirs
+    alone. Two owners with the same old id cannot be told apart, so neither
+    is moved."""
+    owners_by_old_id: dict[str, list[str]] = {}
+    for address in owners:
+        old_owner_id = "u_" + old_owner_key(address)
+        owners_by_old_id.setdefault(old_owner_id, []).append(address)
+    moves = {}
+    for old_owner_id, addresses in owners_by_old_id.items():
+        if len(addresses) == 1:
+            moves[old_owner_id] = owner_id_for(addresses[0])
+    return moves
 
 
 class LibreChatAuth:
@@ -169,6 +187,5 @@ class LibreChatAuth:
             if address:
                 log("auth_not_listed")
             return None
-        key = owner_key(address)
-        name = str(body.get("name") or body.get("username") or key)[:100]
-        return Owner("u_" + key, name)
+        name = str(body.get("name") or body.get("username") or address)[:100]
+        return Owner(owner_id_for(address), name)

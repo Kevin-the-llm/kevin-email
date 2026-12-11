@@ -55,7 +55,7 @@ Every setting is an environment variable.
 | Variable | Meaning |
 | --- | --- |
 | `KEVINMAIL_CHAT_URL` | LibreChat, to check logins |
-| `KEVINMAIL_OWNERS` | Whole email addresses allowed to use mail, comma-separated |
+| `KEVINMAIL_OWNERS` | Whole email addresses allowed to use mail, comma-separated. A person's mail is kept under their whole address |
 | `KEVINMAIL_STORE_KEY` | The store's encryption key. Make one with `python -m kevinmail.store.crypto` |
 | `KEVINMAIL_LIBRECHAT_URL`, `KEVINMAIL_LIBRECHAT_EMAIL`, `KEVINMAIL_LIBRECHAT_PASSWORD` | Kevin's own LibreChat login for the service. It needs the tool-less `mail-helper` entry only |
 | `KEVINMAIL_CA_FILE` | Optional: a CA file for LibreChat, if its certificate is not public |
@@ -66,6 +66,20 @@ Every setting is an environment variable.
 | `KEVINMAIL_LOG_KEY` | Optional: the key that hides addresses in the logs |
 | `KEVINMAIL_DB` | The store's file, default `/data/kevinmail.db` |
 | `KEVINMAIL_PORT`, `KEVINMAIL_METRICS_PORT` | The API (8080) and Prometheus `/metrics` (9100). `/metrics` has no login and names account ids: never publish 9100, and put 8080 behind your ingress (the kevin-deploy chart does both) |
+
+## Upgrading to 0.2.0
+
+A person's mail used to be kept under the part of their address before the
+`@`. It is now kept under the whole address, so `sam@old.example` and
+`sam@new.example` never share a mailbox.
+
+- The mail service moves the mail of everyone in `KEVINMAIL_OWNERS` when it
+  first starts on 0.2.0. It copies the store into a new file, so the volume
+  needs room for a second copy while it runs.
+- The old file stays beside the new one as `kevinmail.db.before-owner-move`.
+  Delete it once mail looks right.
+- Two listed people who shared one old key cannot be told apart, so their
+  mail is not moved. Add their accounts again.
 
 ## Tests
 
