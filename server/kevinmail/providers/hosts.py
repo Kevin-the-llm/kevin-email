@@ -27,6 +27,11 @@ ALLOWLIST_ENV = "KEVINMAIL_HOST_ALLOWLIST"
 IMAP_PORTS = {993}
 SMTP_PORTS = {465, 587}
 _CGNAT = ipaddress.ip_network("100.64.0.0/10")
+# IPv6 ranges that carry or stand for an inner address the checks below do
+# not look at: NAT64, 6to4 and the old site-local range.
+_INNER_ADDRESS_NETWORKS = (ipaddress.ip_network("64:ff9b::/96"),
+                           ipaddress.ip_network("2002::/16"),
+                           ipaddress.ip_network("fec0::/10"))
 
 
 def allowlist() -> set[str]:
@@ -37,6 +42,10 @@ def is_public(ip: str) -> bool:
     a = ipaddress.ip_address(ip.split("%")[0])
     if isinstance(a, ipaddress.IPv6Address) and a.ipv4_mapped:
         a = a.ipv4_mapped
+    if isinstance(a, ipaddress.IPv6Address):
+        for network in _INNER_ADDRESS_NETWORKS:
+            if a in network:
+                return False
     return not (a.is_private or a.is_loopback or a.is_link_local or a.is_multicast
                 or a.is_reserved or a.is_unspecified
                 or (isinstance(a, ipaddress.IPv4Address) and a in _CGNAT))
