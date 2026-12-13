@@ -12,6 +12,12 @@ on:
 permissions:
   contents: read
 
+# One release run at a time. Two merges in a row once raced to create the
+# same tag; queued, the second run sees the release exists and stops.
+concurrency:
+  group: release
+  cancel-in-progress: false
+
 jobs:
   version:
     runs-on: ubuntu-latest
@@ -184,39 +190,8 @@ jobs:
   update-fdroid:
     needs: [release]
     if: ${{ !cancelled() && needs.release.result == 'success' }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
     permissions: {}
-    steps:
-      - name: Is the release bot set up?
-        id: bot-secrets
-        env:
-          RELEASE_BOT_CLIENT_ID: ${{ secrets.RELEASE_BOT_CLIENT_ID }}
-        run: |
-          if [ -z "$RELEASE_BOT_CLIENT_ID" ]; then
-            echo "::warning::RELEASE_BOT_CLIENT_ID is not set, so F-Droid picks up this release at its next scheduled run."
-            echo "ready=false" >> "$GITHUB_OUTPUT"
-          else
-            echo "ready=true" >> "$GITHUB_OUTPUT"
-          fi
-
-      # The token can only start workflows in the fdroid repo, nothing else.
-      - name: Sign in as the release bot
-        id: bot
-        if: steps.bot-secrets.outputs.ready == 'true'
-        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
-        with:
-          client-id: ${{ secrets.RELEASE_BOT_CLIENT_ID }}
-          private-key: ${{ secrets.RELEASE_BOT_PRIVATE_KEY }}
-          owner: ${{ github.repository_owner }}
-          repositories: fdroid
-          permission-actions: write
-
-      - name: Start the F-Droid Publish workflow
-        if: steps.bot-secrets.outputs.ready == 'true'
-        env:
-          GH_TOKEN: ${{ steps.bot.outputs.token }}
-          FDROID_REPO: ${{ github.repository_owner }}/fdroid
-        run: |
-          gh api --method POST "repos/$FDROID_REPO/actions/workflows/publish.yml/dispatches" -f ref=main
-          echo "Started the Publish workflow in $FDROID_REPO."
+    uses: kevin-the-llm/.github/.github/workflows/update-fdroid.yml@2dda45721c9ee8411e035ce759796340d567af3e
+    secrets:
+      RELEASE_BOT_CLIENT_ID: ${{ secrets.RELEASE_BOT_CLIENT_ID }}
+      RELEASE_BOT_PRIVATE_KEY: ${{ secrets.RELEASE_BOT_PRIVATE_KEY }}
