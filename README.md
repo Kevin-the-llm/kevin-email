@@ -100,6 +100,13 @@ The APK is signed with the release key in four repository secrets:
 `ANDROID_SIGNING_KEY_PASSWORD`. Without them the release has the images
 only.
 
+After the release, the workflow starts the Publish workflow in
+[kevin-the-llm/fdroid](https://github.com/kevin-the-llm/fdroid), so the F-Droid
+repo offers the new APK within minutes. It signs in as the release bot, a
+GitHub App installed on `fdroid` with only Actions read and write, from the
+secrets `RELEASE_BOT_CLIENT_ID` and `RELEASE_BOT_PRIVATE_KEY`. Without them
+the F-Droid repo picks up the release at its next six-hourly run.
+
 ## License
 
 Apache License 2.0. See [LICENSE](LICENSE).
