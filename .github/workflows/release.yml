@@ -3,7 +3,8 @@ name: Release
 # Publishes a release when VERSION on main names one that does not exist
 # yet: ghcr.io/kevin-the-llm/kevin-mail:<version> and kevin-mail-web, and a
 # GitHub release v<version> with a signed Android APK. The release makes the
-# tag. No "latest" tag is pushed.
+# tag. No "latest" tag is pushed. The images and the APK get signed SLSA
+# build provenance before the release is made.
 on:
   push:
     branches: [main]
@@ -44,6 +45,8 @@ jobs:
     permissions:
       contents: read
       packages: write
+    outputs:
+      images: ${{ steps.digests.outputs.images }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -62,13 +65,30 @@ jobs:
           VERSION: ${{ needs.version.outputs.version }}
         run: scripts/build-images.sh "$VERSION" --push
 
-  # Last, so the release (and its tag) exists only once the images are out.
+      # The attest job takes the list as JSON: one string per line of the file.
+      - name: List the pushed images by digest
+        id: digests
+        run: |
+          images_json=$(jq --raw-input . pushed-images.txt | jq --slurp --compact-output .)
+          echo "images=$images_json" >> "$GITHUB_OUTPUT"
+
+  attest-images:
+    needs: images
+    permissions:
+      id-token: write
+      attestations: write
+      artifact-metadata: write
+      packages: write
+    uses: kevin-the-llm/.github/.github/workflows/attest-oci.yml@69afb92683e08d2a1bfc7010305e3fa77280f734
+    with:
+      images: ${{ needs.images.outputs.images }}
+
   apk:
     needs: [version, images]
     runs-on: ubuntu-latest
     timeout-minutes: 45
-    permissions:
-      contents: write     # to create the release and its tag
+    outputs:
+      built: ${{ steps.result.outputs.built }}
     container:
       image: ghcr.io/cirruslabs/flutter@sha256:46691e311715845de03a3ba4753a475476936805b29431b1f00f1816981033f8
       # The host's preinstalled SDKs, mounted so the first step can delete them.
@@ -99,6 +119,59 @@ jobs:
           SIGNING_KEY_ALIAS: ${{ secrets.ANDROID_SIGNING_KEY_ALIAS }}
           SIGNING_KEY_PASSWORD: ${{ secrets.ANDROID_SIGNING_KEY_PASSWORD }}
         run: scripts/build-apk.sh "$VERSION"
+
+      # build-apk.sh builds nothing when the signing secrets are not set.
+      - name: Was an APK built?
+        id: result
+        env:
+          VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          if [ -f "app/kevin-email-$VERSION.apk" ]; then
+            echo "built=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "built=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: steps.result.outputs.built == 'true'
+        with:
+          name: apk
+          path: |
+            app/kevin-email-${{ needs.version.outputs.version }}.apk
+            app/kevin-email-${{ needs.version.outputs.version }}.apk.sha256
+          if-no-files-found: error
+
+  attest-apk:
+    needs: apk
+    if: needs.apk.outputs.built == 'true'
+    permissions:
+      id-token: write
+      attestations: write
+    uses: kevin-the-llm/.github/.github/workflows/attest-files.yml@69afb92683e08d2a1bfc7010305e3fa77280f734
+    with:
+      artifact-name: apk
+      subject-path: "*.apk"
+
+  # Last, so the release (and its tag) exists only once everything is out and
+  # signed. attest-apk is skipped when no APK was built, so a skip is fine here.
+  release:
+    needs: [version, attest-images, apk, attest-apk]
+    if: ${{ !cancelled() && !failure() && needs.version.outputs.new == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write     # to create the release and its tag
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # publish-apk.sh looks for the APK in app/, where build-apk.sh made it.
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: needs.apk.outputs.built == 'true'
+        with:
+          name: apk
+          path: app
 
       - name: Create the release with the APK
         env:
