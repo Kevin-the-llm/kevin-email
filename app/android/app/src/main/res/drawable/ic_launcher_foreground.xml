@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Shrunk so the whole letter stays inside the 66dp circle every launcher shows. -->
+    <group
+        android:pivotX="54"
+        android:pivotY="55"
+        android:scaleX="0.86"
+        android:scaleY="0.86"
+        android:translateY="-1">
+        <!-- The envelope and its flap. -->
+        <path
+            android:fillColor="#FFFFF6EC"
+            android:pathData="M30,34h48a6,6 0,0 1,6 6v30a6,6 0,0 1,-6 6h-48a6,6 0,0 1,-6 -6v-30a6,6 0,0 1,6 -6z" />
+        <path
+            android:strokeColor="#FFE2D2BE"
+            android:strokeWidth="3"
+            android:strokeLineCap="round"
+            android:strokeLineJoin="round"
+            android:pathData="M27,38L54,59L81,38" />
+        <!-- The coral seal. -->
+        <path
+            android:fillColor="#FFB5401F"
+            android:pathData="M54,60m-16,0a16,16 0,1 1,32 0a16,16 0,1 1,-32 0" />
+        <!-- Kevin's face, the same one as on Kevin Texts' icon. -->
+        <path
+            android:fillColor="#FFFA9F7C"
+            android:pathData="M54,60m-11.7,0a11.7,11.7 0,1 1,23.4 0a11.7,11.7 0,1 1,-23.4 0" />
+        <path
+            android:fillColor="#FF3B2219"
+            android:pathData="M49.95,59.1m-1.62,0a1.62,1.62 0,1 1,3.24 0a1.62,1.62 0,1 1,-3.24 0M58.05,59.1m-1.62,0a1.62,1.62 0,1 1,3.24 0a1.62,1.62 0,1 1,-3.24 0" />
+        <path
+            android:strokeColor="#FF3B2219"
+            android:strokeWidth="1.44"
+            android:strokeLineCap="round"
+            android:pathData="M50.4,64.05q3.6,2.7 7.2,0" />
+    </group>
+</vector>

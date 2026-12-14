@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Kevin Email's deep teal (lib/ui/look.dart), so it never looks like Kevin Texts' peach icon. -->
+    <color name="ic_launcher_background">#FF17616B</color>
+</resources>
