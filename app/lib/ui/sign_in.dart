@@ -87,6 +87,9 @@ class _SignInScreenState extends State<SignInScreen> {
     try {
       final cas = await widget.onPhoneCas!(on);
       if (mounted) setState(() => _cas = cas);
+    } on PhoneCasRefused {
+      problem = "A certificate installed on this phone can't be used, so this stays off.";
+      if (mounted) setState(() => _cas = const ServerCas());
     } catch (_) {
       problem = "That didn't work. Try again.";
     }

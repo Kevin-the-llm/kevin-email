@@ -92,4 +92,20 @@ void main() {
     expect(screenText(tester), contains("certificate this app doesn't trust"));
     expect(screenText(tester), isNot(contains("can't be reached")));
   });
+
+  testWidgets('a refused phone CA keeps the switch off and says why', (tester) async {
+    await _pump(
+      tester,
+      SignInScreen(
+        onSignIn: (a, u, p) async {},
+        askAddress: true,
+        onPhoneCas: (on) async => throw const PhoneCasRefused(),
+      ),
+    );
+    await tester.ensureVisible(find.text(_switchTitle));
+    await tester.tap(find.text(_switchTitle));
+    await tester.pumpAndSettle();
+    expect(tester.widget<SwitchListTile>(find.byType(SwitchListTile)).value, isFalse);
+    expect(screenText(tester), contains("can't be used, so this stays off"));
+  });
 }

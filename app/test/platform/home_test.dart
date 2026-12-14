@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:kevinmail/data/home_http.dart';
 import 'package:kevinmail/data/mail_api.dart';
 import 'package:kevinmail/data/secret_store.dart';
+import 'package:kevinmail/data/server_cas.dart';
 import 'package:kevinmail/platform/channel.dart';
 import 'package:kevinmail/platform/home.dart';
 import 'package:kevinmail/platform/notifier.dart';
@@ -72,5 +73,32 @@ void main() {
     expect(jsonEncode(store.values), isNot(contains('r1')));
     expect(android, containsAllInOrder(['backgroundOn', 'backgroundOff']),
         reason: 'the background service and its "on" setting go too');
+  });
+
+  test('a phone CA that TLS refuses leaves the switch off and the connection as it was', () async {
+    final switchCalls = <bool>[];
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(platformChannel, (call) async {
+      if (call.method != 'usePhoneCas') return null;
+      final on = (call.arguments as Map)['on'] == true;
+      switchCalls.add(on);
+      return {
+        'phoneCas': on,
+        'pems': on ? ['-----BEGIN CERTIFICATE-----\nbroken\n-----END CERTIFICATE-----\n'] : [],
+        'names': on ? ['CN=broken'] : [],
+      };
+    });
+    final http = FakeHomeHttp();
+    final home = Home.over(
+        http: http,
+        store: MemorySecretStore(),
+        box: MemorySealedBox(),
+        notifier: _NeverAnswers(),
+        kevinBase: 'https://kevin.home',
+        mailBase: 'https://mail.home');
+    await expectLater(home.usePhoneCas(true), throwsA(isA<PhoneCasRefused>()));
+    expect(switchCalls, [true, false]);
+    expect(home.cas.phoneCas, isFalse);
+    expect(home.http, same(http));
   });
 }

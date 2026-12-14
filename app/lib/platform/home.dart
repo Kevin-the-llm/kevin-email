@@ -79,9 +79,17 @@ class Home {
       logEvent('home.public_ca');
     }
     final android = onAndroid;
-    final cas = await _startingCas(bundledCa: ca, android: android);
+    var cas = await _startingCas(bundledCa: ca, android: android);
+    var http = _tryHttp(cas.trustedPem(ca));
+    if (http == null) {
+      // A phone CA that Dart's TLS refuses must not stop the app at every
+      // start: fall back to the public CAs and turn the switch off.
+      logEvent('home.phone_cas_refused');
+      cas = await _turnPhoneCasOff();
+      http = HomeHttp.create(serverCaPem: ca);
+    }
     final home = Home._(
-      http: HomeHttp.create(serverCaPem: cas.trustedPem(ca)),
+      http: http,
       store: android ? const VaultSecretStore() : MemorySecretStore(),
       box: android ? const VaultSealedBox() : MemorySealedBox(),
       notifier: android ? const AndroidNotifier() : const NoNotifier(),
@@ -110,12 +118,41 @@ class Home {
     }
   }
 
+  /// A connection that trusts [pem], or null when Dart's TLS refuses one of
+  /// its certificates.
+  static HomeHttp? _tryHttp(List<int>? pem) {
+    try {
+      return HomeHttp.create(serverCaPem: pem);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Turns the switch off, as far as Android lets it.
+  static Future<ServerCas> _turnPhoneCasOff() async {
+    try {
+      await setPhoneCas(false);
+    } catch (_) {
+      logEvent('home.phone_cas_unsaved');
+    }
+    return const ServerCas();
+  }
+
   /// Trust the CA certificates installed on the phone, or stop. The next
   /// sign-in connects with the new trust. Does nothing with a bundled CA.
+  /// Throws PhoneCasRefused, with the switch off again, when Dart's TLS
+  /// refuses one of the phone's certificates.
   Future<ServerCas> usePhoneCas(bool on) async {
     if (bundledCa != null) return cas;
-    cas = await setPhoneCas(on);
-    http = HomeHttp.create(serverCaPem: cas.trustedPem(null));
+    final wanted = await setPhoneCas(on);
+    final newHttp = _tryHttp(wanted.trustedPem(null));
+    if (newHttp == null) {
+      logEvent('home.phone_cas_refused');
+      await _turnPhoneCasOff();
+      throw const PhoneCasRefused();
+    }
+    cas = wanted;
+    http = newHttp;
     logEvent(on ? 'home.phone_cas_on' : 'home.phone_cas_off');
     return cas;
   }

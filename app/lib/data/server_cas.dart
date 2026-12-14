@@ -40,3 +40,11 @@ class ServerCas {
     return utf8.encode(pems.join());
   }
 }
+
+/// A CA certificate installed on the phone can't be used by the app's TLS,
+/// so the switch stays off.
+class PhoneCasRefused implements Exception {
+  const PhoneCasRefused();
+  @override
+  String toString() => 'PhoneCasRefused';
+}
