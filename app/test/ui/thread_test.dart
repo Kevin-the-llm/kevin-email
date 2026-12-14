@@ -110,6 +110,20 @@ void main() {
     expect((await api.threads(MailView.inbox)).threads.any((t) => t.id == 't_cabin'), isTrue);
   });
 
+  testWidgets('a thread of only your sent mail keeps Archive, not Move to Inbox', (tester) async {
+    final api = FakeMailApi();
+    await api.act('t_cabin', 'move', label: 'SENT');
+    await pumpApp(tester, api: api);
+    await tester.tap(find.byTooltip('Open menu'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Sent'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.textContaining('Dana Whitfield'));
+    await tester.pumpAndSettle();
+    expect(find.byTooltip('Move to Inbox'), findsNothing);
+    expect(find.byTooltip('Archive'), findsOneWidget);
+  });
+
   testWidgets('phishing: warning, links off, reply off, move to Kevin/Spam', (tester) async {
     final api = await pumpApp(tester);
     await tester.tap(find.text('Parcel Support'));

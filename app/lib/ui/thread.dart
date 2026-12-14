@@ -260,13 +260,28 @@ class ThreadViewState extends State<ThreadView> {
 
   double get _pad => widget.wide ? 0 : 12;
 
+  /// The same rule as the server's Archived view: out of the inbox, with a
+  /// message someone sent you that isn't spam or trash. Sent and Drafts stay out.
+  bool _isArchived(Thread t) {
+    if (_hasAnyLabel(t.labels, const {'inbox'})) return false;
+    const ownOrDead = {'sent', 'drafts', 'draft', 'trash', 'spam', 'kevin/spam'};
+    for (final message in t.messages) {
+      if (!_hasAnyLabel(message.labels, ownOrDead)) return true;
+    }
+    return false;
+  }
+
   /// The server sends Gmail's labels as plain words ("inbox"); the fake uses "INBOX".
-  bool _hasLabel(Thread t, String label) => t.labels.any((l) => l.toLowerCase() == label.toLowerCase());
+  bool _hasAnyLabel(List<String> labels, Set<String> wanted) {
+    for (final label in labels) {
+      if (wanted.contains(label.toLowerCase())) return true;
+    }
+    return false;
+  }
 
   /// Archive while the thread is in the inbox; once archived, offer the way back.
   Widget _archiveOrMoveToInbox(Thread t) {
-    final archived = !_hasLabel(t, 'inbox') && !_hasLabel(t, 'Kevin/Spam');
-    if (archived) {
+    if (_isArchived(t)) {
       return IconButton(
         tooltip: 'Move to Inbox',
         icon: const Icon(Icons.move_to_inbox_outlined),
