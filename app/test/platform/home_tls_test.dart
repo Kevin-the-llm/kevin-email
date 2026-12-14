@@ -108,6 +108,16 @@ void main() {
           throwsA(isA<UntrustedServer>()));
       await expectLater(http.stream(Uri.parse('https://127.0.0.1:${other.port}/v1/events')),
           throwsA(isA<UntrustedServer>()));
+      // A port that isn't TLS is not a certificate problem.
+      final plain = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      plain.listen((r) => r.response.close());
+      try {
+        await expectLater(
+            http.send('GET', Uri.parse('https://127.0.0.1:${plain.port}/v1/health')),
+            throwsA(isA<NotHome>().having((e) => e is UntrustedServer, 'UntrustedServer', isFalse)));
+      } finally {
+        await plain.close(force: true);
+      }
     } finally {
       await home.close(force: true);
       await other.close(force: true);
