@@ -175,6 +175,8 @@ class FakesTest(unittest.TestCase):
         self.assertEqual(ids("for_you"), ["t1", "t2"])     # needs_you first
         self.assertEqual(ids("kevin_spam"), ["t3"])
         self.assertNotIn("t3", ids("all"))
+        self.assertEqual(ids("inbox"), ["t2", "t1"])       # newest first, no ranking
+        self.assertEqual(ids("archived"), [])
 
         self.assertEqual(store.messages_at("a_gmail", "INBOX"), {1: "m1", 2: "m2", 3: "m3"})
         self.assertEqual(store.messages_at("a_gmail", "Sent"), {})

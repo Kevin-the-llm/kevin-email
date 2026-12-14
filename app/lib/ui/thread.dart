@@ -260,14 +260,30 @@ class ThreadViewState extends State<ThreadView> {
 
   double get _pad => widget.wide ? 0 : 12;
 
+  /// The server sends Gmail's labels as plain words ("inbox"); the fake uses "INBOX".
+  bool _hasLabel(Thread t, String label) => t.labels.any((l) => l.toLowerCase() == label.toLowerCase());
+
+  /// Archive while the thread is in the inbox; once archived, offer the way back.
+  Widget _archiveOrMoveToInbox(Thread t) {
+    final archived = !_hasLabel(t, 'inbox') && !_hasLabel(t, 'Kevin/Spam');
+    if (archived) {
+      return IconButton(
+        tooltip: 'Move to Inbox',
+        icon: const Icon(Icons.move_to_inbox_outlined),
+        onPressed: () => _act('move', 'Moved to Inbox', label: 'INBOX', undo: 'archive'),
+      );
+    }
+    return IconButton(
+      tooltip: 'Archive',
+      icon: const Icon(Icons.archive_outlined),
+      onPressed: () => _act('archive', 'Archived', undo: 'move', undoLabel: _home),
+    );
+  }
+
   Widget _bar(Thread t) {
     final last = t.messages.last;
     final buttons = [
-      IconButton(
-        tooltip: 'Archive',
-        icon: const Icon(Icons.archive_outlined),
-        onPressed: () => _act('archive', 'Archived', undo: 'move', undoLabel: _home),
-      ),
+      _archiveOrMoveToInbox(t),
       IconButton(
         tooltip: 'Delete',
         icon: const Icon(Icons.delete_outline),

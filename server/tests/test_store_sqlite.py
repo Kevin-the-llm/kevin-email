@@ -429,6 +429,37 @@ class ViewsTest(Base):
         self.assertEqual(ids("sent"), [b.thread_id])
         self.assertEqual(ids("all"), [d.thread_id, b.thread_id, a.thread_id])
         self.assertNotIn(c.thread_id, ids("all"))
+        self.assertEqual(ids("inbox"), [a.thread_id])
+        self.assertEqual(ids("archived"), [d.thread_id])
+
+    def test_inbox_and_archived_follow_the_gmail_inbox_label(self):
+        """Archiving in Gmail (or here) moves a thread from Inbox to Archived, and back."""
+        self.store.save_folders("a_j", [Folder("[Gmail]/All Mail", "a_j", "All", "archive")])
+        kw = dict(folder="[Gmail]/All Mail")
+        received = self.add(make("hi", "x", "g1@example.com", date=self.day(1)),
+                            labels=["inbox"], **kw)
+        reply = self.add(make("re: hi", "x", "g2@example.com", date=self.day(2),
+                              frm="alex@example.com", to="pat@example.com",
+                              irt="g1@example.com", refs=["g1@example.com"]),
+                         labels=["sent"], **kw)
+        only_mine = self.add(make("note", "x", "g3@example.com", date=self.day(3),
+                                  frm="alex@example.com", to="pat@example.com"),
+                             labels=["sent"], **kw)
+        labelled = self.add(make("cabin", "x", "g4@example.com", date=self.day(4)),
+                            labels=["Cabin"], **kw)
+        ids = lambda v: [t.id for t in self.store.threads(ALEX, v).items]  # noqa: E731
+        self.assertEqual(reply.thread_id, received.thread_id)
+        self.assertEqual(ids("inbox"), [received.thread_id])
+        self.assertEqual(ids("archived"), [labelled.thread_id])
+        self.assertNotIn(only_mine.thread_id, ids("archived"))
+
+        self.store.set_flags("a_j", received.id, labels=[])
+        self.assertEqual(ids("inbox"), [])
+        self.assertEqual(ids("archived"), [labelled.thread_id, received.thread_id])
+
+        self.store.set_flags("a_j", labelled.id, labels=["inbox", "Cabin"])
+        self.assertEqual(ids("inbox"), [labelled.thread_id])
+        self.assertEqual(ids("archived"), [received.thread_id])
 
     def test_for_you_puts_needs_you_first_and_pages(self):
         ms = [self.add(make("m%d" % i, "body", "p%d@example.com" % i, date=self.day(i)),

@@ -33,6 +33,8 @@ class MailError implements Exception {
 
 const _viewNames = {
   MailView.forYou: 'for_you',
+  MailView.inbox: 'inbox',
+  MailView.archived: 'archived',
   MailView.all: 'all',
   MailView.unread: 'unread',
   MailView.starred: 'starred',

@@ -34,6 +34,7 @@ void main() {
     await tester.scrollUntilVisible(find.text('Track package'), 200, scrollable: listScroller());
     await tester.scrollUntilVisible(find.text('Unsubscribe'), 200, scrollable: listScroller());
 
+    await tester.ensureVisible(find.text('Unread')); // the chip row scrolls on a phone
     await tester.tap(find.text('Unread'));
     await tester.pumpAndSettle();
     expect(find.text('Needs you'), findsNothing);
@@ -45,9 +46,32 @@ void main() {
     await tester.drag(find.text('City Water'), const Offset(-500, 0));
     await tester.pumpAndSettle();
     expect(find.text('City Water'), findsNothing);
-    expect(find.text('Archived'), findsOneWidget);
+    expect(find.descendant(of: find.byType(SnackBar), matching: find.text('Archived')), findsOneWidget);
     final page = await api.threads(MailView.forYou);
     expect(page.threads.any((t) => t.id == 't_water'), isFalse);
+  });
+
+  testWidgets('Inbox and Archived chips, and swiping back to the inbox', (tester) async {
+    final api = await pumpApp(tester);
+    await api.act('t_water', 'archive');
+
+    await tester.tap(find.widgetWithText(TextButton, 'Inbox'));
+    await tester.pumpAndSettle();
+    expect(find.text('Needs you'), findsNothing); // newest first, no Kevin groups
+    expect(find.text('City Water'), findsNothing);
+
+    await tester.ensureVisible(find.widgetWithText(TextButton, 'Archived'));
+    await tester.tap(find.widgetWithText(TextButton, 'Archived'));
+    await tester.pumpAndSettle();
+    expect(find.text('City Water'), findsOneWidget);
+    expect(find.text('Prize Center'), findsNothing); // spam is not archived mail
+
+    await tester.drag(find.text('City Water'), const Offset(-500, 0));
+    await tester.pumpAndSettle();
+    expect(find.text('City Water'), findsNothing);
+    expect(find.descendant(of: find.byType(SnackBar), matching: find.text('Moved to Inbox')), findsOneWidget);
+    final inbox = await api.threads(MailView.inbox);
+    expect(inbox.threads.any((t) => t.id == 't_water'), isTrue);
   });
 
   testWidgets('a live event refreshes the list', (tester) async {

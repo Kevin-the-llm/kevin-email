@@ -733,8 +733,11 @@ components:
       type: string
       description: >
         for_you is Kevin's sorted inbox (needs_you first, then can_wait).
-        Without background reading it is the plain inbox.
-      enum: [for_you, all, unread, starred, sent, drafts, kevin_spam, folder]
+        Without background reading it is the plain inbox. inbox is the same
+        mail newest first. archived is mail out of the inbox (Gmail: no Inbox
+        label) that someone sent you, leaving out spam, trash and threads of
+        only your own mail.
+      enum: [for_you, inbox, archived, all, unread, starred, sent, drafts, kevin_spam, folder]
 
     Address:
       type: object

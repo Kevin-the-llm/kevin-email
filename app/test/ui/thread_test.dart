@@ -86,12 +86,28 @@ void main() {
     final api = await openCabin(tester);
     await tester.tap(find.byTooltip('Archive'));
     await tester.pumpAndSettle();
-    expect(find.text('Archived'), findsOneWidget);
+    expect(find.descendant(of: find.byType(SnackBar), matching: find.text('Archived')), findsOneWidget);
     expect(find.text('For you'), findsOneWidget);
     expect((await api.threads(MailView.forYou)).threads.any((t) => t.id == 't_cabin'), isFalse);
     await tester.tap(find.text('Undo'));
     await tester.pumpAndSettle();
     expect((await api.threads(MailView.forYou)).threads.any((t) => t.id == 't_cabin'), isTrue);
+  });
+
+  testWidgets('an archived thread offers Move to Inbox instead of Archive', (tester) async {
+    final api = FakeMailApi();
+    await api.act('t_cabin', 'archive');
+    await pumpApp(tester, api: api);
+    await tester.ensureVisible(find.widgetWithText(TextButton, 'Archived'));
+    await tester.tap(find.widgetWithText(TextButton, 'Archived'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.textContaining('Dana Whitfield'));
+    await tester.pumpAndSettle();
+    expect(find.byTooltip('Archive'), findsNothing);
+    await tester.tap(find.byTooltip('Move to Inbox'));
+    await tester.pumpAndSettle();
+    expect(find.descendant(of: find.byType(SnackBar), matching: find.text('Moved to Inbox')), findsOneWidget);
+    expect((await api.threads(MailView.inbox)).threads.any((t) => t.id == 't_cabin'), isTrue);
   });
 
   testWidgets('phishing: warning, links off, reply off, move to Kevin/Spam', (tester) async {

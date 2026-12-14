@@ -143,6 +143,9 @@ class ImapMailbox:
             raise ValueError("Unknown action.")
         if action in NEEDS_LABEL and not label:
             raise ValueError("That action needs a label.")
+        if label and label.casefold() == "inbox":
+            # The app and the INBOX folder id say "INBOX"; Gmail's label word is "inbox".
+            label = "inbox"
         thread = self.store.thread(owner_id, thread_id)
         ms = thread.messages
         if action == "read":

@@ -1,4 +1,4 @@
-// The inbox: For you (Needs you, Check first, Can wait), All mail, Unread
+// The inbox: For you (Needs you, Check first, Can wait), Inbox, Archived, All mail, Unread
 // and the other mailboxes. InboxList is shared by the phone screen and the
 // web layout's middle pane.
 import 'dart:async';
@@ -13,6 +13,8 @@ import 'widgets.dart';
 
 String viewName(MailView v) => switch (v) {
   MailView.forYou => 'For you',
+  MailView.inbox => 'Inbox',
+  MailView.archived => 'Archived',
   MailView.all => 'All mail',
   MailView.unread => 'Unread',
   MailView.starred => 'Starred',
@@ -121,6 +123,36 @@ class InboxListState extends State<InboxList> {
     );
   }
 
+  /// Archived view: swipe puts the thread back in the inbox (Gmail too).
+  Future<void> _moveToInbox(ThreadSummary t) async {
+    setState(() => _threads = [...?_threads]..removeWhere((x) => x.id == t.id));
+    final done = await guarded(context, () => widget.api.act(t.id, 'move', label: 'INBOX'));
+    if (!mounted) return;
+    if (done == null) {
+      reload();
+      return;
+    }
+    say(
+      context,
+      'Moved to Inbox',
+      action: 'Undo',
+      onAction: safeUndo(
+        context,
+        () => widget.api.act(t.id, 'archive'),
+        then: () {
+          if (mounted) reload();
+        },
+      ),
+    );
+  }
+
+  /// What a swipe does in this view, or null when rows can't be swiped.
+  VoidCallback? _swipeAction(ThreadSummary t) {
+    if (widget.view == MailView.kevinSpam) return null;
+    if (widget.view == MailView.archived) return () => _moveToInbox(t);
+    return () => _archive(t);
+  }
+
   Future<void> _quickAction(ThreadSummary t, QuickAction a) async {
     final url = a.url;
     if (url == null) return;
@@ -176,7 +208,8 @@ class InboxListState extends State<InboxList> {
       thread: t,
       selected: t.id == widget.selectedId,
       onTap: () => widget.onOpen(t),
-      onArchive: widget.view == MailView.kevinSpam ? null : () => _archive(t),
+      onArchive: _swipeAction(t),
+      swipeMovesToInbox: widget.view == MailView.archived,
       onQuickAction: t.quickAction == null ? null : () => _quickAction(t, t.quickAction!),
     );
 
@@ -265,12 +298,16 @@ class ThreadRow extends StatelessWidget {
     this.onArchive,
     this.onQuickAction,
     this.selected = false,
+    this.swipeMovesToInbox = false,
   });
 
   final ThreadSummary thread;
   final VoidCallback onTap;
   final VoidCallback? onArchive, onQuickAction;
   final bool selected;
+
+  /// The swipe says "Move to Inbox" instead of "Archive" (the Archived view).
+  final bool swipeMovesToInbox;
 
   @override
   Widget build(BuildContext context) {
@@ -387,10 +424,10 @@ class ThreadRow extends StatelessWidget {
     child: Row(
       mainAxisSize: MainAxisSize.min,
       children: [
-        Icon(Icons.archive_outlined, color: context.mail.onAccent),
+        Icon(swipeMovesToInbox ? Icons.move_to_inbox_outlined : Icons.archive_outlined, color: context.mail.onAccent),
         const SizedBox(width: 8),
         Text(
-          'Archive',
+          swipeMovesToInbox ? 'Move to Inbox' : 'Archive',
           style: TextStyle(color: context.mail.onAccent, fontWeight: FontWeight.w800),
         ),
       ],
@@ -398,7 +435,7 @@ class ThreadRow extends StatelessWidget {
   );
 }
 
-/// The For you / All mail / Unread chips under the search bar.
+/// The For you / Inbox / Archived / Unread chips under the search bar.
 class ViewChips extends StatelessWidget {
   const ViewChips({super.key, required this.view, required this.onChanged});
   final MailView view;
@@ -406,7 +443,7 @@ class ViewChips extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final views = [MailView.forYou, MailView.all, MailView.unread];
+    final views = [MailView.forYou, MailView.inbox, MailView.archived, MailView.unread];
     if (!views.contains(view)) views.add(view);
     return SingleChildScrollView(
       scrollDirection: Axis.horizontal,

@@ -198,6 +198,8 @@ class FakeMailApi implements MailApi {
     if (trash) return false;
     return switch (view) {
       MailView.forYou => t.labels.contains('INBOX'),
+      MailView.inbox => t.labels.contains('INBOX'),
+      MailView.archived => _isArchived(t),
       MailView.all => !spam && !t.labels.contains('DRAFT'),
       MailView.unread => !spam && t.unread,
       MailView.starred => t.starred,
@@ -205,6 +207,12 @@ class FakeMailApi implements MailApi {
       MailView.drafts => t.labels.contains('DRAFT'),
       MailView.kevinSpam => spam,
     };
+  }
+
+  /// Out of the inbox, and not spam, a draft or only your own sent mail.
+  bool _isArchived(ThreadSummary t) {
+    const ownOrSpam = {'INBOX', 'Kevin/Spam', 'SENT', 'DRAFT'};
+    return !t.labels.any(ownOrSpam.contains);
   }
 
   int _rank(ThreadSummary t) => t.triage?.priority == Priority.needsYou ? 0 : 1;

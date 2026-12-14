@@ -195,6 +195,15 @@ class FakeStore:
         return Page(page, nxt)
 
     @staticmethod
+    def _is_archived(labels):
+        """Out of the inbox and not spam, trash or only your own mail.
+        Rougher than the real store, which looks at each message."""
+        if "inbox" in labels or KEVIN_SPAM_LABEL.casefold() in labels:
+            return False
+        own_or_dead = {"sent", "drafts", "trash", "spam"}
+        return not labels & own_or_dead
+
+    @staticmethod
     def _in_view(s, view):
         # Label words as the parser emits and the store reads
         # them: inbox, sent, drafts, trash, spam, important, plus Kevin/Spam.
@@ -203,6 +212,8 @@ class FakeStore:
         spam = KEVIN_SPAM_LABEL.casefold() in labels
         return {
             "for_you": "inbox" in labels and not spam,
+            "inbox": "inbox" in labels and not spam,
+            "archived": FakeStore._is_archived(labels),
             "all": not spam and "trash" not in labels,
             "unread": s.unread and not spam,
             "starred": s.starred,
