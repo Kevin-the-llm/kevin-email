@@ -10,6 +10,7 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kevinmail/data/home_http.dart';
 import 'package:kevinmail/data/home_http_io.dart';
+import 'package:kevinmail/data/server_cas.dart';
 
 bool _openssl(List<String> args, Directory dir) =>
     Process.runSync('openssl', args, workingDirectory: dir.path).exitCode == 0;
@@ -70,7 +71,7 @@ void main() {
       expect(ok.status, 200);
       await expectLater(
           http.send('GET', Uri.parse('https://127.0.0.1:${other.port}/v1/health')),
-          throwsA(isA<NotHome>().having((e) => e is NoAnswer, 'NoAnswer', isFalse)));
+          throwsA(isA<UntrustedServer>()));
       // The request went out but no answer came: maybe acted on.
       await expectLater(
           http.send('POST', Uri.parse('https://127.0.0.1:${home.port}/slow'),
@@ -79,10 +80,34 @@ void main() {
       // With no CA bundled, only public CAs are trusted: not this test server.
       await expectLater(
           IoHomeHttp(null).send('GET', Uri.parse('https://127.0.0.1:${home.port}/v1/health')),
-          throwsA(isA<NotHome>()));
+          throwsA(isA<UntrustedServer>()));
       // Plain http is never used.
       await expectLater(http.send('GET', Uri.parse('http://127.0.0.1:${home.port}/')),
           throwsA(isA<NotHome>()));
+    } finally {
+      await home.close(force: true);
+      await other.close(force: true);
+    }
+  });
+
+  test('trusts the phone CAs only, once the switch is on', () async {
+    if (!ready) {
+      markTestSkipped('openssl is not here');
+      return;
+    }
+    final homeCaPem = File('${dir.path}/home-ca.crt').readAsStringSync();
+    final switchedOn = ServerCas(phoneCas: true, pems: [homeCaPem], names: const ['CN=home-ca']);
+    final http = IoHomeHttp(switchedOn.trustedPem(null));
+    final home = await _serve(dir, 'home');
+    final other = await _serve(dir, 'other');
+    try {
+      final ok = await http.send('GET', Uri.parse('https://127.0.0.1:${home.port}/v1/health'));
+      expect(ok.status, 200);
+      await expectLater(
+          http.send('GET', Uri.parse('https://127.0.0.1:${other.port}/v1/health')),
+          throwsA(isA<UntrustedServer>()));
+      await expectLater(http.stream(Uri.parse('https://127.0.0.1:${other.port}/v1/events')),
+          throwsA(isA<UntrustedServer>()));
     } finally {
       await home.close(force: true);
       await other.close(force: true);

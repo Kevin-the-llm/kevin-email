@@ -57,6 +57,8 @@ class IoHomeHttp implements HomeHttp {
     try {
       // Connects and checks the certificate; nothing is sent yet.
       req = await _open(method, url, headers).timeout(timeout);
+    } on HandshakeException {
+      throw const UntrustedServer();
     } on IOException {
       throw const NotHome();
     } on TimeoutException {
@@ -76,7 +78,7 @@ class IoHomeHttp implements HomeHttp {
       });
     } on HandshakeException {
       // The certificate is not trusted: nothing was sent.
-      throw const NotHome();
+      throw const UntrustedServer();
     } on IOException {
       // openUrl above already connected (and checked the certificate), so
       // a break now is after the request may have gone out.
@@ -105,6 +107,8 @@ class IoHomeHttp implements HomeHttp {
         await sub.cancel();
         await ctrl.close();
       });
+    } on HandshakeException {
+      throw const UntrustedServer();
     } on IOException {
       throw const NotHome();
     } on TimeoutException {

@@ -7,6 +7,7 @@ import '../data/home_http.dart';
 import '../data/kevin_login.dart';
 import '../data/mail_api.dart';
 import '../data/models.dart';
+import '../data/server_cas.dart';
 import 'look.dart';
 import 'widgets.dart';
 
@@ -14,9 +15,25 @@ import 'widgets.dart';
 /// Kevin's address as typed, or empty when the screen does not ask for it.
 typedef SignIn = Future<void> Function(String address, String username, String password);
 
+/// Turns "Trust certificates installed on this phone" on or off, and gives
+/// back what the app trusts now.
+typedef UsePhoneCas = Future<ServerCas> Function(bool on);
+
 class SignInScreen extends StatefulWidget {
-  const SignInScreen({super.key, required this.onSignIn, this.askAddress = false});
+  const SignInScreen({
+    super.key,
+    required this.onSignIn,
+    this.askAddress = false,
+    this.cas = const ServerCas(),
+    this.onPhoneCas,
+  });
   final SignIn onSignIn;
+
+  /// What the connection to home trusts now.
+  final ServerCas cas;
+
+  /// Null hides the switch (the web app, where the browser does TLS).
+  final UsePhoneCas? onPhoneCas;
 
   /// The phone app asks where Kevin is. The web app is served from home,
   /// so it already knows.
@@ -32,6 +49,8 @@ class _SignInScreenState extends State<SignInScreen> {
   final _pass = TextEditingController();
   bool _busy = false;
   String? _error;
+  late ServerCas _cas = widget.cas;
+  String? _caError;
 
   @override
   void dispose() {
@@ -63,13 +82,64 @@ class _SignInScreenState extends State<SignInScreen> {
     }
   }
 
+  Future<void> _usePhoneCas(bool on) async {
+    String? problem;
+    try {
+      final cas = await widget.onPhoneCas!(on);
+      if (mounted) setState(() => _cas = cas);
+    } catch (_) {
+      problem = "That didn't work. Try again.";
+    }
+    if (mounted) setState(() => _caError = problem);
+  }
+
   /// What to tell the person when signing in failed.
   String _failureWords(Object error) {
     if (error is MailRefused) return error.message;
     if (error is SignInFailed) return error.message;
     if (error is FormatException) return "That isn't a Kevin address. It looks like kevin.example.com.";
+    if (error is UntrustedServer) {
+      return "Kevin's server has a certificate this app doesn't trust. If your home uses its own "
+          'certificate, install it on this phone and turn on "Trust certificates installed on this phone" below.';
+    }
     if (error is NotHome) return "Kevin can't be reached. Are you at home or on the VPN?";
     return "That didn't work. Check the login and try again.";
+  }
+
+  /// What the connection to home trusts, and the switch for the phone's CAs.
+  Widget _caSection(MailPalette p) {
+    final cas = _cas;
+    if (cas.bundled) {
+      return Text(
+        "This build trusts your home server's own certificate.",
+        textAlign: TextAlign.center,
+        style: TextStyle(fontSize: 12, color: p.soft),
+      );
+    }
+    final String words;
+    if (!cas.phoneCas) {
+      words = 'Off: the app trusts the usual public certificates. Turn on if your home server uses '
+          'its own certificate and you installed it on this phone.';
+    } else if (cas.names.isEmpty) {
+      words = "No CA certificate is installed on this phone. Install your home server's CA in "
+          "Android's settings, then come back.";
+    } else {
+      words = 'Kevin Email trusts only: ${cas.names.join(', ')}';
+    }
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        SwitchListTile(
+          contentPadding: EdgeInsets.zero,
+          title: Text('Trust certificates installed on this phone', style: TextStyle(color: p.ink)),
+          subtitle: Text(words, style: TextStyle(fontSize: 12, color: p.soft)),
+          value: cas.phoneCas,
+          onChanged: _busy ? null : _usePhoneCas,
+        ),
+        if (_caError != null)
+          Text(_caError!, style: TextStyle(color: p.dangerInk, fontWeight: FontWeight.w700)),
+      ],
+    );
   }
 
   @override
@@ -134,6 +204,10 @@ class _SignInScreenState extends State<SignInScreen> {
                       textAlign: TextAlign.center,
                       style: TextStyle(fontSize: 12, color: p.soft),
                     ),
+                    if (widget.onPhoneCas != null) ...[
+                      const SizedBox(height: 16),
+                      _caSection(p),
+                    ],
                   ],
                 ),
               ),

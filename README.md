@@ -37,9 +37,16 @@ says so if the server lists no mail service. The service asks LibreChat
 whose login it is, and only addresses in `KEVINMAIL_OWNERS` get mail.
 
 The Android app trusts the usual public certificate authorities. If your
-server uses its own CA, put its certificate in `app/assets/server_ca.crt`,
-list it under `assets:` in `app/pubspec.yaml`, and build the app yourself.
-That build then trusts your CA and nothing else.
+server uses its own CA, either:
+
+- install that CA on the phone (Android settings, Security, Install a
+  certificate, **CA certificate**), then on the sign-in screen turn on
+  **Trust certificates installed on this phone**; or
+- put its certificate in `app/assets/server_ca.crt`, list it under
+  `assets:` in `app/pubspec.yaml`, and build the app yourself. A bundled CA
+  always wins.
+
+The app then trusts those CAs and nothing else.
 
 The web app is served from the mail host itself, so it needs no address.
 The ingress sends `/v1/` to the mail service and everything else to the

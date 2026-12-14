@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 
 import '../data/mail_api.dart';
 import '../data/models.dart';
+import '../data/server_cas.dart';
 import 'compose.dart';
 import 'inbox.dart';
 import 'look.dart';
@@ -19,7 +20,15 @@ import 'widgets.dart';
 const wideLayoutWidth = 1000.0;
 
 class MailApp extends StatefulWidget {
-  const MailApp({super.key, required this.api, this.signIn, this.signedIn = true, this.askAddress = false});
+  const MailApp({
+    super.key,
+    required this.api,
+    this.signIn,
+    this.signedIn = true,
+    this.askAddress = false,
+    this.cas = const ServerCas(),
+    this.onPhoneCas,
+  });
 
   /// Null until the phone app knows where home is, so only when signed out.
   final MailApi? api;
@@ -30,6 +39,11 @@ class MailApp extends StatefulWidget {
 
   /// The sign-in screen asks for Kevin's address (the phone app).
   final bool askAddress;
+
+  /// What the connection to home trusts, and the switch for the phone's
+  /// CAs (null on the web).
+  final ServerCas cas;
+  final UsePhoneCas? onPhoneCas;
 
   @override
   State<MailApp> createState() => _MailAppState();
@@ -95,7 +109,12 @@ class _MailAppState extends State<MailApp> {
     ),
     home: _signedIn && widget.api != null
         ? MailHome(api: widget.api!, onSettings: _applySettings)
-        : SignInScreen(onSignIn: _signIn, askAddress: widget.askAddress),
+        : SignInScreen(
+            onSignIn: _signIn,
+            askAddress: widget.askAddress,
+            cas: widget.cas,
+            onPhoneCas: widget.onPhoneCas,
+          ),
   );
 }
 

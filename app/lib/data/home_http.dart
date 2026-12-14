@@ -1,15 +1,16 @@
 // The app's only way to the home server. Two builds:
 //
 //  * Android (dart:io): a connection that trusts the server's own CA and
-//    NOTHING else when the build bundles one (assets/server_ca.crt), else
-//    the public CAs. With Flutter 3.50 or newer, Dart's own
+//    NOTHING else when the build bundles one (assets/server_ca.crt) or the
+//    person trusts the phone's installed CAs (server_cas.dart), else the
+//    public CAs. With Flutter 3.50 or newer, Dart's own
 //    TLS (BoringSSL) offers the post-quantum X25519MLKEM768 key exchange
 //    first, so the app needs no other TLS library (lib/platform/PQ-TLS.md).
 //  * Web: the browser's fetch. The browser does TLS (also post-quantum) and
 //    the device must trust the server's certificate, like any other page.
 //
-// Errors carry no server words: a refused connection, a wrong certificate
-// and a timeout are all [NotHome].
+// Errors carry no server words: a refused connection and a timeout are
+// [NotHome], and a wrong certificate is [UntrustedServer], also a NotHome.
 import 'dart:async';
 
 import 'home_http_io.dart' if (dart.library.js_interop) 'home_http_web.dart'
@@ -21,6 +22,15 @@ class NotHome implements Exception {
   const NotHome();
   @override
   String toString() => 'NotHome';
+}
+
+/// The server answered with a certificate the app does not trust, like one
+/// signed by the home's own CA before the app trusts it. A NotHome, so
+/// callers that don't care treat it the same.
+class UntrustedServer extends NotHome {
+  const UntrustedServer();
+  @override
+  String toString() => 'UntrustedServer';
 }
 
 /// The request went out but no answer came (a timeout, or the connection
