@@ -81,6 +81,12 @@ class Bridge(private val context: Context, messenger: BinaryMessenger) :
             "backgroundOff" -> { MailService.stop(context); result.success(null) }
             "takeOpenThread" -> { result.success(pendingThread); pendingThread = null }
             "device" -> result.success(device())
+            // Off the main thread: the phone's CA store reads files.
+            "serverCas" -> off(result) { ServerCa.describe(context) }
+            "usePhoneCas" -> off(result) {
+                ServerCa.setUsesPhoneCas(context, call.argument<Boolean>("on") == true)
+                ServerCa.describe(context)
+            }
             else -> result.notImplemented()
         }
     }

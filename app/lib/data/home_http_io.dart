@@ -27,6 +27,14 @@ HttpClient homeHttpClient(List<int>? serverCaPem) {
     ..findProxy = (_) => 'DIRECT';
 }
 
+/// UntrustedServer when the server's certificate is not trusted. Any other
+/// handshake failure (a dropped connection, a port that isn't TLS) is NotHome.
+NotHome _handshakeFailure(HandshakeException error) {
+  final osMessage = error.osError?.message ?? '';
+  if (osMessage.contains('CERTIFICATE_VERIFY_FAILED')) return const UntrustedServer();
+  return const NotHome();
+}
+
 class IoHomeHttp implements HomeHttp {
   IoHomeHttp(List<int>? serverCaPem, {HttpClient? client})
       : _http = client ?? homeHttpClient(serverCaPem);
@@ -57,6 +65,8 @@ class IoHomeHttp implements HomeHttp {
     try {
       // Connects and checks the certificate; nothing is sent yet.
       req = await _open(method, url, headers).timeout(timeout);
+    } on HandshakeException catch (error) {
+      throw _handshakeFailure(error);
     } on IOException {
       throw const NotHome();
     } on TimeoutException {
@@ -74,9 +84,9 @@ class IoHomeHttp implements HomeHttp {
         for (final c in res.cookies)
           if (c.value.isNotEmpty) c.name: c.value,
       });
-    } on HandshakeException {
-      // The certificate is not trusted: nothing was sent.
-      throw const NotHome();
+    } on HandshakeException catch (error) {
+      // The handshake failed, so nothing was sent.
+      throw _handshakeFailure(error);
     } on IOException {
       // openUrl above already connected (and checked the certificate), so
       // a break now is after the request may have gone out.
@@ -105,6 +115,8 @@ class IoHomeHttp implements HomeHttp {
         await sub.cancel();
         await ctrl.close();
       });
+    } on HandshakeException catch (error) {
+      throw _handshakeFailure(error);
     } on IOException {
       throw const NotHome();
     } on TimeoutException {

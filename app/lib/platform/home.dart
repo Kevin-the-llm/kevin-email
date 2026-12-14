@@ -17,12 +17,14 @@ import '../data/http_mail_api.dart';
 import '../data/kevin_login.dart';
 import '../data/mail_cache.dart';
 import '../data/secret_store.dart';
+import '../data/server_cas.dart';
 import 'app_log.dart';
 import 'background.dart';
 import 'channel.dart';
 
 import 'mail_watch.dart';
 import 'notifier.dart';
+import 'server_ca.dart';
 import 'vault.dart';
 
 class Home {
@@ -31,6 +33,8 @@ class Home {
     required this.store,
     required this.box,
     required this.notifier,
+    this.cas = const ServerCas(),
+    this.bundledCa,
   });
 
   /// For tests: a Home over stand-ins, connected to [kevinBase].
@@ -45,10 +49,17 @@ class Home {
   }) =>
       Home._(http: http, store: store, box: box, notifier: notifier).._connect(kevinBase, mailBase: mailBase);
 
-  final HomeHttp http;
+  /// Made again when the person changes which CAs to trust ([usePhoneCas]).
+  HomeHttp http;
   final SecretStore store;
   final SealedBox box;
   final MailNotifier notifier;
+
+  /// What the connection to home trusts, shown on the sign-in screen.
+  ServerCas cas;
+
+  /// The CA the build bundles (assets/server_ca.crt), which always wins.
+  final List<int>? bundledCa;
 
   static const _addressKey = 'kevin.address';
   static const _mailAddressKey = 'mail.address';
@@ -68,11 +79,22 @@ class Home {
       logEvent('home.public_ca');
     }
     final android = onAndroid;
+    var cas = await _startingCas(bundledCa: ca, android: android);
+    var http = _tryHttp(cas.trustedPem(ca));
+    if (http == null) {
+      // A phone CA that Dart's TLS refuses must not stop the app at every
+      // start: fall back to the public CAs and turn the switch off.
+      logEvent('home.phone_cas_refused');
+      cas = await _turnPhoneCasOff();
+      http = HomeHttp.create(serverCaPem: ca);
+    }
     final home = Home._(
-      http: HomeHttp.create(serverCaPem: ca),
+      http: http,
       store: android ? const VaultSecretStore() : MemorySecretStore(),
       box: android ? const VaultSealedBox() : MemorySealedBox(),
       notifier: android ? const AndroidNotifier() : const NoNotifier(),
+      cas: cas,
+      bundledCa: ca,
     );
     final kept = await home.store.read(_addressKey);
     if (kIsWeb) {
@@ -81,6 +103,58 @@ class Home {
       await home._connectToKept(kept);
     }
     return home;
+  }
+
+  /// A bundled CA wins. Else, on Android, the phone's CAs if the person
+  /// turned them on; if they can't be read, the public CAs.
+  static Future<ServerCas> _startingCas({List<int>? bundledCa, required bool android}) async {
+    if (bundledCa != null) return const ServerCas(bundled: true);
+    if (!android) return const ServerCas();
+    try {
+      return await readPhoneCas();
+    } catch (_) {
+      logEvent('home.phone_cas_unread');
+      return const ServerCas();
+    }
+  }
+
+  /// A connection that trusts [pem], or null when Dart's TLS refuses one of
+  /// its certificates.
+  static HomeHttp? _tryHttp(List<int>? pem) {
+    try {
+      return HomeHttp.create(serverCaPem: pem);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Turns the switch off, as far as Android lets it.
+  static Future<ServerCas> _turnPhoneCasOff() async {
+    try {
+      await setPhoneCas(false);
+    } catch (_) {
+      logEvent('home.phone_cas_unsaved');
+    }
+    return const ServerCas();
+  }
+
+  /// Trust the CA certificates installed on the phone, or stop. The next
+  /// sign-in connects with the new trust. Does nothing with a bundled CA.
+  /// Throws PhoneCasRefused, with the switch off again, when Dart's TLS
+  /// refuses one of the phone's certificates.
+  Future<ServerCas> usePhoneCas(bool on) async {
+    if (bundledCa != null) return cas;
+    final wanted = await setPhoneCas(on);
+    final newHttp = _tryHttp(wanted.trustedPem(null));
+    if (newHttp == null) {
+      logEvent('home.phone_cas_refused');
+      await _turnPhoneCasOff();
+      throw const PhoneCasRefused();
+    }
+    cas = wanted;
+    http = newHttp;
+    logEvent(on ? 'home.phone_cas_on' : 'home.phone_cas_off');
+    return cas;
   }
 
   /// Connect with the addresses kept from the last sign-in. An install from

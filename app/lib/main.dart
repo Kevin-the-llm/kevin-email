@@ -57,5 +57,7 @@ class _KevinMailAppState extends State<KevinMailApp> {
     signedIn: widget.home.signedIn.value,
     signIn: _signIn,
     askAddress: !kIsWeb,
+    cas: widget.home.cas,
+    onPhoneCas: kIsWeb ? null : widget.home.usePhoneCas,
   );
 }
