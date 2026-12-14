@@ -30,7 +30,7 @@ class MailRefused implements Exception {
   String toString() => message;
 }
 
-enum MailView { forYou, all, unread, starred, sent, drafts, kevinSpam }
+enum MailView { forYou, inbox, archived, all, unread, starred, sent, drafts, kevinSpam }
 
 abstract class MailApi {
   Future<ThreadPage> threads(MailView view, {String? account, String? cursor});

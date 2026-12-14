@@ -92,6 +92,12 @@ class GmailActions(Harness):
         self.assertEqual(self.msg.labels, ["\\Inbox"])
         self.assertEqual(s.labels, ["inbox"])
 
+    def test_archive_then_back_to_inbox_by_folder_name(self):
+        self.mb.apply(OWNER, self.tid, "archive")
+        s = self.mb.apply(OWNER, self.tid, "move", "INBOX")    # the app's "Move to Inbox"
+        self.assertEqual(self.msg.labels, ["\\Inbox"])
+        self.assertEqual(s.labels, ["inbox"])
+
     def test_flags(self):
         self.assertTrue(self.mb.apply(OWNER, self.tid, "star").starred)
         self.assertIn("\\Flagged", self.msg.flags)

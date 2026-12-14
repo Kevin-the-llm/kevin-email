@@ -44,7 +44,8 @@ from ..models import (
 from . import codec, schema, textindex
 from .crypto import Keyring, StoreKeyError
 
-VIEWS = ("for_you", "all", "unread", "starred", "sent", "drafts", "kevin_spam", "folder")
+VIEWS = ("for_you", "inbox", "archived", "all", "unread", "starred", "sent", "drafts",
+         "kevin_spam", "folder")
 MIN_SQLITE = (3, 43, 0)      # FTS5 contentless_delete
 
 _SEVERITY = {Verdict.PHISHING: 2, Verdict.SPAM: 1}
@@ -764,8 +765,10 @@ class SqliteStore:
 
     def _view_condition(self, owner_id, view, account_id, folder_id):
         """SQL condition (on threads t) and its args for one view."""
-        if view == "for_you":
+        if view in ("for_you", "inbox"):
             return "t.roles_alive & %d" % schema.INBOX, []
+        if view == "archived":
+            return self._archived_condition()
         if view == "all":
             return "t.alive > 0", []
         if view == "unread":
@@ -789,6 +792,17 @@ class SqliteStore:
                      "(m.fkey IN (%s) OR m.rowid IN (SELECT mrow FROM msg_labels "
                      "WHERE lkey=?)))" % placeholders)
         return condition, [*folder_keys, self._label_key(owner_id, folder_id)]
+
+    @staticmethod
+    def _archived_condition():
+        """Out of the inbox, with at least one live message someone sent you.
+        Gmail's archive is "not labelled Inbox"; the sent check keeps threads
+        that are only your own mail (Gmail files those in All Mail) out."""
+        own_mail = schema.SENT | schema.DRAFTS
+        condition = ("NOT (t.roles_alive & %d) AND EXISTS (SELECT 1 FROM messages m "
+                     "WHERE m.thread_id=t.id AND m.roles & %d = 0)"
+                     % (schema.INBOX, own_mail | schema.DEAD))
+        return condition, []
 
     def _summary(self, row) -> ThreadSummary:
         """A threads row as the ThreadSummary the API lists."""

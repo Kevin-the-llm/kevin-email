@@ -200,5 +200,6 @@ def write_request(body) -> dict:
     return out
 
 
-VIEWS = ("for_you", "all", "unread", "starred", "sent", "drafts", "kevin_spam", "folder")
+VIEWS = ("for_you", "inbox", "archived", "all", "unread", "starred", "sent", "drafts",
+         "kevin_spam", "folder")
 VERDICTS = ("not_spam", "safe", "spam", "phishing")
