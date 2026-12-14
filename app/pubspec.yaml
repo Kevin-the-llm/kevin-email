@@ -5,7 +5,9 @@ publish_to: 'none'
 version: 0.1.0+1
 
 environment:
-  sdk: ^3.12.0
+  # Dart 3.14 ships with Flutter 3.50, the first with post-quantum TLS
+  # (lib/platform/PQ-TLS.md). Older SDKs would build a classic-TLS app.
+  sdk: ^3.14.0
 
 dependencies:
   flutter:
