@@ -75,6 +75,28 @@ void main() {
         reason: 'the background service and its "on" setting go too');
   });
 
+  test('the notification choice reaches the watch and stays on the phone', () async {
+    final store = MemorySecretStore();
+    final home = Home.over(
+        http: FakeHomeHttp(),
+        store: store,
+        box: MemorySealedBox(),
+        notifier: _NeverAnswers(),
+        kevinBase: 'https://kevin.example.com',
+        mailBase: 'https://post.example.com');
+    expect(home.watch!.onlyNeedsYou, isFalse, reason: 'every new Inbox mail rings by default');
+
+    home.onlyNeedsYou.value = true;
+    await Future<void>.delayed(Duration.zero);
+    expect(home.watch!.onlyNeedsYou, isTrue);
+    expect(store.values['notify.only_needs_you'], 'true');
+
+    home.onlyNeedsYou.value = false;
+    await Future<void>.delayed(Duration.zero);
+    expect(home.watch!.onlyNeedsYou, isFalse);
+    expect(store.values.containsKey('notify.only_needs_you'), isFalse);
+  });
+
   test('a phone CA that TLS refuses leaves the switch off and the connection as it was', () async {
     final switchCalls = <bool>[];
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger

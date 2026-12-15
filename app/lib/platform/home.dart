@@ -35,7 +35,9 @@ class Home {
     required this.notifier,
     this.cas = const ServerCas(),
     this.bundledCa,
-  });
+  }) {
+    onlyNeedsYou.addListener(_useNotifyChoice);
+  }
 
   /// For tests: a Home over stand-ins, connected to [kevinBase].
   @visibleForTesting
@@ -63,6 +65,11 @@ class Home {
 
   static const _addressKey = 'kevin.address';
   static const _mailAddressKey = 'mail.address';
+  static const _onlyNeedsYouKey = 'notify.only_needs_you';
+
+  /// The phone's notification choice: ring only for mail that needs the
+  /// person, instead of every new Inbox mail. Settings changes it.
+  final onlyNeedsYou = ValueNotifier<bool>(false);
 
   KevinLogin? login;
   HttpMailApi? api;
@@ -96,6 +103,7 @@ class Home {
       cas: cas,
       bundledCa: ca,
     );
+    home.onlyNeedsYou.value = await home.store.read(_onlyNeedsYouKey) == 'true';
     final kept = await home.store.read(_addressKey);
     if (kIsWeb) {
       home._connect(Uri.base.origin, webAuth: true);
@@ -200,9 +208,24 @@ class Home {
 
   void _newWatch() {
     watch = MailWatch(api: api!, notifier: notifier)
+      ..onlyNeedsYou = onlyNeedsYou.value
       // The login ran out in the background: end everything here, as a
       // sign-out does, but the server already said no, so no logout call.
       ..onSignedOut = () => unawaited(_endHere());
+  }
+
+  /// Gives the watch the new choice and keeps it on this phone.
+  void _useNotifyChoice() {
+    watch?.onlyNeedsYou = onlyNeedsYou.value;
+    unawaited(_keepNotifyChoice(onlyNeedsYou.value));
+  }
+
+  Future<void> _keepNotifyChoice(bool only) async {
+    try {
+      await store.write(_onlyNeedsYouKey, only ? 'true' : null);
+    } catch (_) {
+      logEvent('home.notify_choice_unsaved');
+    }
   }
 
   /// True once signed in (also from a kept login).

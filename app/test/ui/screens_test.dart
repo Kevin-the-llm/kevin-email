@@ -6,6 +6,7 @@ import 'package:kevinmail/data/models.dart';
 import 'package:kevinmail/ui/compose.dart';
 import 'package:kevinmail/ui/look.dart';
 import 'package:kevinmail/ui/search.dart';
+import 'package:kevinmail/ui/settings.dart';
 import 'package:kevinmail/ui/sign_in.dart';
 import 'package:kevinmail/ui/spam.dart';
 
@@ -194,6 +195,17 @@ void main() {
 
     await tester.scrollUntilVisible(find.text('Secure'), 100, scrollable: listScroller());
     expect(find.text('Over VPN. Post-quantum encryption is on.'), findsOneWidget);
+  });
+
+  testWidgets('settings: the phone "only needs me" switch, absent on the web', (tester) async {
+    final onlyNeedsYou = ValueNotifier<bool>(false);
+    await pumpScreen(tester, SettingsScreen(api: FakeMailApi(), onlyNeedsYou: onlyNeedsYou));
+    await tester.tap(find.text('Only notify for mail that needs me'));
+    await tester.pumpAndSettle();
+    expect(onlyNeedsYou.value, isTrue);
+
+    await pumpScreen(tester, SettingsScreen(api: FakeMailApi()));
+    expect(find.text('Only notify for mail that needs me'), findsNothing);
   });
 
   testWidgets('an expired login shows sign-in, and signing in comes back', (tester) async {
