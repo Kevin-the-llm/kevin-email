@@ -28,6 +28,7 @@ class MailApp extends StatefulWidget {
     this.askAddress = false,
     this.cas = const ServerCas(),
     this.onPhoneCas,
+    this.onlyNeedsYou,
   });
 
   /// Null until the phone app knows where home is, so only when signed out.
@@ -44,6 +45,10 @@ class MailApp extends StatefulWidget {
   /// CAs (null on the web).
   final ServerCas cas;
   final UsePhoneCas? onPhoneCas;
+
+  /// The phone's "only mail that needs me" notification choice (null on
+  /// the web, which shows no notifications).
+  final ValueNotifier<bool>? onlyNeedsYou;
 
   @override
   State<MailApp> createState() => _MailAppState();
@@ -108,7 +113,7 @@ class _MailAppState extends State<MailApp> {
       child: child!,
     ),
     home: _signedIn && widget.api != null
-        ? MailHome(api: widget.api!, onSettings: _applySettings)
+        ? MailHome(api: widget.api!, onSettings: _applySettings, onlyNeedsYou: widget.onlyNeedsYou)
         : SignInScreen(
             onSignIn: _signIn,
             askAddress: widget.askAddress,
@@ -119,23 +124,25 @@ class _MailAppState extends State<MailApp> {
 }
 
 class MailHome extends StatelessWidget {
-  const MailHome({super.key, required this.api, this.onSettings});
+  const MailHome({super.key, required this.api, this.onSettings, this.onlyNeedsYou});
   final MailApi api;
   final ValueChanged<Settings>? onSettings;
+  final ValueNotifier<bool>? onlyNeedsYou;
 
   @override
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (context, box) => box.maxWidth >= wideLayoutWidth
-        ? WebLayout(api: api, onSettings: onSettings)
-        : InboxScreen(api: api, onSettings: onSettings),
+        ? WebLayout(api: api, onSettings: onSettings, onlyNeedsYou: onlyNeedsYou)
+        : InboxScreen(api: api, onSettings: onSettings, onlyNeedsYou: onlyNeedsYou),
   );
 }
 
 /// The phone inbox: search pill, view chips, the list, and Compose.
 class InboxScreen extends StatefulWidget {
-  const InboxScreen({super.key, required this.api, this.onSettings});
+  const InboxScreen({super.key, required this.api, this.onSettings, this.onlyNeedsYou});
   final MailApi api;
   final ValueChanged<Settings>? onSettings;
+  final ValueNotifier<bool>? onlyNeedsYou;
 
   @override
   State<InboxScreen> createState() => _InboxScreenState();
@@ -210,7 +217,7 @@ class _InboxScreenState extends State<InboxScreen> {
                 onTap: () {
                   Navigator.of(context).pop();
                   _push(
-                    SettingsScreen(api: widget.api, onSettings: widget.onSettings),
+                    SettingsScreen(api: widget.api, onSettings: widget.onSettings, onlyNeedsYou: widget.onlyNeedsYou),
                   );
                 },
               ),
@@ -265,7 +272,7 @@ class _InboxScreenState extends State<InboxScreen> {
                     child: InkWell(
                       customBorder: const CircleBorder(),
                       onTap: () => _push(
-                        SettingsScreen(api: widget.api, onSettings: widget.onSettings),
+                        SettingsScreen(api: widget.api, onSettings: widget.onSettings, onlyNeedsYou: widget.onlyNeedsYou),
                       ),
                       child: Container(
                         width: 48,

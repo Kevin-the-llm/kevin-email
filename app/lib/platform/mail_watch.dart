@@ -1,10 +1,15 @@
-// Watches the live connection and tells the person about new mail that
-// needs them, like Gmail's "high priority only" notifications.
+// Watches the live connection and tells the person about new mail, like
+// Gmail's notifications.
 //
-// Events carry ids, never mail words. On thread.new the watch asks home for
-// the first page of For you and notifies for each unread thread that Kevin
-// put under "Needs you" and that it has not told about yet. Spam never
-// notifies. Phishing notifies with a warning, never with its subject.
+// Events carry ids, never mail words. On a change the watch asks home for
+// the first page of the Inbox and notifies for each unread thread it has
+// not told about yet: every one by default, or only what Kevin put under
+// "Needs you" when [MailWatch.onlyNeedsYou] is on. Spam never notifies.
+// Phishing notifies with a warning, never with its subject.
+//
+// New mail rings as soon as it arrives, before Kevin has read it. When
+// Kevin's verdict comes later, spam takes the notification down and
+// phishing turns it into the warning. Mail read elsewhere takes it down too.
 //
 // On Android this runs in the app's one Flutter engine, which MailService.kt
 // keeps alive in the background, so there is one connection and one login.
@@ -29,17 +34,30 @@ class MailWatch {
   /// burst.
   final Duration settle;
 
+  /// Ring only for mail that needs the person (and phishing), like Gmail's
+  /// "high priority only". Off: every new Inbox mail rings.
+  bool onlyNeedsYou = false;
+
   StreamSubscription<MailEvent>? _sub;
   Timer? _timer;
   final _told = <String>{};
   final _toldOrder = <String>[];
+
+  /// Threads with a notification up now, and whether it is the phishing
+  /// warning.
+  final _showing = <String, bool>{};
+
+  /// Threads a spam mark event named. A look already on its way can bring
+  /// back a page from before the mark, so the event's word wins.
+  final _spam = <String>{};
+  final _spamOrder = <String>[];
 
   /// Called when the login is gone, so the app can show sign-in.
   void Function()? onSignedOut;
 
   bool get running => _sub != null;
 
-  /// Start watching. What is in For you now is remembered without a
+  /// Start watching. What is in the Inbox now is remembered without a
   /// notification, so starting (or a phone restart) does not ring for old
   /// mail.
   Future<void> start() async {
@@ -63,51 +81,106 @@ class MailWatch {
   }
 
   void _onEvent(MailEvent e) {
+    final id = e.threadId;
     switch (e.type) {
+      case 'mark.updated':
+        if (id != null) _noteMark(id, e.mark?.verdict);
+        _lookSoon();
       case 'thread.new':
       case 'thread.updated':
-      case 'mark.updated':
       case 'resync':
-        _timer?.cancel();
-        _timer = Timer(settle, () => unawaited(check()));
+        _lookSoon();
       case 'thread.removed':
-        final id = e.threadId;
-        if (id != null) unawaited(notifier.cancel(id));
+        if (id != null) unawaited(_takeDown(id));
     }
   }
 
-  /// Look at For you and notify for what is new and needs the person.
+  /// Kevin's spam move takes the thread out of the Inbox, so the next look
+  /// would not see it: take its notification down here. "Not spam" undoes it.
+  void _noteMark(String threadId, Verdict? verdict) {
+    if (verdict != Verdict.spam) {
+      _spam.remove(threadId);
+      return;
+    }
+    _spam.add(threadId);
+    _spamOrder.add(threadId);
+    if (_spamOrder.length > 500) _spam.remove(_spamOrder.removeAt(0));
+    unawaited(_takeDown(threadId));
+  }
+
+  void _lookSoon() {
+    _timer?.cancel();
+    _timer = Timer(settle, () => unawaited(check()));
+  }
+
+  /// Look at the Inbox and notify for what is new.
   Future<void> check({bool quiet = false}) async {
     final ThreadPage page;
     try {
-      page = await api.threads(MailView.forYou);
+      page = await api.threads(MailView.inbox);
     } catch (e) {
       logEvent('watch.check_failed', {'error': e.runtimeType});
       return;
     }
     var shown = 0;
-    for (final t in page.threads) {
+    for (final thread in page.threads) {
+      if (_showing.containsKey(thread.id)) await _refreshShown(thread);
       // Once per thread and newest message: a new reply in a thread that
       // already rang rings again (and replaces the old notification).
-      final key = '${t.id}@${t.lastDate.toIso8601String()}';
-      if (_told.contains(key) || !t.unread) continue;
-      final v = t.kevin.verdict;
-      if (v == Verdict.spam) continue;
-      final needsYou = t.triage?.priority == Priority.needsYou;
-      if (!needsYou && v != Verdict.phishing) continue;
+      final key = '${thread.id}@${thread.lastDate.toIso8601String()}';
+      if (_told.contains(key) || !_shouldRing(thread)) continue;
       _remember(key);
       if (quiet) continue;
-      final who = t.participants.isEmpty ? 'New mail' : t.participants.first.shown;
-      await notifier.show(
-        threadId: t.id,
-        title: v == Verdict.phishing ? 'Kevin: this may be phishing' : who,
-        text: v == Verdict.phishing
-            ? 'Links and pictures are off. Open it to see why.'
-            : t.subject,
-      );
+      await _show(thread);
       shown++;
     }
     if (shown > 0) logEvent('watch.notified', {'count': shown});
+  }
+
+  /// True when this unread thread is one the person wants to hear about.
+  /// With [onlyNeedsYou], a thread Kevin has not sorted yet waits: it rings
+  /// once Kevin puts it under "Needs you".
+  bool _shouldRing(ThreadSummary thread) {
+    if (!thread.unread || _spam.contains(thread.id)) return false;
+    final verdict = thread.kevin.verdict;
+    if (verdict == Verdict.spam) return false;
+    if (verdict == Verdict.phishing) return true;
+    if (!onlyNeedsYou) return true;
+    return thread.triage?.priority == Priority.needsYou;
+  }
+
+  /// A notification that is up already: take it down when the mail was
+  /// read elsewhere or is spam, and turn it into the warning when Kevin
+  /// found phishing after it rang.
+  Future<void> _refreshShown(ThreadSummary thread) async {
+    if (!thread.unread || thread.kevin.verdict == Verdict.spam || _spam.contains(thread.id)) {
+      await _takeDown(thread.id);
+      return;
+    }
+    final showsWarning = _showing[thread.id] ?? false;
+    if (thread.kevin.verdict == Verdict.phishing && !showsWarning) {
+      await _show(thread);
+    }
+  }
+
+  Future<void> _show(ThreadSummary thread) async {
+    final phishing = thread.kevin.verdict == Verdict.phishing;
+    if (phishing) {
+      await notifier.show(
+        threadId: thread.id,
+        title: 'Kevin: this may be phishing',
+        text: 'Links and pictures are off. Open it to see why.',
+      );
+    } else {
+      final sender = thread.participants.isEmpty ? 'New mail' : thread.participants.first.shown;
+      await notifier.show(threadId: thread.id, title: sender, text: thread.subject);
+    }
+    _showing[thread.id] = phishing;
+  }
+
+  Future<void> _takeDown(String threadId) async {
+    _showing.remove(threadId);
+    await notifier.cancel(threadId);
   }
 
   void _remember(String key) {

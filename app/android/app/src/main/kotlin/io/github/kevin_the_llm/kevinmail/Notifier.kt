@@ -11,7 +11,7 @@ import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 
 /**
- * "Needs you" mail, as Android notifications. Dart decides what to show
+ * New mail, as Android notifications. Dart decides what to show
  * (lib/platform/mail_watch.dart); this only shows it. On the lock screen
  * only "New mail" shows: the sender and subject wait for the unlock.
  */
@@ -22,8 +22,8 @@ class Notifier(private val context: Context) {
         if (Build.VERSION.SDK_INT >= 26) {
             val m = context.getSystemService(NotificationManager::class.java)
             m.createNotificationChannel(NotificationChannel(
-                CHANNEL, "Mail that needs you", NotificationManager.IMPORTANCE_HIGH).apply {
-                description = "New mail that Kevin put under Needs you."
+                CHANNEL, "New mail", NotificationManager.IMPORTANCE_HIGH).apply {
+                description = "New mail in your Inbox."
                 lockscreenVisibility = Notification.VISIBILITY_PRIVATE
             })
         }
@@ -64,6 +64,7 @@ class Notifier(private val context: Context) {
     fun cancel(thread: String) = manager.cancel(idOf(thread))
 
     companion object {
+        // The old id, so the person's sound and vibration choices stay.
         const val CHANNEL = "needs-you"
         const val EXTRA_THREAD = "io.github.kevin_the_llm.kevinmail.THREAD"
         const val EXTRA_KEY = "io.github.kevin_the_llm.kevinmail.KEY"

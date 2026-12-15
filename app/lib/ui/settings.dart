@@ -9,8 +9,11 @@ import 'sign_in.dart';
 import 'widgets.dart';
 
 class SettingsScreen extends StatelessWidget {
-  const SettingsScreen({super.key, required this.api, this.onSettings});
+  const SettingsScreen({super.key, required this.api, this.onSettings, this.onlyNeedsYou});
   final MailApi api;
+
+  /// The phone's notification choice. Null on the web, which shows none.
+  final ValueNotifier<bool>? onlyNeedsYou;
 
   /// The app re-themes when this fires.
   final ValueChanged<Settings>? onSettings;
@@ -22,7 +25,7 @@ class SettingsScreen extends StatelessWidget {
       child: SettingsView(
         api: api,
         onSettings: onSettings,
-
+        onlyNeedsYou: onlyNeedsYou,
         onBack: () => Navigator.of(context).maybePop(),
       ),
     ),
@@ -30,8 +33,9 @@ class SettingsScreen extends StatelessWidget {
 }
 
 class SettingsView extends StatefulWidget {
-  const SettingsView({super.key, required this.api, this.onSettings, this.onBack});
+  const SettingsView({super.key, required this.api, this.onSettings, this.onBack, this.onlyNeedsYou});
   final MailApi api;
+  final ValueNotifier<bool>? onlyNeedsYou;
   final ValueChanged<Settings>? onSettings;
   final VoidCallback? onBack;
 
@@ -198,6 +202,7 @@ class _SettingsViewState extends State<SettingsView> {
                         s.spamProtection,
                         (v) => _save(_with(spamProtection: v)),
                       ),
+                      if (widget.onlyNeedsYou != null) _notifyRow(widget.onlyNeedsYou!),
                       _row(
                         title: 'Daily briefing',
                         subtitle: 'A short summary at the top of For you.',
@@ -310,6 +315,17 @@ class _SettingsViewState extends State<SettingsView> {
       subtitle: subtitle,
       trailing: Switch(value: value, onChanged: onChanged),
       onTap: () => onChanged(!value),
+    ),
+  );
+
+  /// Kept on this phone, not at home: each phone can ring differently.
+  Widget _notifyRow(ValueNotifier<bool> onlyNeedsYou) => ValueListenableBuilder<bool>(
+    valueListenable: onlyNeedsYou,
+    builder: (context, only, _) => _switch(
+      'Only notify for mail that needs me',
+      'Waits for Kevin to sort it. Off: all new Inbox mail rings.',
+      only,
+      (v) => onlyNeedsYou.value = v,
     ),
   );
 

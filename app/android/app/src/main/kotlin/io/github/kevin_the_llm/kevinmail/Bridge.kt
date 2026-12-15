@@ -2,12 +2,16 @@ package io.github.kevin_the_llm.kevinmail
 
 import android.Manifest
 import android.app.Activity
+import android.content.ActivityNotFoundException
 import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.PowerManager
+import android.provider.Settings
+import android.net.Uri
 import android.util.Log
 import androidx.core.app.NotificationManagerCompat
 import io.flutter.plugin.common.BinaryMessenger
@@ -119,11 +123,13 @@ class Bridge(private val context: Context, messenger: BinaryMessenger) :
     private fun askNotify(result: MethodChannel.Result) {
         val a = activity
         if (allowed() || Build.VERSION.SDK_INT < 33 || a == null) {
+            if (allowed()) askBatteryOnce()
             result.success(allowed())
             return
         }
         if (a.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) ==
             PackageManager.PERMISSION_GRANTED) {
+            askBatteryOnce()
             result.success(true)
             return
         }
@@ -134,8 +140,29 @@ class Bridge(private val context: Context, messenger: BinaryMessenger) :
 
     fun onPermissionResult(requestCode: Int) {
         if (requestCode != ASK_NOTIFY) return
+        if (allowed()) askBatteryOnce()
         pendingAsk?.success(allowed())
         pendingAsk = null
+    }
+
+    /**
+     * Asks once to let Kevin Email run without battery limits. With them,
+     * some phones cut the background connection and new mail stops ringing.
+     */
+    private fun askBatteryOnce() {
+        val screen = activity ?: return
+        val power = context.getSystemService(Context.POWER_SERVICE) as PowerManager
+        if (power.isIgnoringBatteryOptimizations(context.packageName)) return
+        val asked = context.getSharedPreferences("asked", Context.MODE_PRIVATE)
+        if (asked.getBoolean("battery", false)) return
+        asked.edit().putBoolean("battery", true).apply()
+        val intent = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+            Uri.parse("package:" + context.packageName))
+        try {
+            screen.startActivity(intent)
+        } catch (e: ActivityNotFoundException) {
+            Log.w(TAG, "no battery settings screen on this phone")
+        }
     }
 
     private fun device(): Map<String, Any?> {

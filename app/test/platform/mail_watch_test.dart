@@ -37,24 +37,30 @@ ThreadSummary _t(String id, {Priority p = Priority.needsYou, Verdict v = Verdict
 
 class _Api extends FakeMailApi {
   List<ThreadSummary> page = [];
+  final views = <MailView>[];
   final live = StreamController<MailEvent>.broadcast();
   @override
-  Future<ThreadPage> threads(MailView view, {String? account, String? cursor}) async =>
-      ThreadPage(threads: page);
+  Future<ThreadPage> threads(MailView view, {String? account, String? cursor}) async {
+    views.add(view);
+    return ThreadPage(threads: page);
+  }
   @override
   Stream<MailEvent> events() => live.stream;
 }
 
-MailEvent _e(String type, [String? thread]) =>
-    MailEvent(id: '1', type: type, at: DateTime.utc(2026), threadId: thread);
+MailEvent _e(String type, [String? thread, KevinMark? mark]) =>
+    MailEvent(id: '1', type: type, at: DateTime.utc(2026), threadId: thread, mark: mark);
+
+Future<void> _settle() => Future<void>.delayed(const Duration(milliseconds: 10));
 
 void main() {
-  test('rings for new mail that needs you, once, and never for spam', () async {
+  test('rings for every new Inbox mail, once, and never for spam', () async {
     final api = _Api()..page = [_t('old')];
     final notes = _Notes();
     final watch = MailWatch(api: api, notifier: notes, settle: Duration.zero);
     await watch.start();
     expect(notes.shown, isEmpty, reason: 'mail already there does not ring');
+    expect(api.views, [MailView.inbox]);
 
     api.page = [
       _t('old'),
@@ -65,19 +71,132 @@ void main() {
       _t('fish', v: Verdict.phishing, p: Priority.canWait),
     ];
     api.live.add(_e('thread.new', 'new'));
-    await Future<void>.delayed(const Duration(milliseconds: 10));
+    await _settle();
     expect(notes.shown, [
       ('new', 'Dana', 'Subject new'),
+      ('later', 'Dana', 'Subject later'),
       ('fish', 'Kevin: this may be phishing', 'Links and pictures are off. Open it to see why.'),
     ]);
 
     api.live.add(_e('thread.new', 'new'));
-    await Future<void>.delayed(const Duration(milliseconds: 10));
-    expect(notes.shown, hasLength(2));
+    await _settle();
+    expect(notes.shown, hasLength(3));
 
     api.live.add(_e('thread.removed', 'new'));
-    await Future<void>.delayed(const Duration(milliseconds: 10));
+    await _settle();
     expect(notes.cancelled, ['new']);
+    await watch.stop();
+  });
+
+  test('rings before Kevin has read the mail', () async {
+    final api = _Api();
+    final notes = _Notes();
+    final watch = MailWatch(api: api, notifier: notes, settle: Duration.zero);
+    await watch.start();
+    api.page = [
+      ThreadSummary(
+        id: 'fresh',
+        accountId: 'a',
+        subject: 'Hello',
+        participants: const [Address(name: 'Dana', email: 'd@example.com')],
+        snippet: '',
+        lastDate: DateTime.utc(2026),
+        unread: true,
+        starred: false,
+        messageCount: 1,
+        labels: const [],
+        kevin: const KevinMark(verdict: Verdict.checking),
+      ),
+    ];
+    api.live.add(_e('thread.new', 'fresh'));
+    await _settle();
+    expect(notes.shown, [('fresh', 'Dana', 'Hello')]);
+    await watch.stop();
+  });
+
+  test('only Needs you: waits for Kevin, then rings once', () async {
+    final api = _Api();
+    final notes = _Notes();
+    final watch = MailWatch(api: api, notifier: notes, settle: Duration.zero)..onlyNeedsYou = true;
+    await watch.start();
+
+    api.page = [_t('later', p: Priority.canWait), _t('new', p: Priority.canWait)];
+    api.live.add(_e('thread.new', 'new'));
+    await _settle();
+    expect(notes.shown, isEmpty);
+
+    api.page = [_t('later', p: Priority.canWait), _t('new')];
+    api.live.add(_e('thread.updated', 'new'));
+    await _settle();
+    expect(notes.shown.map((n) => n.$1), ['new']);
+    await watch.stop();
+  });
+
+  test('Kevin calling it spam takes the notification down', () async {
+    final api = _Api();
+    final notes = _Notes();
+    final watch = MailWatch(api: api, notifier: notes, settle: Duration.zero);
+    await watch.start();
+    api.page = [_t('ad', v: Verdict.checking)];
+    api.live.add(_e('thread.new', 'ad'));
+    await _settle();
+    expect(notes.shown.map((n) => n.$1), ['ad']);
+
+    // The spam move takes it out of the Inbox.
+    api.page = [];
+    api.live.add(_e('mark.updated', 'ad', const KevinMark(verdict: Verdict.spam)));
+    await _settle();
+    expect(notes.cancelled, ['ad']);
+    await watch.stop();
+  });
+
+  test('a spam mark that comes while a look is on its way still wins', () async {
+    final api = _Api();
+    final notes = _Notes();
+    final watch = MailWatch(api: api, notifier: notes, settle: Duration.zero);
+    await watch.start();
+
+    // The page the look gets is from before Kevin's mark.
+    api.page = [_t('ad', v: Verdict.checking)];
+    api.live.add(_e('mark.updated', 'ad', const KevinMark(verdict: Verdict.spam)));
+    await _settle();
+    expect(notes.shown, isEmpty);
+    await watch.stop();
+  });
+
+  test('phishing found after it rang turns into the warning', () async {
+    final api = _Api();
+    final notes = _Notes();
+    final watch = MailWatch(api: api, notifier: notes, settle: Duration.zero);
+    await watch.start();
+    api.page = [_t('bank', v: Verdict.checking)];
+    api.live.add(_e('thread.new', 'bank'));
+    await _settle();
+
+    api.page = [_t('bank', v: Verdict.phishing)];
+    api.live.add(_e('mark.updated', 'bank', const KevinMark(verdict: Verdict.phishing)));
+    await _settle();
+    expect(notes.shown.map((n) => n.$2), ['Dana', 'Kevin: this may be phishing']);
+
+    api.live.add(_e('thread.updated', 'bank'));
+    await _settle();
+    expect(notes.shown, hasLength(2), reason: 'the warning shows once');
+    await watch.stop();
+  });
+
+  test('mail read elsewhere takes the notification down', () async {
+    final api = _Api();
+    final notes = _Notes();
+    final watch = MailWatch(api: api, notifier: notes, settle: Duration.zero);
+    await watch.start();
+    api.page = [_t('t')];
+    api.live.add(_e('thread.new', 't'));
+    await _settle();
+
+    api.page = [_t('t', unread: false)];
+    api.live.add(_e('thread.updated', 't'));
+    await _settle();
+    expect(notes.cancelled, ['t']);
     await watch.stop();
   });
 
@@ -88,7 +207,7 @@ void main() {
     await watch.start();
     api.page = [_t('t', hour: 5)];
     api.live.add(_e('thread.updated', 't'));
-    await Future<void>.delayed(const Duration(milliseconds: 10));
+    await _settle();
     expect(notes.shown.map((n) => n.$1), ['t']);
     await watch.stop();
   });
