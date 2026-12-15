@@ -17,8 +17,8 @@ import androidx.core.app.NotificationCompat
 
 /**
  * Keeps the app's Flutter engine, and with it the one live connection to
- * the mail service, running while the app is closed, so mail that needs the
- * person shows as a notification. As kevin-texts' SecureService: there is no
+ * the mail service, running while the app is closed, so new mail shows as a
+ * notification. As kevin-texts' SecureService: there is no
  * Google push, because the server stays private and never talks to Google.
  *
  * Android asks for a notification that stays while this runs. It is quiet

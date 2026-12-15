@@ -3,13 +3,16 @@
          home network or the VPN. Nothing else. -->
     <uses-permission android:name="android.permission.INTERNET"/>
     <!-- The live connection stays open while the app is closed, so mail that
-         needs the person shows as a notification (MailService.kt). It
+         comes shows as a notification (MailService.kt). It
          starts again after the phone restarts. -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_REMOTE_MESSAGING"/>
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>
     <!-- Tell the person that mail came (Android 13+ asks). -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
+    <!-- Asked once: battery limits can cut the background connection, and
+         then new mail stops ringing (Bridge.kt askBatteryOnce). -->
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS"/>
     <!-- Mail stays on this phone and at home. allowBackup stops cloud backup
          on old phones; on Android 12 and newer, data_extraction_rules.xml
          stops cloud backup and the copy to a new phone. The network rules
