@@ -47,6 +47,11 @@ class MailWatch {
   /// warning.
   final _showing = <String, bool>{};
 
+  /// Threads a spam mark event named. A look already on its way can bring
+  /// back a page from before the mark, so the event's word wins.
+  final _spam = <String>{};
+  final _spamOrder = <String>[];
+
   /// Called when the login is gone, so the app can show sign-in.
   void Function()? onSignedOut;
 
@@ -79,9 +84,7 @@ class MailWatch {
     final id = e.threadId;
     switch (e.type) {
       case 'mark.updated':
-        // Kevin's spam move takes the thread out of the Inbox, so the next
-        // look would not see it: take its notification down here.
-        if (id != null && e.mark?.verdict == Verdict.spam) unawaited(_takeDown(id));
+        if (id != null) _noteMark(id, e.mark?.verdict);
         _lookSoon();
       case 'thread.new':
       case 'thread.updated':
@@ -90,6 +93,19 @@ class MailWatch {
       case 'thread.removed':
         if (id != null) unawaited(_takeDown(id));
     }
+  }
+
+  /// Kevin's spam move takes the thread out of the Inbox, so the next look
+  /// would not see it: take its notification down here. "Not spam" undoes it.
+  void _noteMark(String threadId, Verdict? verdict) {
+    if (verdict != Verdict.spam) {
+      _spam.remove(threadId);
+      return;
+    }
+    _spam.add(threadId);
+    _spamOrder.add(threadId);
+    if (_spamOrder.length > 500) _spam.remove(_spamOrder.removeAt(0));
+    unawaited(_takeDown(threadId));
   }
 
   void _lookSoon() {
@@ -125,7 +141,7 @@ class MailWatch {
   /// With [onlyNeedsYou], a thread Kevin has not sorted yet waits: it rings
   /// once Kevin puts it under "Needs you".
   bool _shouldRing(ThreadSummary thread) {
-    if (!thread.unread) return false;
+    if (!thread.unread || _spam.contains(thread.id)) return false;
     final verdict = thread.kevin.verdict;
     if (verdict == Verdict.spam) return false;
     if (verdict == Verdict.phishing) return true;
@@ -137,7 +153,7 @@ class MailWatch {
   /// read elsewhere or is spam, and turn it into the warning when Kevin
   /// found phishing after it rang.
   Future<void> _refreshShown(ThreadSummary thread) async {
-    if (!thread.unread || thread.kevin.verdict == Verdict.spam) {
+    if (!thread.unread || thread.kevin.verdict == Verdict.spam || _spam.contains(thread.id)) {
       await _takeDown(thread.id);
       return;
     }

@@ -150,6 +150,20 @@ void main() {
     await watch.stop();
   });
 
+  test('a spam mark that comes while a look is on its way still wins', () async {
+    final api = _Api();
+    final notes = _Notes();
+    final watch = MailWatch(api: api, notifier: notes, settle: Duration.zero);
+    await watch.start();
+
+    // The page the look gets is from before Kevin's mark.
+    api.page = [_t('ad', v: Verdict.checking)];
+    api.live.add(_e('mark.updated', 'ad', const KevinMark(verdict: Verdict.spam)));
+    await _settle();
+    expect(notes.shown, isEmpty);
+    await watch.stop();
+  });
+
   test('phishing found after it rang turns into the warning', () async {
     final api = _Api();
     final notes = _Notes();
