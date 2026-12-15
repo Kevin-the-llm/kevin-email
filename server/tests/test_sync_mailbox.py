@@ -5,6 +5,7 @@ import email
 import email.policy
 import os
 import sys
+import tempfile
 import unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -16,6 +17,8 @@ from kevinmail.interfaces import LoginFailed, Mailbox, NotFound  # noqa: E402
 from kevinmail.models import KEVIN_SPAM_LABEL, Address, Outgoing  # noqa: E402
 from kevinmail.providers.guard import LoginGuard  # noqa: E402
 from kevinmail.providers.imap import ImapProvider  # noqa: E402
+from kevinmail.store.crypto import Keyring  # noqa: E402
+from kevinmail.store.sqlite_store import SqliteStore  # noqa: E402
 from kevinmail.sync import compose  # noqa: E402
 from kevinmail.sync.loop import AccountSync  # noqa: E402
 from kevinmail.sync.mailbox import ImapMailbox  # noqa: E402
@@ -138,6 +141,43 @@ class GmailActions(Harness):
         s.M.shutdown()                                           # the server went away
         self.mb.apply(OWNER, self.tid, "star")
         self.assertIn("\\Flagged", self.msg.flags)
+
+
+class GmailActionsWithTheRealStore(Harness):
+    """The real store keeps Gmail's raw label names ("\\Inbox") beside the
+    words; the fake store doesn't, which once hid an archive that didn't stick."""
+
+    def setUp(self):
+        super().setUp()
+        self.folder = tempfile.TemporaryDirectory()
+        self.store = SqliteStore(os.path.join(self.folder.name, "kevinmail.db"),
+                                 Keyring(bytes(range(32))))
+        self.store.add_account(self.acc, "app-password")
+        self.mb = ImapMailbox(self.store, provider_for=lambda k: self.prov, bus=self.bus)
+        self.loop = AccountSync(self.acc.id, self.store, provider_for=lambda k: self.prov,
+                                metrics=Metrics(), guard=self.guard, renew=0, debounce=0)
+        self.srv.deliver(fixture("plain.eml"))
+        self.sync()
+        self.tid = self.only_thread()
+
+    def tearDown(self):
+        super().tearDown()
+        self.folder.cleanup()
+
+    def thread_ids(self, view):
+        return [thread.id for thread in self.store.threads(OWNER, view).items]
+
+    def test_archive_leaves_the_inbox_right_away(self):
+        self.assertEqual(self.thread_ids("inbox"), [self.tid])
+        self.mb.apply(OWNER, self.tid, "archive")
+        self.assertEqual(self.thread_ids("inbox"), [])
+        self.assertEqual(self.thread_ids("archived"), [self.tid])
+
+    def test_move_to_inbox_comes_back_right_away(self):
+        self.mb.apply(OWNER, self.tid, "archive")
+        self.mb.apply(OWNER, self.tid, "move", "INBOX")
+        self.assertEqual(self.thread_ids("inbox"), [self.tid])
+        self.assertEqual(self.thread_ids("archived"), [])
 
 
 class PlainActions(Harness):
