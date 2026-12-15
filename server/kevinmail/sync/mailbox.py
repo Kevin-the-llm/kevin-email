@@ -30,6 +30,7 @@ from ..models import (
     ThreadSummary,
 )
 from ..providers import provider_for as default_provider_for
+from ..providers.imap import gmail_label_words
 from . import compose
 from .parser import MailParser, message_id_for
 
@@ -201,6 +202,9 @@ class ImapMailbox:
             self.store.set_flags(account.id, m.id, labels=["trash"])
             return
         if gmail:                                  # archive / move as label edits
+            # The store also keeps Gmail's raw names ("\\Inbox") beside the words,
+            # and a raw one left behind would keep the thread in the inbox.
+            labels = list(dict.fromkeys(gmail_label_words(labels)))
             if action == "archive":
                 s.set_labels(folder, uid, set(), {"inbox"})
                 labels = [x for x in labels if x != "inbox"]
