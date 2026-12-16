@@ -34,6 +34,14 @@ Future<HttpServer> _serve(Directory dir, String name) async {
   final server = await HttpServer.bindSecure(InternetAddress.loopbackIPv4, 0, ctx);
   server.listen((r) {
     if (r.uri.path == '/slow') return; // takes the request, never answers
+    if (r.uri.path == '/v1/events') {
+      // An expired login: the live connection is refused with a body.
+      r.response
+        ..statusCode = 401
+        ..write('{"error":"sign in again"}')
+        ..close();
+      return;
+    }
     r.response
       ..headers.contentType = ContentType.json
       ..write('{"ok":true}')
@@ -87,6 +95,24 @@ void main() {
     } finally {
       await home.close(force: true);
       await other.close(force: true);
+    }
+  });
+
+  test('a refused live connection closes without reading its body', () async {
+    if (!ready) {
+      markTestSkipped('openssl is not here');
+      return;
+    }
+    final http = IoHomeHttp(File('${dir.path}/home-ca.crt').readAsBytesSync());
+    final home = await _serve(dir, 'home');
+    try {
+      final refused = await http.stream(Uri.parse('https://127.0.0.1:${home.port}/v1/events'));
+      expect(refused.status, 401);
+      // The live connection closes a 401 before it renews the login. If
+      // closing waited for a reader, it never renewed or connected again.
+      await refused.cancel().timeout(const Duration(seconds: 2));
+    } finally {
+      await home.close(force: true);
     }
   });
 
