@@ -36,6 +36,11 @@ chart 0.5.0 publish that file). The app never guesses a host name. Sign-in
 says so if the server lists no mail service. The service asks LibreChat
 whose login it is, and only addresses in `KEVINMAIL_OWNERS` get mail.
 
+**No server yet?** The sign-in screen has **Try the demo**: an inbox of
+made-up mail that needs no server and sends nothing. Google Play's
+reviewers use it too. The demo is not kept, so the next start shows
+sign-in again.
+
 The Android app trusts the usual public certificate authorities. If your
 server uses its own CA, either:
 
@@ -99,9 +104,9 @@ A person's mail used to be kept under the part of their address before the
 To release, change `VERSION` on main. The release workflow then tests,
 publishes `ghcr.io/kevin-the-llm/kevin-mail:<version>` and
 `kevin-mail-web:<version>`, and creates the GitHub release `v<version>` with
-a signed APK on it.
+a signed APK on it, and a signed app bundle (`.aab`) for Google Play.
 
-The APK is signed with the release key in four repository secrets:
+Both are signed with the release key in four repository secrets:
 `ANDROID_SIGNING_KEYSTORE_BASE64` (the keystore file, base64),
 `ANDROID_SIGNING_STORE_PASSWORD`, `ANDROID_SIGNING_KEY_ALIAS` and
 `ANDROID_SIGNING_KEY_PASSWORD`. Without them the release has the images

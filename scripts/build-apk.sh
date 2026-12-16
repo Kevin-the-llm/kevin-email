@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
-# Builds the release APK and signs it with the release key from the
-# ANDROID_SIGNING_* secrets (see the README). Without them it builds nothing.
-# The result is app/kevin-email-<version>.apk and its .sha256.
+# Builds the release APK and app bundle (AAB, for Google Play) and signs
+# them with the release key from the ANDROID_SIGNING_* secrets (see the
+# README). Without them it builds nothing.
+# The result is app/kevin-email-<version>.apk and .aab with their .sha256
+# files.
 #   scripts/build-apk.sh 1.2.0
 set -euo pipefail
 
@@ -44,6 +46,7 @@ main() {
   local build_number
   build_number=$(build_number_for "$version")
   flutter build apk --release --build-name="$version" --build-number="$build_number"
+  flutter build appbundle --release --build-name="$version" --build-number="$build_number"
 
   # Not local: the EXIT trap runs after main returns, and set -u would
   # then fail on a local that no longer exists.
@@ -61,6 +64,19 @@ main() {
     build/app/outputs/flutter-apk/app-release.apk
   sha256sum "$signed_apk" > "$signed_apk.sha256"
   echo "Signed $signed_apk (build $build_number)"
+
+  # The same key as the APK, so Play App Signing can use it and Play and
+  # GitHub installs can update each other.
+  local signed_aab="kevin-email-$version.aab"
+  jarsigner \
+    -keystore "$keystore_file" \
+    -storepass:env SIGNING_STORE_PASSWORD \
+    -keypass:env SIGNING_KEY_PASSWORD \
+    -signedjar "$signed_aab" \
+    build/app/outputs/bundle/release/app-release.aab \
+    "$SIGNING_KEY_ALIAS"
+  sha256sum "$signed_aab" > "$signed_aab.sha256"
+  echo "Signed $signed_aab (build $build_number)"
 }
 
 main "$@"

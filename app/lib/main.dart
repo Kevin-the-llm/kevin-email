@@ -3,6 +3,7 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
+import 'data/fake_mail_api.dart';
 import 'platform/home.dart';
 import 'ui/app.dart';
 
@@ -27,6 +28,10 @@ class _KevinMailAppState extends State<KevinMailApp> {
   /// start over on the new state instead of keeping the old client.
   int _generation = 0;
 
+  /// The demo's sample mail, while the person tries the app without a
+  /// server. Kept in memory only, so the next start shows sign-in again.
+  FakeMailApi? _demo;
+
   @override
   void initState() {
     super.initState();
@@ -50,8 +55,25 @@ class _KevinMailAppState extends State<KevinMailApp> {
     _startOver();
   }
 
+  /// Opens the inbox with sample mail. Nothing is sent or kept.
+  void _startDemo() {
+    setState(() {
+      _demo = FakeMailApi();
+      _generation++;
+    });
+  }
+
   @override
-  Widget build(BuildContext context) => MailApp(
+  Widget build(BuildContext context) {
+    final demo = _demo;
+    if (demo != null) {
+      return MailApp(key: ValueKey(_generation), api: demo);
+    }
+    return _homeApp();
+  }
+
+  /// The app connected to home, or its sign-in screen.
+  Widget _homeApp() => MailApp(
     key: ValueKey(_generation),
     api: widget.home.api,
     signedIn: widget.home.signedIn.value,
@@ -60,5 +82,7 @@ class _KevinMailAppState extends State<KevinMailApp> {
     cas: widget.home.cas,
     onPhoneCas: kIsWeb ? null : widget.home.usePhoneCas,
     onlyNeedsYou: kIsWeb ? null : widget.home.onlyNeedsYou,
+    // The web app is served from home, so it always has a server.
+    onDemo: kIsWeb ? null : _startDemo,
   );
 }
