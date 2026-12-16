@@ -113,7 +113,9 @@ class IoHomeHttp implements HomeHttp {
           cancelOnError: true);
       return HomeStream(res.statusCode, ctrl.stream, () async {
         await sub.cancel();
-        await ctrl.close();
+        // Not awaited: close() waits until a reader takes the end, and no
+        // one reads a refused (401) body, so it would wait forever.
+        unawaited(ctrl.close());
       });
     } on HandshakeException catch (error) {
       throw _handshakeFailure(error);
