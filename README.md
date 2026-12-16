@@ -36,6 +36,11 @@ chart 0.5.0 publish that file). The app never guesses a host name. Sign-in
 says so if the server lists no mail service. The service asks LibreChat
 whose login it is, and only addresses in `KEVINMAIL_OWNERS` get mail.
 
+**No server yet?** The sign-in screen has **Try the demo**: an inbox of
+made-up mail that needs no server and sends nothing. Google Play's
+reviewers use it too. The demo is not kept, so the next start shows
+sign-in again.
+
 The Android app trusts the usual public certificate authorities. If your
 server uses its own CA, either:
 

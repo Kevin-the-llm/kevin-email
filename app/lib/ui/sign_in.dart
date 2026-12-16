@@ -26,8 +26,12 @@ class SignInScreen extends StatefulWidget {
     this.askAddress = false,
     this.cas = const ServerCas(),
     this.onPhoneCas,
+    this.onDemo,
   });
   final SignIn onSignIn;
+
+  /// Opens the demo with sample mail, no server needed. Null hides the button.
+  final VoidCallback? onDemo;
 
   /// What the connection to home trusts now.
   final ServerCas cas;
@@ -201,6 +205,13 @@ class _SignInScreenState extends State<SignInScreen> {
                     ],
                     const SizedBox(height: 20),
                     AccentButton(label: _busy ? 'Signing in…' : 'Sign in', height: 52, onPressed: _busy ? null : _go),
+                    if (widget.onDemo != null) ...[
+                      const SizedBox(height: 8),
+                      TextButton(
+                        onPressed: _busy ? null : widget.onDemo,
+                        child: const Text('No server yet? Try the demo'),
+                      ),
+                    ],
                     const SizedBox(height: 16),
                     Text(
                       'Works at home or over the VPN.',

@@ -57,6 +57,17 @@ void main() {
     expect(find.widgetWithText(TextField, "Kevin's address"), findsOneWidget);
   });
 
+  testWidgets('the demo opens sample mail without asking home', (tester) async {
+    final http = homeServer();
+    await tester.pumpWidget(KevinMailApp(home: homeOver(http)));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('No server yet? Try the demo'));
+    await tester.pumpAndSettle();
+    expect(find.text('Sign in'), findsNothing);
+    expect(find.textContaining('Cabin'), findsWidgets);
+    expect(http.sent, isEmpty, reason: 'the demo never calls a server');
+  });
+
   testWidgets('signing in opens the real inbox from the mail host', (tester) async {
     final http = homeServer();
     final live = StreamController<List<int>>();

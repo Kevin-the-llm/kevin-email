@@ -29,6 +29,7 @@ class MailApp extends StatefulWidget {
     this.cas = const ServerCas(),
     this.onPhoneCas,
     this.onlyNeedsYou,
+    this.onDemo,
   });
 
   /// Null until the phone app knows where home is, so only when signed out.
@@ -49,6 +50,9 @@ class MailApp extends StatefulWidget {
   /// The phone's "only mail that needs me" notification choice (null on
   /// the web, which shows no notifications).
   final ValueNotifier<bool>? onlyNeedsYou;
+
+  /// Shows "Try the demo" on the sign-in screen (the phone app).
+  final VoidCallback? onDemo;
 
   @override
   State<MailApp> createState() => _MailAppState();
@@ -119,6 +123,7 @@ class _MailAppState extends State<MailApp> {
             askAddress: widget.askAddress,
             cas: widget.cas,
             onPhoneCas: widget.onPhoneCas,
+            onDemo: widget.onDemo,
           ),
   );
 }

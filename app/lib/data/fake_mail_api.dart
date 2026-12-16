@@ -1,6 +1,7 @@
 // A stand-in MailApi with the cabin-weekend mail from the UI designs.
-// The screens are built and tested against it until the real
-// client lands, and widget tests keep using it after.
+// The widget tests use it, and so does the demo on the sign-in screen
+// ("Try the demo"), which lets people and app store reviewers try the app
+// without a server.
 //
 // It keeps state in memory: archive, trash, star, read, move and the spam
 // verdicts change what the views return, so the screens can be tried end to
