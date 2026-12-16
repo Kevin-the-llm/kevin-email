@@ -99,9 +99,9 @@ A person's mail used to be kept under the part of their address before the
 To release, change `VERSION` on main. The release workflow then tests,
 publishes `ghcr.io/kevin-the-llm/kevin-mail:<version>` and
 `kevin-mail-web:<version>`, and creates the GitHub release `v<version>` with
-a signed APK on it.
+a signed APK on it, and a signed app bundle (`.aab`) for Google Play.
 
-The APK is signed with the release key in four repository secrets:
+Both are signed with the release key in four repository secrets:
 `ANDROID_SIGNING_KEYSTORE_BASE64` (the keystore file, base64),
 `ANDROID_SIGNING_STORE_PASSWORD`, `ANDROID_SIGNING_KEY_ALIAS` and
 `ANDROID_SIGNING_KEY_PASSWORD`. Without them the release has the images

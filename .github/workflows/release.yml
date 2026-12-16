@@ -117,7 +117,7 @@ jobs:
       - name: Analyze and test the app
         run: scripts/validate-app.sh
 
-      - name: Build and sign the APK
+      - name: Build and sign the APK and app bundle
         env:
           VERSION: ${{ needs.version.outputs.version }}
           SIGNING_KEYSTORE_BASE64: ${{ secrets.ANDROID_SIGNING_KEYSTORE_BASE64 }}
@@ -145,6 +145,8 @@ jobs:
           path: |
             app/kevin-email-${{ needs.version.outputs.version }}.apk
             app/kevin-email-${{ needs.version.outputs.version }}.apk.sha256
+            app/kevin-email-${{ needs.version.outputs.version }}.aab
+            app/kevin-email-${{ needs.version.outputs.version }}.aab.sha256
           if-no-files-found: error
 
   attest-apk:
@@ -156,7 +158,8 @@ jobs:
     uses: kevin-the-llm/.github/.github/workflows/attest-files.yml@69afb92683e08d2a1bfc7010305e3fa77280f734
     with:
       artifact-name: apk
-      subject-path: "*.apk"
+      # Every file: the APK, the AAB and their checksums.
+      subject-path: "*"
 
   # Last, so the release (and its tag) exists only once everything is out and
   # signed. attest-apk is skipped when no APK was built, so a skip is fine here.

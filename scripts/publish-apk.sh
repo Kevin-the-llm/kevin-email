@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Makes the GitHub Release v<version> at this commit, with the signed APK
-# and its checksum on it when one was built. The release also makes the tag. Needs GH_TOKEN
-# with contents: write.
+# Makes the GitHub Release v<version> at this commit, with the signed APK,
+# the app bundle (AAB) and their checksums on it when one was built. The
+# release also makes the tag. Needs GH_TOKEN with contents: write.
 #   scripts/publish-apk.sh 1.2.0
 set -euo pipefail
 
@@ -49,6 +49,8 @@ main() {
   if [ -f "$apk_file" ]; then
     upload_file "$release_id" "$apk_file"
     upload_file "$release_id" "$apk_file.sha256"
+    upload_file "$release_id" "$app_name-$version.aab"
+    upload_file "$release_id" "$app_name-$version.aab.sha256"
   else
     echo "No signed APK was built: the release has the images only."
   fi
