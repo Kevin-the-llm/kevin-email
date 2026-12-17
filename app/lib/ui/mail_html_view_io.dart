@@ -40,7 +40,18 @@ class _MailHtmlViewState extends State<MailHtmlView> {
     super.dispose();
   }
 
+  /// A new page (pictures shown) gets a new view, so it gets its own wait.
+  @override
+  void didUpdateWidget(MailHtmlView oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.page == widget.page) return;
+    _heightTimer?.cancel();
+    _heightKnown = false;
+    _showPlainText = !onAndroid;
+  }
+
   void _listenForHeight(int viewId) {
+    _heightKnown = false;
     final channel = MethodChannel('$_viewType/$viewId');
     channel.setMethodCallHandler((call) async {
       if (call.method != 'height' || !mounted) return;
