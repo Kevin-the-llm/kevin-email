@@ -1,6 +1,7 @@
 // The web mail view: an iframe sandboxed with no allow-scripts, so nothing in
 // the mail can run. allow-same-origin only lets the app read the page's
-// height; with scripts off, the mail itself can't use it.
+// height; with scripts off, the mail itself can't use it. The frame takes no
+// pointer events, so scrolling over it scrolls the thread.
 import 'dart:js_interop';
 
 import 'package:flutter/material.dart';
@@ -30,6 +31,9 @@ class _MailHtmlViewState extends State<MailHtmlView> {
     frame.style.border = '0';
     frame.style.width = '100%';
     frame.style.height = '100%';
+    // Wheel and touch go to whatever is under the pointer. Let them reach
+    // Flutter so the thread scrolls; links and selection in the frame are off.
+    frame.style.pointerEvents = 'none';
     frame.addEventListener('load', ((web.Event _) => _measure(frame)).toJS);
     frame.srcdoc = widget.page.toJS;
   }
