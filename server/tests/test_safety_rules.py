@@ -174,6 +174,10 @@ class RuleSafetyOnTestMail(unittest.TestCase):
         self.assertIn(Signal.FIRST_TIME_SENDER, self.check(earlier).signals)
         later = evalmail.from_parts(from_="News <news@shop.example>", subject="June", text="hi")
         self.store.upsert_message(mock.Mock(folder_id="INBOX", uid=2), later)
+        # Both stored before either was screened: still both first-time.
+        self.assertIn(Signal.FIRST_TIME_SENDER, self.check(earlier).signals)
+        self.assertIn(Signal.FIRST_TIME_SENDER, self.check(later).signals)
+        self.store.set_mark(earlier.id, KevinMark(Verdict.OK))
         self.assertNotIn(Signal.FIRST_TIME_SENDER, self.check(later).signals)
 
     def test_earlier_spam_does_not_make_a_sender_known(self):

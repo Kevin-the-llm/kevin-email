@@ -263,7 +263,7 @@ class FakeStore:
         for message in self._messages.values():
             if message.id == other_than or self._accounts[message.account_id].owner_id != owner_id:
                 continue
-            if self._marks.get(message.id, KevinMark()).verdict in (Verdict.SPAM, Verdict.PHISHING):
+            if self._marks.get(message.id, KevinMark()).verdict not in (Verdict.OK, Verdict.SAFE):
                 continue
             if email and (message.from_.email or "").lower() == email:
                 return True

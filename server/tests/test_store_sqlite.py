@@ -420,6 +420,9 @@ class ViewsTest(Base):
         first = self.add(make("hello", "b", "h1@example.com", frm="news@shop.example"))
         self.assertFalse(self.store.has_mail_from(ALEX, "news@shop.example", first.id))
         second = self.add(make("again", "b", "h2@example.com", frm="news@shop.example"))
+        # Neither is screened yet, so they can't vouch for each other.
+        self.assertFalse(self.store.has_mail_from(ALEX, "news@shop.example", second.id))
+        self.store.set_mark(first.id, KevinMark(Verdict.OK))
         self.assertTrue(self.store.has_mail_from(ALEX, "News@Shop.example", second.id))
         self.assertFalse(self.store.has_mail_from(SAM, "news@shop.example", second.id))
         self.assertFalse(self.store.has_mail_from(ALEX, "other@shop.example", second.id))

@@ -170,7 +170,7 @@ class Store(Protocol):
         """Trusted, or someone the owner has written to."""
     def has_mail_from(self, owner_id: str, email: str, other_than: str) -> bool:
         """The owner already has mail from this address, besides message
-        other_than. Mail marked spam or phishing does not count."""
+        other_than. Only mail already screened as OK or safe counts."""
 
     # per-person settings
     def settings(self, owner_id: str) -> Settings: ...
