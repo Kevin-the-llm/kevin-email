@@ -138,18 +138,18 @@ class Bridge(private val context: Context, messenger: BinaryMessenger) :
     private fun send(press: WaitingAction) {
         channel.invokeMethod("notificationAction", press.arguments, object : MethodChannel.Result {
             override fun success(result: Any?) {
-                if (result == true) press.done() else wait(press)
+                if (result == true) press.done() else keepWaiting(press)
             }
             override fun error(code: String, message: String?, details: Any?) {
                 Log.w(TAG, "notification action failed in Dart")
                 press.done()
             }
-            override fun notImplemented() { wait(press) }
+            override fun notImplemented() { keepWaiting(press) }
         })
     }
 
     /** Keep [press] for notificationActionsReady, unless it was dropped. */
-    private fun wait(press: WaitingAction) {
+    private fun keepWaiting(press: WaitingAction) {
         if (!press.dropped) waitingActions.add(press)
     }
 

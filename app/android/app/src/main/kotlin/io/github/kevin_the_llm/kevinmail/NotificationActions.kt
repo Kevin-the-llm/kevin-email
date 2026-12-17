@@ -58,7 +58,7 @@ class NotificationActions : BroadcastReceiver() {
     }
 
     /** Ends the broadcast once: on Dart's answer or on the time limit. */
-    private class Finisher(private val pending: PendingResult) {
+    private class Finisher(private val pending: BroadcastReceiver.PendingResult) {
         private var finished = false
 
         /** True if this call ended it, false if it had ended already. */

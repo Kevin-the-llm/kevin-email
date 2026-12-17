@@ -31,8 +31,6 @@ class Notifier(private val context: Context) {
         }
     }
 
-    fun idOf(thread: String) = 10_000 + (thread.hashCode() and 0x3fffffff)
-
     /**
      * Shows (or replaces) [thread]'s notification, with a button for each of
      * [actions] ("archive", "read", "reply"). A [quiet] one makes no sound.
@@ -132,6 +130,9 @@ class Notifier(private val context: Context) {
         const val CHANNEL = "needs-you"
         const val EXTRA_THREAD = "io.github.kevin_the_llm.kevinmail.THREAD"
         const val EXTRA_KEY = "io.github.kevin_the_llm.kevinmail.KEY"
+
+        /** The notification id of [thread], also the request code of its buttons. */
+        fun idOf(thread: String) = 10_000 + (thread.hashCode() and 0x3fffffff)
 
         /**
          * A random key kept in the app's private storage and put in each
