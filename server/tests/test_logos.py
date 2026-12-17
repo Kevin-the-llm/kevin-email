@@ -241,11 +241,12 @@ class SenderLogosTest(unittest.TestCase):
         self.fetched = []
         self.now = 1000.0
         self.results = []
+        self.today = NOW
 
     def logos(self, dns):
-        return service.SenderLogos(txt=dns, get=self.get,
-                                   verifier=vmc.build_verifier(root_pem(self.root), now=NOW),
-                                   clock=lambda: self.now, count=self.results.append)
+        return service.SenderLogos(txt=dns, get=self.get, roots_pem=root_pem(self.root),
+                                   clock=lambda: self.now, wall_clock=lambda: self.today,
+                                   count=self.results.append)
 
     def get(self, url):
         self.fetched.append(url)
@@ -277,6 +278,14 @@ class SenderLogosTest(unittest.TestCase):
         self.now += service.FAILED_SECONDS + 1
         self.assertIsNotNone(logos.png_for("example.com"))
         self.assertEqual(self.results, ["failed", "found"])
+
+    def test_a_mark_that_expires_while_running_stops_showing(self):
+        logos = self.logos(FakeDns(GOOD_DNS))
+        self.assertIsNotNone(logos.png_for("example.com"))
+        self.now += service.FOUND_SECONDS + 1
+        self.today = NOW + dt.timedelta(days=400)
+        self.assertIsNone(logos.png_for("example.com"))
+        self.assertEqual(self.results, ["found", "not_verified"])
 
     def test_a_forged_certificate_shows_nothing(self):
         other_key, other_root = make_root()

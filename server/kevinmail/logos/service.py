@@ -8,6 +8,7 @@ minutes, so a DNS hiccup does not hide a logo for long.
 from __future__ import annotations
 
 import dataclasses as dc
+import datetime as dt
 import threading
 import time
 from typing import Callable
@@ -32,12 +33,15 @@ class SenderLogos:
 
     def __init__(self, txt: records.TxtLookup = records.dns_txt,
                  get: Callable[[str], bytes] = fetch.https_get,
-                 verifier=None, clock: Callable[[], float] = time.monotonic,
+                 roots_pem: bytes | None = None,
+                 clock: Callable[[], float] = time.monotonic,
+                 wall_clock: Callable[[], dt.datetime] = lambda: dt.datetime.now(dt.timezone.utc),
                  count: Callable[[str], None] = lambda result: None):
         self.txt = txt
         self.get = get
-        self.verifier = verifier or vmc.build_verifier(vmc.ROOTS_FILE.read_bytes())
+        self.roots_pem = roots_pem or vmc.ROOTS_FILE.read_bytes()
         self.clock = clock
+        self.wall_clock = wall_clock
         self.count = count
         self.lock = threading.Lock()
         self.cache: dict[str, CachedLogo] = {}
@@ -93,7 +97,9 @@ class SenderLogos:
             if not records.dmarc_enforced(domain, self.txt):
                 return None, "not_enforced"
             pem = self.get(record.certificate_url)
-            svg = vmc.verified_logo(pem, records.domains_to_try(domain), self.verifier)
+            # A new verifier each time: it checks expiry against the time it was built.
+            verifier = vmc.build_verifier(self.roots_pem, now=self.wall_clock())
+            svg = vmc.verified_logo(pem, records.domains_to_try(domain), verifier)
             return render.svg_to_png(svg), "found"
         except vmc.NotVerified:
             return None, "not_verified"
