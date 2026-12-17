@@ -168,6 +168,9 @@ class Store(Protocol):
     def trust_sender(self, owner_id: str, email: str) -> None: ...
     def is_known_sender(self, owner_id: str, email: str) -> bool:
         """Trusted, or someone the owner has written to."""
+    def set_sender_images(self, owner_id: str, email: str, always: bool) -> None:
+        """Whether this sender's remote pictures load without asking."""
+    def sender_images_allowed(self, owner_id: str, email: str) -> bool: ...
 
     # per-person settings
     def settings(self, owner_id: str) -> Settings: ...

@@ -22,6 +22,8 @@ object MailEngine {
         val app = context.applicationContext
         val e = FlutterEngine(app)
         bridge = Bridge(app, e.dartExecutor.binaryMessenger)
+        e.platformViewsController.registry.registerViewFactory(
+            MailHtmlView.VIEW_TYPE, MailHtmlView.Factory(e.dartExecutor.binaryMessenger))
         e.dartExecutor.executeDartEntrypoint(DartExecutor.DartEntrypoint.createDefault())
         engine = e
         return e

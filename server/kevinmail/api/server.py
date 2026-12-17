@@ -34,7 +34,7 @@ from ..models import (
     Account, AccountStatus, Event, KevinMark, KEVIN_SPAM_LABEL, Outgoing, Owner,
     ProviderKind, Verdict,
 )
-from . import convert, validate
+from . import convert, images, validate
 from .auth import AuthUnavailable
 from .hosts import PrivateHost, UnknownHost, check_mail_host
 from .connection import DEFAULT_VPN_NETS, describe, parse_nets
@@ -75,6 +75,9 @@ class Parts:
     stopping: threading.Event = dc.field(default_factory=threading.Event)
     summaries: dict = dc.field(default_factory=dict)   # (owner, thread) -> (count, summary)
     summaries_lock: threading.Lock = dc.field(default_factory=threading.Lock)
+    # Where the image proxy may fetch from (images.py). Tests point it at
+    # a local server.
+    image_fence: images.FetchFence = dc.field(default_factory=images.FetchFence)
 
 
 class Reply(Exception):
@@ -99,6 +102,8 @@ ROUTES: list[tuple[str, str, str]] = [
     ("POST", "/v1/threads/{threadId}/actions", "thread_action"),
     ("POST", "/v1/messages/{messageId}/verdict", "verdict"),
     ("GET", "/v1/messages/{messageId}/attachments/{attachmentId}", "attachment"),
+    ("GET", "/v1/messages/{messageId}/images/{index}", "message_image"),
+    ("PUT", "/v1/messages/{messageId}/sender-images", "sender_images"),
     ("POST", "/v1/uploads", "upload"),
     ("POST", "/v1/drafts", "save_draft"),
     ("PUT", "/v1/drafts/{draftId}", "replace_draft"),
@@ -410,8 +415,20 @@ class Api(http.server.BaseHTTPRequestHandler):
         store = self.parts.store
         t = store.thread(self.owner.id, threadId)
         marks = {m.id: store.mark(m.id) for m in t.messages}
+        show_images = {}
+        for m in t.messages:
+            show_images[m.id] = self._images_always_shown(m, marks[m.id])
         self._json(200, convert.thread(t, marks, self._cached_summary(threadId, len(t.messages)),
-                                       self.parts.authserv_ids))
+                                       self.parts.authserv_ids, show_images))
+
+    def _images_always_shown(self, m, mark) -> bool:
+        """True when the person chose to always see this sender's pictures
+        and this message is allowed to use that choice."""
+        if not m.remote_images:
+            return False
+        if not convert.images_may_always_show(m, mark, self.parts.authserv_ids):
+            return False
+        return self.parts.store.sender_images_allowed(self.owner.id, m.from_.email)
 
     def _cached_summary(self, thread_id: str, count: int):
         with self.parts.summaries_lock:
@@ -483,6 +500,55 @@ class Api(http.server.BaseHTTPRequestHandler):
         self._security_headers()
         self.end_headers()
         self.wfile.write(data)
+
+    def h_message_image(self, messageId, index):
+        store = self.parts.store
+        m = store.message(self.owner.id, messageId)        # 404 if not theirs
+        # Phishing is shown as text only (convert.message), so never its pictures.
+        if store.mark(messageId).verdict == Verdict.PHISHING:
+            raise Reply(403, "Pictures stay off in mail Kevin thinks is phishing.")
+        refs = images.image_refs(m.body_html or "")
+        if not re.fullmatch(r"[0-9]{1,4}", index) or int(index) >= len(refs):
+            raise i.NotFound(index)
+        ref = refs[int(index)]
+        try:
+            content_type, data = self._picture(m, ref)
+        except images.ImageFetchFailed as e:
+            self._count_image(messageId, ref.kind, e.reason)
+            raise Reply(502, "Couldn't get that picture.") from None
+        self._count_image(messageId, ref.kind, "ok")
+        self._json(200, convert.image(content_type, data))
+
+    def _picture(self, m, ref) -> tuple[str, bytes]:
+        """(content type, bytes) of one picture: fetched by the home server
+        for a remote one, from the message itself for an inline one."""
+        if ref.kind == "remote":
+            return images.fetch_remote_image(ref.source, self.parts.image_fence)
+        _, content_type, data = self.parts.store.attachment(self.owner.id, m.id, ref.source)
+        content_type = (content_type or "").lower()
+        if content_type not in images.IMAGE_TYPES:
+            raise images.ImageFetchFailed("not_an_image")
+        if len(data) > images.MAX_IMAGE_BYTES:
+            raise images.ImageFetchFailed("too_large")
+        return content_type, data
+
+    def _count_image(self, message_id, kind, result):
+        """Metric and log line for one picture. Never its address."""
+        self.parts.registry.inc("kevinmail_image_fetches_total", kind=kind, result=result)
+        log("image_fetch", message=hid(message_id), kind=kind, result=result)
+
+    def h_sender_images(self, messageId):
+        always = validate.boolean(validate.obj(self._read_json()), "always")
+        store = self.parts.store
+        m = store.message(self.owner.id, messageId)        # 404 if not theirs
+        if always and not convert.images_may_always_show(m, store.mark(messageId),
+                                                         self.parts.authserv_ids):
+            raise Reply(422, "Pictures can always show only for a sender the mail "
+                             "server proved, and never for spam or phishing.")
+        store.set_sender_images(self.owner.id, m.from_.email, always)
+        log("sender_images_set", message=hid(messageId), always=always)
+        self._publish("thread.updated", account_id=m.account_id, thread_id=m.thread_id)
+        self._json(200, {"always": always})
 
     def h_upload(self):
         filename = self._q("filename")

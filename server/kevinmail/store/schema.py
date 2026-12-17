@@ -10,7 +10,7 @@ What is readable in the file, and what is not:
   sealed    everything that came from mail: subjects, addresses, names,
             bodies, snippets, label and folder names, raw messages
             (attachments inside), account details and passwords.
-  blinded   search words, label names, Message-IDs, contacts: HMAC tokens
+  blinded   search words, label names, Message-IDs, contacts, image senders: HMAC tokens
             that can be matched but not read.
 
 What the blind index still gives away to someone holding the file: which
@@ -100,6 +100,12 @@ MIGRATIONS = [
     -- the decrypted message. Contentless: FTS5 keeps no copy.
     CREATE VIRTUAL TABLE fts USING fts5 (
         t, content='', contentless_delete=1, detail=none, tokenize='unicode61');
+    """,
+    # 1 -> 2: senders whose remote pictures load without asking. Kept apart
+    # from contacts, which also feed the spam check.
+    """
+    CREATE TABLE image_senders (owner_id TEXT NOT NULL, ckey TEXT NOT NULL,
+                                addr BLOB NOT NULL, PRIMARY KEY (owner_id, ckey));
     """,
 ]
 

@@ -76,6 +76,17 @@ void main() {
     await expectLater(api.me(), throwsA(isA<MailError>()));
   });
 
+  test('pictures come from the home server; always-show is a PUT', () async {
+    http.on('/v1/messages/m1/images/2',
+        (_) => FakeHomeHttp.json(200, {'content_type': 'image/png', 'data': 'iVBORw0KGgo='}));
+    final image = await api.messageImage('m1', 2);
+    expect(image.dataUrl, 'data:image/png;base64,iVBORw0KGgo=');
+    http.on('/v1/messages/m1/sender-images', (_) => FakeHomeHttp.json(200, {'always': true}));
+    await api.setSenderImages('m1', always: true);
+    expect(http.sent.last.method, 'PUT');
+    expect(http.sent.last.json, {'always': true});
+  });
+
   test('a send with no answer says it may have gone, not "not home"', () async {
     http.on('/v1/send', (_) => throw const NoAnswer());
     final out = Outgoing(accountId: 'a', to: const [Address(email: 'd@example.com')], subject: 's', bodyText: 'b');

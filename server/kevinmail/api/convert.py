@@ -4,12 +4,13 @@ OpenAPI schemas.
 """
 from __future__ import annotations
 
+import base64
 import datetime as dt
 import re
 
 from ..models import (
-    Account, Address, Event, Folder, KevinMark, Message, Settings, Thread,
-    ThreadSummary, Triage, Verdict,
+    Account, Address, Event, Folder, KevinMark, KEVIN_SPAM_LABEL, Message, Settings,
+    Thread, ThreadSummary, Triage, Verdict,
 )
 
 
@@ -100,7 +101,8 @@ def sender_verified(m: Message, authserv_ids: frozenset[str] = DEFAULT_AUTHSERV)
 
 
 def message(m: Message, km: KevinMark,
-            authserv_ids: frozenset[str] = DEFAULT_AUTHSERV) -> dict:
+            authserv_ids: frozenset[str] = DEFAULT_AUTHSERV,
+            show_images: bool = False) -> dict:
     # A phishing message is shown as text only: no HTML, so nothing to tap
     # by mistake. "It's safe" (verdict safe) brings the HTML back.
     html = None if km.verdict == Verdict.PHISHING else m.body_html
@@ -108,7 +110,7 @@ def message(m: Message, km: KevinMark,
            "from": address(m.from_), "to": [address(a) for a in m.to],
            "cc": [address(a) for a in m.cc], "date": when(m.date),
            "subject": m.subject, "body_text": m.body_text, "body_html": html,
-           "remote_images": m.remote_images,
+           "remote_images": m.remote_images, "show_images": show_images,
            "links": [{"text": k.text, "href": k.href, "host": k.host,
                       "mismatch": k.mismatch} for k in m.links],
            "attachments": [{"id": a.id, "filename": a.filename,
@@ -123,16 +125,38 @@ def message(m: Message, km: KevinMark,
 
 
 def thread(t: Thread, marks: dict[str, KevinMark], kevin_summary: dict | None,
-           authserv_ids: frozenset[str] = DEFAULT_AUTHSERV) -> dict:
+           authserv_ids: frozenset[str] = DEFAULT_AUTHSERV,
+           show_images: dict[str, bool] | None = None) -> dict:
+    """show_images says, by message id, which messages load their remote
+    pictures without asking."""
+    show_images = show_images or {}
+    messages = []
+    for m in t.messages:
+        km = marks.get(m.id, KevinMark())
+        messages.append(message(m, km, authserv_ids, show_images.get(m.id, False)))
     out = {"id": t.id, "account_id": t.account_id, "subject": t.subject,
-           "labels": list(t.labels),
-           "messages": [message(m, marks.get(m.id, KevinMark()), authserv_ids)
-                        for m in t.messages]}
+           "labels": list(t.labels), "messages": messages}
     # Left out, not null, when there is none: openapi.yaml wraps it in allOf,
     # and OpenAPI 3.0 validators don't let null through allOf.
     if kevin_summary is not None:
         out["summary"] = kevin_summary
     return out
+
+
+def images_may_always_show(m: Message, km: KevinMark,
+                           authserv_ids: frozenset[str] = DEFAULT_AUTHSERV) -> bool:
+    """May this message's pictures load without asking, if the person chose
+    that for its sender? Only when the mail server proved the sender (a
+    spoofed From can't use it) and nobody marked it spam or phishing."""
+    if km.verdict in (Verdict.SPAM, Verdict.PHISHING):
+        return False
+    if KEVIN_SPAM_LABEL in m.labels:
+        return False
+    return sender_verified(m, authserv_ids)
+
+
+def image(content_type: str, data: bytes) -> dict:
+    return {"content_type": content_type, "data": base64.b64encode(data).decode("ascii")}
 
 
 def settings(s: Settings) -> dict:

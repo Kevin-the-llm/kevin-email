@@ -49,6 +49,8 @@ METRICS = {
         "API requests by route template and status code."),
     "kevinmail_http_request_seconds": ("histogram", ["route"], "api",
         "API latency by route template."),
+    "kevinmail_image_fetches_total": ("counter", ["kind", "result"], "api",
+        "Pictures the app asked for (kind: remote, inline) by result: ok, or why not."),
     "kevinmail_event_streams": ("gauge", [], "api",
         "Open /v1/events connections."),
     "kevinmail_client_pq_total": ("counter", ["post_quantum"], "api",

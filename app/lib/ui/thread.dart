@@ -7,6 +7,7 @@ import '../data/mail_api.dart';
 import '../data/models.dart';
 import 'compose.dart';
 import 'look.dart';
+import 'message_body.dart';
 import 'widgets.dart';
 
 /// The phone screen around a ThreadView.
@@ -233,7 +234,7 @@ class ThreadViewState extends State<ThreadView> {
           ),
       Padding(
         padding: EdgeInsets.fromLTRB(_pad, 8, _pad, 0),
-        child: MessageCard(message: last, onReply: () => _reply('')),
+        child: MessageCard(message: last, api: widget.api, onReply: () => _reply('')),
       ),
       _suggested(),
       if (widget.wide)
@@ -499,10 +500,12 @@ class ThreadViewState extends State<ThreadView> {
   }
 }
 
-/// One message: who sent it, to whom, when, and the text.
+/// One message: who sent it, to whom, when, and the body. With [api] and
+/// HTML, the body keeps the sender's layout (MessageBody); otherwise text.
 class MessageCard extends StatelessWidget {
-  const MessageCard({super.key, required this.message, this.onReply, this.collapsed = false});
+  const MessageCard({super.key, required this.message, this.api, this.onReply, this.collapsed = false});
   final Message message;
+  final MailApi? api;
   final VoidCallback? onReply;
   final bool collapsed;
 
@@ -540,19 +543,7 @@ class MessageCard extends StatelessWidget {
             ],
           ),
           const SizedBox(height: 10),
-          if (m.remoteImages > 0)
-            Padding(
-              padding: const EdgeInsets.only(bottom: 8),
-              child: Pill(
-                '${m.remoteImages == 1 ? '1 picture is' : '${m.remoteImages} pictures are'} off until you allow them',
-                kind: PillKind.plain,
-              ),
-            ),
-          SelectableText(
-            m.bodyText,
-            maxLines: collapsed ? 3 : null,
-            style: TextStyle(fontSize: 15, height: 1.5, color: p.ink),
-          ),
+          _body(context),
           for (final a in m.attachments)
             Padding(
               padding: const EdgeInsets.only(top: 10),
@@ -572,6 +563,19 @@ class MessageCard extends StatelessWidget {
             ),
         ],
       ),
+    );
+  }
+
+  /// The sender's layout when there is HTML and room, else the text.
+  Widget _body(BuildContext context) {
+    final mailApi = api;
+    if (mailApi != null && !collapsed && message.bodyHtml != null) {
+      return MessageBody(api: mailApi, message: message);
+    }
+    return SelectableText(
+      message.bodyText,
+      maxLines: collapsed ? 3 : null,
+      style: TextStyle(fontSize: 15, height: 1.5, color: context.mail.ink),
     );
   }
 }

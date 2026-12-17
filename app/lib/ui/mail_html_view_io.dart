@@ -1,0 +1,57 @@
+// The Android mail view: a WebView with JavaScript, network and files off
+// (android/.../MailHtmlView.kt). Off Android, as in tests, the plain text.
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+
+import '../platform/channel.dart';
+import 'look.dart';
+
+const _viewType = 'io.github.kevin_the_llm.kevinmail/mail_html';
+
+/// A mail page, as tall as its content so the thread scrolls as one list.
+class MailHtmlView extends StatefulWidget {
+  const MailHtmlView({super.key, required this.page, required this.plainText});
+
+  /// The whole page, from mailPage() in mail_html.dart.
+  final String page;
+
+  /// Shown where there is no locked WebView (tests).
+  final String plainText;
+
+  @override
+  State<MailHtmlView> createState() => _MailHtmlViewState();
+}
+
+class _MailHtmlViewState extends State<MailHtmlView> {
+  double _height = 120;
+
+  void _listenForHeight(int viewId) {
+    final channel = MethodChannel('$_viewType/$viewId');
+    channel.setMethodCallHandler((call) async {
+      if (call.method != 'height' || !mounted) return;
+      final height = (call.arguments as num).toDouble();
+      if (height > 0 && height != _height) setState(() => _height = height);
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (!onAndroid) {
+      return SelectableText(
+        widget.plainText,
+        style: TextStyle(fontSize: 15, height: 1.5, color: context.mail.ink),
+      );
+    }
+    return SizedBox(
+      height: _height,
+      child: AndroidView(
+        // A new page (pictures shown) needs a new view: the old one can't reload.
+        key: ValueKey(widget.page),
+        viewType: _viewType,
+        creationParams: {'html': widget.page},
+        creationParamsCodec: const StandardMessageCodec(),
+        onPlatformViewCreated: _listenForHeight,
+      ),
+    );
+  }
+}

@@ -44,6 +44,7 @@ class FakeStore:
         self._marks: dict[str, KevinMark] = {}
         self._triage: dict[str, Triage] = {}
         self._trusted: set[tuple[str, str]] = set()
+        self._image_senders: set[tuple[str, str]] = set()
         self._settings: dict[str, Settings] = {}
 
     # accounts
@@ -257,6 +258,15 @@ class FakeStore:
 
     def is_known_sender(self, owner_id, email):
         return (owner_id, email.lower()) in self._trusted
+
+    def set_sender_images(self, owner_id, email, always):
+        if always:
+            self._image_senders.add((owner_id, email.lower()))
+        else:
+            self._image_senders.discard((owner_id, email.lower()))
+
+    def sender_images_allowed(self, owner_id, email):
+        return (owner_id, email.lower()) in self._image_senders
 
     # settings
     def settings(self, owner_id):

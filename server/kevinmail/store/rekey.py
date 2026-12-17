@@ -108,13 +108,18 @@ def _copy_marks_and_triage(old: SqliteStore, new: SqliteStore) -> None:
 
 
 def _copy_contacts_and_settings(old: SqliteStore, new: SqliteStore, owner_moves: dict) -> None:
-    """Known senders and per-person settings."""
+    """Known senders, senders whose pictures always show, and settings."""
     with new._transaction() as db:
         for row in old._rows("SELECT * FROM contacts"):
             where = "contacts:%s:%s" % (row["owner_id"], row["ckey"])
             address = old.keys.open(row["addr"], where).decode()
             new_owner_id = owner_moves.get(row["owner_id"], row["owner_id"])
             new._add_contact(db, new_owner_id, address, bool(row["trusted"]))
+        for row in old._rows("SELECT * FROM image_senders"):
+            where = "image_senders:%s:%s" % (row["owner_id"], row["ckey"])
+            address = old.keys.open(row["addr"], where).decode()
+            new_owner_id = owner_moves.get(row["owner_id"], row["owner_id"])
+            new._add_image_sender(db, new_owner_id, address)
         for row in old._rows("SELECT * FROM settings"):
             new_owner_id = owner_moves.get(row["owner_id"], row["owner_id"])
             db.execute("INSERT OR REPLACE INTO settings VALUES (?,?)",
