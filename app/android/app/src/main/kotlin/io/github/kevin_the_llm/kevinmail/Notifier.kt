@@ -6,6 +6,7 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.graphics.Bitmap
 import android.os.Build
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
@@ -13,7 +14,7 @@ import androidx.core.app.NotificationManagerCompat
 /**
  * New mail, as Android notifications. Dart decides what to show
  * (lib/platform/mail_watch.dart); this only shows it. On the lock screen
- * only "New mail" shows: the sender and subject wait for the unlock.
+ * only "New mail" shows: the sender, subject and picture wait for the unlock.
  */
 class Notifier(private val context: Context) {
     private val manager = NotificationManagerCompat.from(context)
@@ -31,7 +32,7 @@ class Notifier(private val context: Context) {
 
     private fun idOf(thread: String) = 10_000 + (thread.hashCode() and 0x3fffffff)
 
-    fun show(thread: String, title: String, text: String) {
+    fun show(thread: String, title: String, text: String, logo: ByteArray?, letter: String?) {
         if (!manager.areNotificationsEnabled()) return
         val open = PendingIntent.getActivity(context, idOf(thread),
             Intent(context, MainActivity::class.java)
@@ -43,7 +44,7 @@ class Notifier(private val context: Context) {
             .setSmallIcon(R.drawable.ic_stat_mail)
             .setContentTitle("New mail")
             .build()
-        val n = NotificationCompat.Builder(context, CHANNEL)
+        val builder = NotificationCompat.Builder(context, CHANNEL)
             .setSmallIcon(R.drawable.ic_stat_mail)
             .setContentTitle(title)
             .setContentText(text)
@@ -53,15 +54,24 @@ class Notifier(private val context: Context) {
             .setPublicVersion(onLock)
             .setAutoCancel(true)
             .setContentIntent(open)
-            .build()
+        val picture = pictureOf(logo, letter)
+        if (picture != null) builder.setLargeIcon(picture)
         try {
-            manager.notify(idOf(thread), n)
+            manager.notify(idOf(thread), builder.build())
         } catch (e: SecurityException) {
             // The person took the permission away since the check above.
         }
     }
 
     fun cancel(thread: String) = manager.cancel(idOf(thread))
+
+    /** The sender's logo when home sent one, else their letter, as a circle. */
+    private fun pictureOf(logo: ByteArray?, letter: String?): Bitmap? {
+        val logoBitmap = logo?.let { Pictures.decodeLogo(it) }
+        if (logoBitmap != null) return Pictures.circle(logoBitmap)
+        if (letter != null) return Pictures.letter(letter)
+        return null
+    }
 
     companion object {
         // The old id, so the person's sound and vibration choices stay.

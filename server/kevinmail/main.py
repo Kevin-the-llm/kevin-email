@@ -19,6 +19,8 @@ Settings, all from the environment:
   KEVINMAIL_DB           the store's file (default /data/kevinmail.db)
   KEVINMAIL_STORE_KEY    the store's key
   KEVINMAIL_LIBRECHAT_URL, _EMAIL, _PASSWORD  Kevin's service login
+  KEVINMAIL_SENDER_LOGOS off = no brand logos in notifications (default on;
+                         the service then asks DNS and mark authorities)
   KEVINMAIL_FAKES        1 = run on fakes (never in production)
 """
 from __future__ import annotations
@@ -39,6 +41,7 @@ from .api.server import Parts, make_api, make_metrics
 from .api.uploads import Uploads
 from .interfaces import ProviderError
 from .logjson import log
+from .logos.service import SenderLogos
 from .metrics import METRICS
 from .providers.imap import ImapProvider
 from .store.crypto import Keyring
@@ -190,9 +193,20 @@ def build_real_service(env) -> Service:
     parts = base_parts(env, auth, store, mailbox, mail_kevin, bus, uploads)
     parts.on_account_added = lambda account: sync.ensure()
     parts.on_account_removed = account_removed(sync, meter)
+    parts.sender_logos = build_sender_logos(env)
     service = Service(parts, collectors=[store.stats], sync=sync)
     service.closers = [new_mail.gpu.stop, mailbox.close, store.close]
     return service
+
+
+def build_sender_logos(env) -> SenderLogos | None:
+    """Brand logos for notifications, unless KEVINMAIL_SENDER_LOGOS=off."""
+    if env.get("KEVINMAIL_SENDER_LOGOS", "on") == "off":
+        return None
+
+    def count(result: str) -> None:
+        REGISTRY.inc("kevinmail_sender_logo_lookups_total", result=result)
+    return SenderLogos(count=count)
 
 
 def build_service(env=os.environ) -> Service:

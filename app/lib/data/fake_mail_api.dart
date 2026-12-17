@@ -7,6 +7,7 @@
 // verdicts change what the views return, so the screens can be tried end to
 // end. Nothing is ever really sent.
 import 'dart:async';
+import 'dart:typed_data';
 
 import 'mail_api.dart';
 import 'models.dart';
@@ -424,6 +425,9 @@ class FakeMailApi implements MailApi {
     fixes.sort((a, b) => (a['start'] as int) - (b['start'] as int));
     return fixes;
   }
+
+  @override
+  Future<Uint8List?> senderLogo(String threadId) async => null;
 
   @override
   Future<Settings> settings() async {

@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:typed_data';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -18,7 +19,8 @@ class _QuietNotifier implements MailNotifier {
   @override
   Future<void> cancel(String threadId) async {}
   @override
-  Future<void> show({required String threadId, required String title, required String text}) async {}
+  Future<void> show(
+      {required String threadId, required String title, required String text, Uint8List? logo, String? letter}) async {}
 }
 
 /// An answer from one of the API's example files.

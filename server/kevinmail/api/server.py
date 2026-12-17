@@ -14,6 +14,7 @@ this request.
 """
 from __future__ import annotations
 
+import base64
 import dataclasses as dc
 import datetime as dt
 import http.server
@@ -75,6 +76,8 @@ class Parts:
     stopping: threading.Event = dc.field(default_factory=threading.Event)
     summaries: dict = dc.field(default_factory=dict)   # (owner, thread) -> (count, summary)
     summaries_lock: threading.Lock = dc.field(default_factory=threading.Lock)
+    # logos.service.SenderLogos, or None for no logos (tests, fakes mode).
+    sender_logos: object | None = None
 
 
 class Reply(Exception):
@@ -97,6 +100,7 @@ ROUTES: list[tuple[str, str, str]] = [
     ("GET", "/v1/threads", "threads"),
     ("GET", "/v1/threads/{threadId}", "thread"),
     ("POST", "/v1/threads/{threadId}/actions", "thread_action"),
+    ("GET", "/v1/threads/{threadId}/sender-logo", "sender_logo"),
     ("POST", "/v1/messages/{messageId}/verdict", "verdict"),
     ("GET", "/v1/messages/{messageId}/attachments/{attachmentId}", "attachment"),
     ("POST", "/v1/uploads", "upload"),
@@ -412,6 +416,22 @@ class Api(http.server.BaseHTTPRequestHandler):
         marks = {m.id: store.mark(m.id) for m in t.messages}
         self._json(200, convert.thread(t, marks, self._cached_summary(threadId, len(t.messages)),
                                        self.parts.authserv_ids))
+
+    def h_sender_logo(self, threadId):
+        thread = self.parts.store.thread(self.owner.id, threadId)
+        png = self._sender_logo(thread)
+        encoded = base64.b64encode(png).decode("ascii") if png else None
+        self._json(200, {"png": encoded})
+
+    def _sender_logo(self, thread) -> bytes | None:
+        """The newest sender's logo, only when DMARC passed for their domain."""
+        if self.parts.sender_logos is None or not thread.messages:
+            return None
+        newest = thread.messages[-1]
+        if not convert.sender_verified(newest, self.parts.authserv_ids):
+            return None
+        domain = newest.from_.email.rsplit("@", 1)[-1]
+        return self.parts.sender_logos.png_for(domain)
 
     def _cached_summary(self, thread_id: str, count: int):
         with self.parts.summaries_lock:
