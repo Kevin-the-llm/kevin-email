@@ -1,9 +1,14 @@
 // Notifications, shown by Android (Notifier.kt). The web build shows none.
+import 'dart:typed_data';
+
 import 'channel.dart';
 
 abstract class MailNotifier {
-  /// Show (or replace) the notification for [threadId].
-  Future<void> show({required String threadId, required String title, required String text});
+  /// Show (or replace) the notification for [threadId]. Its picture is
+  /// [logo] (PNG) when there is one, else [letter] in a coloured circle,
+  /// else none.
+  Future<void> show(
+      {required String threadId, required String title, required String text, Uint8List? logo, String? letter});
   Future<void> cancel(String threadId);
 
   /// Ask for the right to notify (Android 13 and newer). True if allowed.
@@ -14,9 +19,10 @@ class AndroidNotifier implements MailNotifier {
   const AndroidNotifier();
 
   @override
-  Future<void> show({required String threadId, required String title, required String text}) =>
-      platformChannel.invokeMethod<void>(
-          'notify', {'thread': threadId, 'title': title, 'text': text});
+  Future<void> show(
+          {required String threadId, required String title, required String text, Uint8List? logo, String? letter}) =>
+      platformChannel.invokeMethod<void>('notify',
+          {'thread': threadId, 'title': title, 'text': text, 'logo': logo, 'letter': letter});
 
   @override
   Future<void> cancel(String threadId) =>
@@ -30,7 +36,8 @@ class AndroidNotifier implements MailNotifier {
 class NoNotifier implements MailNotifier {
   const NoNotifier();
   @override
-  Future<void> show({required String threadId, required String title, required String text}) async {}
+  Future<void> show(
+      {required String threadId, required String title, required String text, Uint8List? logo, String? letter}) async {}
   @override
   Future<void> cancel(String threadId) async {}
   @override

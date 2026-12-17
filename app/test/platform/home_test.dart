@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:typed_data';
 import 'dart:convert';
 import 'dart:io';
 
@@ -19,7 +20,8 @@ class _NeverAnswers implements MailNotifier {
   @override
   Future<void> cancel(String threadId) async {}
   @override
-  Future<void> show({required String threadId, required String title, required String text}) async {}
+  Future<void> show(
+      {required String threadId, required String title, required String text, Uint8List? logo, String? letter}) async {}
 }
 
 void main() {

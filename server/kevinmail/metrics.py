@@ -47,6 +47,9 @@ METRICS = {
         "A person overruled Kevin (false alarms to tune)."),
     "kevinmail_http_requests_total": ("counter", ["route", "code"], "api",
         "API requests by route template and status code."),
+    "kevinmail_sender_logo_lookups_total": ("counter", ["result"], "api",
+        "Sender logo (BIMI) lookups by result: found, no_record, no_certificate, "
+        "not_enforced, not_verified, unsafe_svg, failed."),
     "kevinmail_http_request_seconds": ("histogram", ["route"], "api",
         "API latency by route template."),
     "kevinmail_event_streams": ("gauge", [], "api",
