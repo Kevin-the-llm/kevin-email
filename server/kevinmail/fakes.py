@@ -268,6 +268,17 @@ class FakeStore:
     def sender_images_allowed(self, owner_id, email):
         return (owner_id, email.lower()) in self._image_senders
 
+    def has_mail_from(self, owner_id, email, other_than):
+        email = (email or "").lower()
+        for message in self._messages.values():
+            if message.id == other_than or self._accounts[message.account_id].owner_id != owner_id:
+                continue
+            if self._marks.get(message.id, KevinMark()).verdict not in (Verdict.OK, Verdict.SAFE):
+                continue
+            if email and (message.from_.email or "").lower() == email:
+                return True
+        return False
+
     # settings
     def settings(self, owner_id):
         return self._settings.get(owner_id, Settings())
@@ -366,7 +377,7 @@ class FakeKevin:
         self._check()
         return []
 
-    def screen(self, owner_id, message, report):
+    def screen(self, owner_id, message, report, spam_level="normal"):
         self._check()
         return KevinMark(Verdict.OK)
 
