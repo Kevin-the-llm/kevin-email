@@ -1,5 +1,7 @@
 // The Android mail view: a WebView with JavaScript, network and files off
 // (android/.../MailHtmlView.kt). Off Android, as in tests, the plain text.
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -7,6 +9,10 @@ import '../platform/channel.dart';
 import 'look.dart';
 
 const _viewType = 'io.github.kevin_the_llm.kevinmail/mail_html';
+
+/// A page that hasn't said how tall it is by then shows as plain text, so
+/// the mail is never stuck behind a blank box.
+const _heightWait = Duration(seconds: 5);
 
 /// A mail page, as tall as its content so the thread scrolls as one list.
 class MailHtmlView extends StatefulWidget {
@@ -24,19 +30,36 @@ class MailHtmlView extends StatefulWidget {
 
 class _MailHtmlViewState extends State<MailHtmlView> {
   double _height = 120;
+  bool _heightKnown = false;
+  bool _showPlainText = !onAndroid;
+  Timer? _heightTimer;
+
+  @override
+  void dispose() {
+    _heightTimer?.cancel();
+    super.dispose();
+  }
 
   void _listenForHeight(int viewId) {
     final channel = MethodChannel('$_viewType/$viewId');
     channel.setMethodCallHandler((call) async {
       if (call.method != 'height' || !mounted) return;
       final height = (call.arguments as num).toDouble();
-      if (height > 0 && height != _height) setState(() => _height = height);
+      if (height <= 0) return;
+      _heightKnown = true;
+      if (height != _height) setState(() => _height = height);
     });
+    _heightTimer?.cancel();
+    _heightTimer = Timer(_heightWait, _fallBackIfNoHeight);
+  }
+
+  void _fallBackIfNoHeight() {
+    if (mounted && !_heightKnown) setState(() => _showPlainText = true);
   }
 
   @override
   Widget build(BuildContext context) {
-    if (!onAndroid) {
+    if (_showPlainText) {
       return SelectableText(
         widget.plainText,
         style: TextStyle(fontSize: 15, height: 1.5, color: context.mail.ink),
