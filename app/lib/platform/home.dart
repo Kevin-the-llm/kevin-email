@@ -23,6 +23,7 @@ import 'background.dart';
 import 'channel.dart';
 
 import 'mail_watch.dart';
+import 'notification_actions.dart';
 import 'notifier.dart';
 import 'server_ca.dart';
 import 'vault.dart';
@@ -204,6 +205,17 @@ class Home {
       cache: MailCache(box),
     );
     _newWatch();
+    _answerNotificationButtons();
+  }
+
+  /// Notification buttons work from here on, also before the login is
+  /// checked: an expired one gets "Sign in again" instead of no answer.
+  void _answerNotificationButtons() {
+    final actions = NotificationActions(api: api!, notifier: notifier);
+    Background.instance.onNotificationAction = actions.handle;
+    unawaited(Background.instance.actionsReady().catchError((Object _) {
+      logEvent('home.actions_not_ready');
+    }));
   }
 
   void _newWatch() {

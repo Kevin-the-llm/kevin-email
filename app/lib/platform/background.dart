@@ -19,6 +19,10 @@ class Background {
   /// Thread ids the person opened from a notification. The screens go there.
   Stream<String> get openThread => _opens.stream;
 
+  /// Carries out a press on a notification's button (Archive, Mark as
+  /// read, Reply). Home sets it once it can reach the mail service.
+  Future<void> Function(String threadId, String action, {String? replyText})? onNotificationAction;
+
   /// True when the screens took the tap, so Android forgets it. With no
   /// listener yet, Android keeps it for [takeOpenThread].
   Future<Object?> _fromAndroid(MethodCall call) async {
@@ -26,7 +30,27 @@ class Background {
       _opens.add(call.arguments as String);
       return true;
     }
+    if (call.method == 'notificationAction') return _notificationAction(call.arguments);
     return false;
+  }
+
+  /// True once the press is carried out (or its failure shown). False when
+  /// nothing can carry it out yet: Android keeps it until [actionsReady].
+  Future<bool> _notificationAction(Object? arguments) async {
+    final handler = onNotificationAction;
+    if (handler == null || arguments is! Map) return false;
+    final threadId = arguments['thread'];
+    final action = arguments['action'];
+    final replyText = arguments['text'];
+    if (threadId is! String || action is! String) return true;
+    await handler(threadId, action, replyText: replyText is String ? replyText : null);
+    return true;
+  }
+
+  /// Tell Android that [onNotificationAction] is set, so it hands over the
+  /// presses that came while the app was starting.
+  Future<void> actionsReady() async {
+    if (onAndroid) await platformChannel.invokeMethod<void>('notificationActionsReady');
   }
 
   /// A thread opened from a notification before the screens were listening.

@@ -173,6 +173,8 @@ class MailWatch {
         threadId: thread.id,
         title: 'Kevin: this may be phishing',
         text: 'Links and pictures are off. Open it to see why.',
+        // Replying to phishing is off everywhere in the app.
+        actions: const ['archive', 'read'],
       );
     } else {
       final sender = thread.participants.isEmpty ? 'New mail' : thread.participants.first.shown;

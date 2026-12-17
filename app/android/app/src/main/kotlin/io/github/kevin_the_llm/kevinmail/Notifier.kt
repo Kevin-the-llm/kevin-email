@@ -10,6 +10,7 @@ import android.graphics.Bitmap
 import android.os.Build
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
+import androidx.core.app.RemoteInput
 
 /**
  * New mail, as Android notifications. Dart decides what to show
@@ -30,9 +31,16 @@ class Notifier(private val context: Context) {
         }
     }
 
-    private fun idOf(thread: String) = 10_000 + (thread.hashCode() and 0x3fffffff)
+    fun idOf(thread: String) = 10_000 + (thread.hashCode() and 0x3fffffff)
 
-    fun show(thread: String, title: String, text: String, logo: ByteArray?, letter: String?) {
+    /**
+     * Shows (or replaces) [thread]'s notification, with a button for each of
+     * [actions] ("archive", "read", "reply"). A [quiet] one makes no sound.
+     */
+    fun show(
+        thread: String, title: String, text: String, logo: ByteArray?, letter: String?,
+        actions: List<String>, quiet: Boolean,
+    ) {
         if (!manager.areNotificationsEnabled()) return
         val open = PendingIntent.getActivity(context, idOf(thread),
             Intent(context, MainActivity::class.java)
@@ -54,6 +62,12 @@ class Notifier(private val context: Context) {
             .setPublicVersion(onLock)
             .setAutoCancel(true)
             .setContentIntent(open)
+            .setSilent(quiet)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(text))
+        for (action in actions) {
+            val button = buttonFor(thread, action)
+            if (button != null) builder.addAction(button)
+        }
         val picture = pictureOf(logo, letter)
         if (picture != null) builder.setLargeIcon(picture)
         try {
@@ -64,6 +78,46 @@ class Notifier(private val context: Context) {
     }
 
     fun cancel(thread: String) = manager.cancel(idOf(thread))
+
+    /**
+     * One of Gmail's buttons. Each works only on an unlocked phone, so
+     * nobody can archive or reply from the lock screen.
+     */
+    private fun buttonFor(thread: String, action: String): NotificationCompat.Action? {
+        val icon: Int
+        val label: String
+        val semantic: Int
+        when (action) {
+            NotificationActions.ARCHIVE -> {
+                icon = R.drawable.ic_action_archive
+                label = "Archive"
+                semantic = NotificationCompat.Action.SEMANTIC_ACTION_ARCHIVE
+            }
+            NotificationActions.READ -> {
+                icon = R.drawable.ic_action_read
+                label = "Mark as read"
+                semantic = NotificationCompat.Action.SEMANTIC_ACTION_MARK_AS_READ
+            }
+            NotificationActions.REPLY -> {
+                icon = R.drawable.ic_action_reply
+                label = "Reply"
+                semantic = NotificationCompat.Action.SEMANTIC_ACTION_REPLY
+            }
+            else -> return null
+        }
+        val builder = NotificationCompat.Action.Builder(icon, label, NotificationActions.pressFor(context, thread, action))
+            .setSemanticAction(semantic)
+            .setShowsUserInterface(false)
+            .setAuthenticationRequired(true)
+        if (action == NotificationActions.REPLY) {
+            builder.addRemoteInput(RemoteInput.Builder(NotificationActions.REPLY_TEXT)
+                .setLabel("Reply")
+                .build())
+            // No made-up replies from Android: the person writes every word.
+            builder.setAllowGeneratedReplies(false)
+        }
+        return builder.build()
+    }
 
     /** The sender's logo when home sent one, else their letter, as a circle. */
     private fun pictureOf(logo: ByteArray?, letter: String?): Bitmap? {

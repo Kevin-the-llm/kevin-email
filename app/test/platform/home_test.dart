@@ -20,8 +20,15 @@ class _NeverAnswers implements MailNotifier {
   @override
   Future<void> cancel(String threadId) async {}
   @override
-  Future<void> show(
-      {required String threadId, required String title, required String text, Uint8List? logo, String? letter}) async {}
+  Future<void> show({
+    required String threadId,
+    required String title,
+    required String text,
+    Uint8List? logo,
+    String? letter,
+    List<String> actions = allActions,
+    bool quiet = false,
+  }) async {}
 }
 
 void main() {

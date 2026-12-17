@@ -55,6 +55,11 @@
                 <action android:name="android.intent.action.BOOT_COMPLETED"/>
             </intent-filter>
         </receiver>
+        <!-- Archive, Mark as read and Reply on a new-mail notification
+             (NotificationActions.kt). Only this app's notifications reach it. -->
+        <receiver
+            android:name=".NotificationActions"
+            android:exported="false"/>
         <!-- Don't delete the meta-data below.
              This is used by the Flutter tool to generate GeneratedPluginRegistrant.java -->
         <meta-data
