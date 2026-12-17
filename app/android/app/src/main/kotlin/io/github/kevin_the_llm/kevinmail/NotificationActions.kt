@@ -29,13 +29,13 @@ class NotificationActions : BroadcastReceiver() {
 
         val pending = goAsync()
         val finisher = Finisher(pending)
-        // Dart answers within its own 25 s limit. If it never does (it did
-        // not start, or it is stuck), say so instead of leaving a spinner.
+        // Dart answers within its own limits (two 20 s calls and a 5 s one).
+        // If it never does, say so instead of leaving a spinner.
         main.postDelayed({
             if (finisher.finish()) {
                 Log.w(TAG, "notification action got no answer")
                 Notifier(context.applicationContext).show(thread, "Kevin Email didn't answer",
-                    "Open Kevin Email to try again.", null, null, emptyList(), true)
+                    "Open Kevin Email to check what happened.", null, null, emptyList(), true)
             }
         }, GIVE_UP_AFTER_MS)
 
@@ -72,7 +72,7 @@ class NotificationActions : BroadcastReceiver() {
     companion object {
         private const val TAG = "KevinMail"
         private const val ACTION_PREFIX = "io.github.kevin_the_llm.kevinmail.NOTIFY_"
-        private const val GIVE_UP_AFTER_MS = 40_000L
+        private const val GIVE_UP_AFTER_MS = 55_000L
         private val main = Handler(Looper.getMainLooper())
 
         const val ARCHIVE = "archive"

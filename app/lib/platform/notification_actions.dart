@@ -17,22 +17,25 @@ class NotificationActions {
   NotificationActions({
     required this.api,
     required this.notifier,
-    this.timeout = const Duration(seconds: 25),
+    this.timeout = const Duration(seconds: 20),
   });
 
   final MailApi api;
   final MailNotifier notifier;
 
-  /// The longest a press may take. Android gives up on it soon after, and
-  /// an expired login once hung a call, so a press never waits forever.
+  /// The longest one call to home may take. An expired login once hung a
+  /// call, and Android gives up on a press after 55 s (two calls and a bit).
   final Duration timeout;
+
+  /// Said when a reply got no answer in time: it may have gone out.
+  static const maybeSent = 'No answer from home in time. It may have gone: look in Sent before you send it again.';
 
   /// Carry out [action] ('archive', 'read' or 'reply') on [threadId].
   /// [replyText] is what the person typed, for 'reply'.
   Future<void> handle(String threadId, String action, {String? replyText}) async {
     logEvent('notification_action.start', {'action': action});
     try {
-      await _run(threadId, action, replyText).timeout(timeout);
+      await _run(threadId, action, replyText);
       await notifier.cancel(threadId);
       logEvent('notification_action.done', {'action': action});
     } catch (error) {
@@ -44,9 +47,9 @@ class NotificationActions {
   Future<void> _run(String threadId, String action, String? replyText) async {
     switch (action) {
       case 'archive':
-        await api.act(threadId, 'archive');
+        await api.act(threadId, 'archive').timeout(timeout);
       case 'read':
-        await api.act(threadId, 'read');
+        await api.act(threadId, 'read').timeout(timeout);
       case 'reply':
         await _reply(threadId, replyText ?? '');
       default:
@@ -58,10 +61,30 @@ class NotificationActions {
   /// read, as Gmail does. Phishing never gets a reply.
   Future<void> _reply(String threadId, String text) async {
     if (text.trim().isEmpty) throw ArgumentError.value(text, 'text', 'empty reply');
-    final thread = await api.thread(threadId);
+    final thread = await api.thread(threadId).timeout(timeout);
     if (isPhishing(thread)) throw const MailRefused('Kevin turned replies off for this mail.');
-    await api.send(replyTo(thread, text));
-    await api.act(threadId, 'read');
+    await _send(replyTo(thread, text));
+    await _markReadAfterReply(threadId);
+  }
+
+  /// A send with no answer in time may still have gone out, so it never
+  /// says "couldn't send": a second try would send it twice.
+  Future<void> _send(Outgoing reply) async {
+    try {
+      await api.send(reply).timeout(timeout);
+    } on TimeoutException {
+      throw const MailRefused(maybeSent);
+    }
+  }
+
+  /// The reply is out, so a failed mark-as-read is only logged: saying the
+  /// reply failed would get it sent twice.
+  Future<void> _markReadAfterReply(String threadId) async {
+    try {
+      await api.act(threadId, 'read').timeout(const Duration(seconds: 5));
+    } catch (error) {
+      logEvent('notification_action.read_after_reply_failed', {'error': error.runtimeType});
+    }
   }
 
   /// True when any message in [thread] is phishing, as the thread screen

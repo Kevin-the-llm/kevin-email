@@ -3,6 +3,7 @@ import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kevinmail/data/fake_mail_api.dart';
+import 'package:kevinmail/data/home_http.dart';
 import 'package:kevinmail/data/mail_api.dart';
 import 'package:kevinmail/data/models.dart';
 import 'package:kevinmail/platform/notification_actions.dart';
@@ -43,6 +44,19 @@ class _StuckApi extends FakeMailApi {
   @override
   Future<ThreadSummary> act(String threadId, String action, {String? label}) =>
       Completer<ThreadSummary>().future;
+}
+
+/// A mail service that sends, but then can't mark the thread read.
+class _ReadFailsApi extends FakeMailApi {
+  @override
+  Future<ThreadSummary> act(String threadId, String action, {String? label}) async =>
+      throw const NotHome();
+}
+
+/// A mail service whose send never answers.
+class _SendStuckApi extends FakeMailApi {
+  @override
+  Future<String> send(Outgoing outgoing) => Completer<String>().future;
 }
 
 Future<ThreadSummary> _summary(FakeMailApi api, String threadId) async {
@@ -114,6 +128,23 @@ void main() {
     await actions.handle('t_cabin', 'read').timeout(const Duration(seconds: 2));
     expect(notes.shown.single.title, "Couldn't mark as read");
     expect(notes.shown.single.text, contains("couldn't reach home"));
+  });
+
+  test('a sent reply counts as sent even if marking it read fails', () async {
+    final api = _ReadFailsApi();
+    final notes = _Notes();
+    await NotificationActions(api: api, notifier: notes).handle('t_cabin', 'reply', replyText: 'Yes');
+    expect(api.sent, hasLength(1));
+    expect(notes.shown, isEmpty, reason: 'no "couldn\'t send", which would get it sent twice');
+    expect(notes.cancelled, ['t_cabin']);
+  });
+
+  test('a reply with no answer in time may have gone, and says so', () async {
+    final notes = _Notes();
+    final actions = NotificationActions(
+        api: _SendStuckApi(), notifier: notes, timeout: const Duration(milliseconds: 20));
+    await actions.handle('t_cabin', 'reply', replyText: 'Yes').timeout(const Duration(seconds: 2));
+    expect(notes.shown.single.text, startsWith(NotificationActions.maybeSent));
   });
 
   test('an unknown button does nothing to the mail', () async {
