@@ -104,18 +104,22 @@ def sender_signals(store: Store | None, owner_id: str, message: Message) -> list
         out.append(Signal.LOOKALIKE_DOMAIN)
     if any(rules.link_mismatch(l) for l in message.links):
         out.append(Signal.LINK_MISMATCH)
-    if store is not None and not _known(store, owner_id, message.from_.email):
+    if store is not None and not _known(store, owner_id, message):
         out.append(Signal.FIRST_TIME_SENDER)
     return out
 
 
-def _known(store: Store, owner_id: str, email: str) -> bool:
-    email = (email or "").lower()
+def _known(store: Store, owner_id: str, message: Message) -> bool:
+    """Not a first-time sender: trusted, written to, one of the person's own
+    addresses, or mail from them has come before (newsletters, shops, school)."""
+    email = (message.from_.email or "").lower()
     if not email:
         return False
     if store.is_known_sender(owner_id, email):
         return True
-    return any(a.email.lower() == email for a in store.accounts(owner_id))
+    if any(a.email.lower() == email for a in store.accounts(owner_id)):
+        return True
+    return store.has_mail_from(owner_id, email, message.id)
 
 
 class RuleSafety:

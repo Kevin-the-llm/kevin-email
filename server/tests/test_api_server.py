@@ -436,8 +436,26 @@ class SettingsTest(ApiCase, unittest.TestCase):
         good = {"background_reading": True, "spam_protection": True, "briefing": True,
                 "briefing_time": "08:00", "theme": "system"}
         for bad in (dict(good, briefing_time="25:00"), dict(good, theme="pink"),
-                    dict(good, briefing="yes"), {}):
+                    dict(good, briefing="yes"), dict(good, spam_level="loose"), {}):
             self.assertEqual(self.call("PUT", "/v1/settings", bad)[0], 400)
+
+    def test_spam_level(self):
+        body = self.call("GET", "/v1/settings")[1]
+        self.assertEqual((body["spam_level"], body["spam_protection"]), ("normal", True))
+        body["spam_level"] = "off"
+        code, saved, _, _ = self.call("PUT", "/v1/settings", body)
+        check(self, "/v1/settings", "PUT", code, saved)
+        self.assertEqual((saved["spam_level"], saved["spam_protection"]), ("off", False))
+
+    def test_an_older_app_switch_keeps_the_level(self):
+        body = self.call("GET", "/v1/settings")[1]
+        self.call("PUT", "/v1/settings", dict(body, spam_level="relaxed"))
+        older_app = {"background_reading": True, "spam_protection": True, "briefing": True,
+                     "briefing_time": "08:00", "theme": "system"}
+        self.assertEqual(self.call("PUT", "/v1/settings", older_app)[1]["spam_level"], "relaxed")
+        switched_off = dict(older_app, spam_protection=False)
+        self.assertEqual(self.call("PUT", "/v1/settings", switched_off)[1]["spam_level"], "off")
+        self.assertEqual(self.call("PUT", "/v1/settings", older_app)[1]["spam_level"], "normal")
 
 
 class ConnectionTest(ApiCase, unittest.TestCase):

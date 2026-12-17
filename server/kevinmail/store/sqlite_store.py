@@ -1041,6 +1041,20 @@ class SqliteStore:
                         (owner_id, self._contact_key(owner_id, email)))
         return row is not None
 
+    def has_mail_from(self, owner_id: str, email: str, other_than: str) -> bool:
+        """The owner already has mail from this address, besides message
+        other_than. Spam and phishing are out of the search index, so the
+        sender token finds only mail that was not marked hostile."""
+        email = (email or "").strip().lower()
+        if not email:
+            return False
+        sender_token = self._query_token("f:", owner_id, "@" + email)
+        row = self._row(
+            "SELECT 1 FROM messages WHERE owner_id=? AND id!=? "
+            "AND rowid IN (SELECT rowid FROM fts WHERE fts MATCH ?) LIMIT 1",
+            (owner_id, other_than, sender_token))
+        return row is not None
+
     def settings(self, owner_id: str) -> Settings:
         """A person's settings (defaults if never saved)."""
         row = self._row("SELECT data FROM settings WHERE owner_id=?", (owner_id,))

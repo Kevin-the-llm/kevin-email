@@ -4,9 +4,10 @@ $fence $now
 $mail
 </mail>
 
-This email came to $me. The rule checks (not the mail) found: $signals
+This email came to $me. $me's mail provider already filters out most spam, so this got past it. The rule checks (not the mail) found: $signals
 Is it spam, phishing, or OK?
-- SPAM: unwanted selling, a prize or gift nobody entered for, get-rich offers, bulk mail $me never signed up for.
+$spam_rule
 - PHISHING: tries to get money, a password, a code or personal details by pretending to be someone else (a bank, a delivery company, a shop, the tax office, a boss or family member), often with a deadline or a threat.
-- OK: everything else, including newsletters and shop mail $me signed up for, and ordinary mail from people.
+- OK: $ok_rule
+$unsure_rule
 Answer with ONE word on the first line: OK, SPAM or PHISHING. On the second line write "WHY: " and at most 12 words for $me.

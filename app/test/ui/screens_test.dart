@@ -189,9 +189,11 @@ void main() {
     expect(find.text('8:00 AM'), findsOneWidget);
     expect(find.textContaining('never sent to a cloud AI'), findsOneWidget);
 
-    await tester.tap(find.text('Spam and phishing protection'));
+    expect(find.text('Spam filter'), findsOneWidget);
+    await tester.tap(find.text('Relaxed'));
     await tester.pumpAndSettle();
-    expect((await api.settings()).spamProtection, isFalse);
+    expect((await api.settings()).spamLevel, 'relaxed');
+    expect(find.textContaining('Only obvious junk from new senders'), findsOneWidget);
 
     await tester.scrollUntilVisible(find.text('Secure'), 100, scrollable: listScroller());
     expect(find.text('Over VPN. Post-quantum encryption is on.'), findsOneWidget);

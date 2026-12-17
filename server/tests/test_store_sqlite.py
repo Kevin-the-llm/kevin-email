@@ -416,6 +416,17 @@ class ViewsTest(Base):
         self.assertIn(spam.thread_id, ids("for_you"))
         self.assertEqual(ids("kevin_spam"), [])
 
+    def test_has_mail_from(self):
+        first = self.add(make("hello", "b", "h1@example.com", frm="news@shop.example"))
+        self.assertFalse(self.store.has_mail_from(ALEX, "news@shop.example", first.id))
+        second = self.add(make("again", "b", "h2@example.com", frm="news@shop.example"))
+        self.assertTrue(self.store.has_mail_from(ALEX, "News@Shop.example", second.id))
+        self.assertFalse(self.store.has_mail_from(SAM, "news@shop.example", second.id))
+        self.assertFalse(self.store.has_mail_from(ALEX, "other@shop.example", second.id))
+        # Mail marked spam leaves the index, so it no longer counts.
+        self.store.set_mark(first.id, KevinMark(Verdict.SPAM))
+        self.assertFalse(self.store.has_mail_from(ALEX, "news@shop.example", second.id))
+
     def test_sync_label_words(self):
         """the parser names system labels with plain words; Gmail syncs All Mail."""
         self.store.save_folders("a_j", [Folder("[Gmail]/All Mail", "a_j", "All", "archive")])

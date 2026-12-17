@@ -7,7 +7,8 @@ never waits on Kevin. The job:
   1. Safety rules (no AI), always, even with Kevin switched off: a
      phishing mark by the rules alone needs no model.
   2. Settings: background reading off -> rules only, verdict "none", no
-     triage. Spam protection off -> no spam verdict, no move.
+     triage. The spam level picks Kevin's prompt; level off -> Kevin still
+     checks for phishing, but never marks or moves spam.
   3. Kevin's verdict (screen). Skipped for the person's own mail, and for a
      known sender whose domain vouched for it (DMARC pass) with no signal.
   4. The spam rule: SPAM moves the thread to Kevin/Spam through Mailbox.
@@ -64,6 +65,19 @@ def is_really_mine(store: Store, owner_id: str, message: Message, report: Safety
     return rules.auth_passed(message.auth_results)
 
 
+def spam_allowed_by_level(spam_level: str, mark: KevinMark) -> KevinMark:
+    """Kevin's mark, with a SPAM verdict the person's spam level does not
+    allow turned into OK. Off allows none; relaxed only from a first-time
+    sender. Phishing marks are never changed."""
+    if mark.verdict != Verdict.SPAM:
+        return mark
+    if spam_level == "off":
+        return KevinMark(Verdict.OK, "", list(mark.signals))
+    if spam_level == "relaxed" and Signal.FIRST_TIME_SENDER not in mark.signals:
+        return KevinMark(Verdict.OK, "", list(mark.signals))
+    return mark
+
+
 class NewMail:
     """Build once in main.py; pass `.hook` to the sync loop."""
 
@@ -112,7 +126,7 @@ class NewMail:
                 self._set_triage(owner_id, message, Triage(Priority.CAN_WAIT, "You wrote last"))
             return mark
 
-        if not settings.background_reading or not settings.spam_protection:
+        if not settings.background_reading:
             if rule_phish:
                 mark = self.kevin_free_phishing(report)
             else:
@@ -125,7 +139,8 @@ class NewMail:
         if self._vouched(owner_id, message, report):
             mark = KevinMark(Verdict.OK, "", list(report.signals))
         else:
-            mark = self.kevin.screen(owner_id, message, report)
+            mark = self.kevin.screen(owner_id, message, report, settings.spam_level)
+        mark = spam_allowed_by_level(settings.spam_level, mark)
         self._set_mark(owner_id, message, mark)
         self.meter.inc("kevinmail_spam_verdict_total", verdict=mark.verdict.value)
 

@@ -9,7 +9,7 @@ from __future__ import annotations
 import datetime as dt
 import re
 
-from ..models import Address, Outgoing, ProviderKind, Settings
+from ..models import SPAM_LEVELS, Address, Outgoing, ProviderKind, Settings
 
 
 class Bad(ValueError):
@@ -161,15 +161,29 @@ def outgoing(body) -> Outgoing:
 _TIME = re.compile(r"^([01][0-9]|2[0-3]):[0-5][0-9]$")
 
 
-def settings(body) -> Settings:
+def settings(body, current: Settings) -> Settings:
+    """New settings from a PUT body. current is what is saved now, for apps
+    older than spam levels, which send only the spam_protection switch."""
     b = obj(body)
     t = string(b, "briefing_time", max_len=5)
     if not _TIME.fullmatch(t):
         raise Bad("briefing_time must be like 08:00")
     return Settings(background_reading=boolean(b, "background_reading"),
-                    spam_protection=boolean(b, "spam_protection"),
+                    spam_level=spam_level(b, current),
                     briefing=boolean(b, "briefing"), briefing_time=t,
                     theme=string(b, "theme", allowed=("system", "light", "dark")))
+
+
+def spam_level(b: dict, current: Settings) -> str:
+    """spam_level when the app sends it. From an older app's switch: off is
+    "off", and on keeps the saved level (or "normal" if that was off)."""
+    if "spam_level" in b:
+        return string(b, "spam_level", allowed=SPAM_LEVELS)
+    if not boolean(b, "spam_protection"):
+        return "off"
+    if current.spam_level == "off":
+        return "normal"
+    return current.spam_level
 
 
 THREAD_ACTIONS = ("archive", "trash", "star", "unstar", "read", "unread",

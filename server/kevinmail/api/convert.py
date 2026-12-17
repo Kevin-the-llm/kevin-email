@@ -137,7 +137,10 @@ def thread(t: Thread, marks: dict[str, KevinMark], kevin_summary: dict | None,
 
 def settings(s: Settings) -> dict:
     return {"background_reading": s.background_reading,
-            "spam_protection": s.spam_protection, "briefing": s.briefing,
+            "spam_level": s.spam_level,
+            # For apps older than spam levels, which show one switch.
+            "spam_protection": s.spam_level != "off",
+            "briefing": s.briefing,
             "briefing_time": s.briefing_time, "theme": s.theme}
 
 

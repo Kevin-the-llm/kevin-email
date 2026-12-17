@@ -47,7 +47,7 @@ class FakeMailApi implements MailApi {
   ];
   Settings _settings = const Settings(
     backgroundReading: true,
-    spamProtection: true,
+    spamLevel: 'normal',
     briefing: true,
     briefingTime: '08:00',
     theme: 'system',

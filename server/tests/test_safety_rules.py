@@ -14,7 +14,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from kevinmail.fakes import FakeStore, fake_account  # noqa: E402
 from kevinmail.kevin import evalmail  # noqa: E402
 from kevinmail.kevin.meter import RecordingMeter  # noqa: E402
-from kevinmail.models import Address, Link, Signal  # noqa: E402
+from kevinmail.models import Address, KevinMark, Link, Signal, Verdict  # noqa: E402
 from kevinmail.safety import RuleSafety, rules, rules_say_phishing  # noqa: E402
 
 OWNER = "u_alex"
@@ -167,6 +167,22 @@ class RuleSafetyOnTestMail(unittest.TestCase):
         self.assertNotIn(Signal.FIRST_TIME_SENDER, self.check(m).signals)
         m = evalmail.from_parts(from_="new@example.org", subject="hello", text="hi")
         self.assertIn(Signal.FIRST_TIME_SENDER, self.check(m).signals)
+
+    def test_not_a_first_time_sender_once_mail_has_come_from_them(self):
+        earlier = evalmail.from_parts(from_="News <news@shop.example>", subject="May", text="hi")
+        self.store.upsert_message(mock.Mock(folder_id="INBOX", uid=1), earlier)
+        self.assertIn(Signal.FIRST_TIME_SENDER, self.check(earlier).signals)
+        later = evalmail.from_parts(from_="News <news@shop.example>", subject="June", text="hi")
+        self.store.upsert_message(mock.Mock(folder_id="INBOX", uid=2), later)
+        self.assertNotIn(Signal.FIRST_TIME_SENDER, self.check(later).signals)
+
+    def test_earlier_spam_does_not_make_a_sender_known(self):
+        earlier = evalmail.from_parts(from_="win@prize.example.biz", subject="Won", text="hi")
+        self.store.upsert_message(mock.Mock(folder_id="INBOX", uid=1), earlier)
+        self.store.set_mark(earlier.id, KevinMark(Verdict.SPAM))
+        later = evalmail.from_parts(from_="win@prize.example.biz", subject="Won again", text="hi")
+        self.store.upsert_message(mock.Mock(folder_id="INBOX", uid=2), later)
+        self.assertIn(Signal.FIRST_TIME_SENDER, self.check(later).signals)
 
     def test_without_a_parser_report_body_html_is_read(self):
         """Until Message.hidden lands, hidden text left in body_html still counts."""

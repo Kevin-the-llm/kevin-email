@@ -85,11 +85,11 @@ class _SettingsViewState extends State<SettingsView> {
     widget.onSettings?.call(saved);
   }
 
-  Settings _with({bool? backgroundReading, bool? spamProtection, bool? briefing, String? briefingTime, String? theme}) {
+  Settings _with({bool? backgroundReading, String? spamLevel, bool? briefing, String? briefingTime, String? theme}) {
     final s = _s!;
     return Settings(
       backgroundReading: backgroundReading ?? s.backgroundReading,
-      spamProtection: spamProtection ?? s.spamProtection,
+      spamLevel: spamLevel ?? s.spamLevel,
       briefing: briefing ?? s.briefing,
       briefingTime: briefingTime ?? s.briefingTime,
       theme: theme ?? s.theme,
@@ -196,12 +196,7 @@ class _SettingsViewState extends State<SettingsView> {
                         s.backgroundReading,
                         (v) => _save(_with(backgroundReading: v)),
                       ),
-                      _switch(
-                        'Spam and phishing protection',
-                        'Moves spam to Kevin/Spam. Never deletes.',
-                        s.spamProtection,
-                        (v) => _save(_with(spamProtection: v)),
-                      ),
+                      _spamLevelRow(s.spamLevel),
                       if (widget.onlyNeedsYou != null) _notifyRow(widget.onlyNeedsYou!),
                       _row(
                         title: 'Daily briefing',
@@ -318,6 +313,36 @@ class _SettingsViewState extends State<SettingsView> {
     ),
   );
 
+  /// Four levels don't fit beside the title on a phone, so the picker sits under it.
+  Widget _spamLevelRow(String level) {
+    final p = context.mail;
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text('Spam filter', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: p.ink)),
+          Text(spamLevelHelp(level), style: TextStyle(fontSize: 12.5, color: p.soft)),
+          const SizedBox(height: 8),
+          SizedBox(
+            width: double.infinity,
+            child: SegmentedButton<String>(
+              showSelectedIcon: false,
+              segments: const [
+                ButtonSegment(value: 'off', label: Text('Off')),
+                ButtonSegment(value: 'relaxed', label: Text('Relaxed')),
+                ButtonSegment(value: 'normal', label: Text('Normal')),
+                ButtonSegment(value: 'strict', label: Text('Strict')),
+              ],
+              selected: {level},
+              onSelectionChanged: (v) => _save(_with(spamLevel: v.first)),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   /// Kept on this phone, not at home: each phone can ring differently.
   Widget _notifyRow(ValueNotifier<bool> onlyNeedsYou) => ValueListenableBuilder<bool>(
     valueListenable: onlyNeedsYou,
@@ -385,5 +410,19 @@ class _SettingsViewState extends State<SettingsView> {
         trailing: Pill(pill, kind: kind),
       ),
     );
+  }
+}
+
+/// What each spam level does, shown under the picker.
+String spamLevelHelp(String level) {
+  switch (level) {
+    case 'off':
+      return 'Spam stays in your Inbox. Kevin still warns you about phishing.';
+    case 'relaxed':
+      return 'Only obvious junk from new senders goes to Kevin/Spam. Phishing warnings stay on.';
+    case 'strict':
+      return 'Also moves marketing and cold sales pitches. Check Kevin/Spam now and then.';
+    default:
+      return 'Moves unwanted selling and junk to Kevin/Spam. Never deletes.';
   }
 }

@@ -40,6 +40,45 @@ TAP_TIMEOUT_S = 90
 BACKGROUND_TIMEOUT_S = 180
 
 
+# The spam part of the screen prompt for each spam level. PHISHING is asked
+# the same way at every level, "off" included.
+SPAM_RULES = {
+    "off": "- SPAM: not used. Answer OK for anything that is not phishing.",
+    "relaxed": "- SPAM: only obvious junk from a stranger: a prize or gift nobody entered for, "
+               "get-rich offers, pills, adult content.",
+    "normal": "- SPAM: unwanted selling, a prize or gift nobody entered for, get-rich offers, "
+              "bulk mail $me never signed up for.",
+    "strict": "- SPAM: unwanted selling, a prize or gift nobody entered for, get-rich offers, "
+              "bulk mail $me never signed up for, and cold sales or marketing pitches.",
+}
+OK_RULES = {
+    "off": "everything that is not phishing.",
+    "relaxed": "everything else, including newsletters, shop and school mail, adverts from "
+               "companies $me has dealt with, and ordinary mail from people.",
+    "normal": "everything else, including newsletters and shop mail $me signed up for, "
+              "and ordinary mail from people.",
+    "strict": "newsletters and shop mail $me clearly signed up for, and ordinary mail from people.",
+}
+UNSURE_RULES = {
+    "off": "Never answer SPAM.",
+    "relaxed": "If you are unsure between SPAM and OK, answer OK.",
+    "normal": "If you are unsure between SPAM and OK, answer OK.",
+    "strict": "If you are unsure between SPAM and OK, answer SPAM.",
+}
+
+
+def screen_prompt(level: str, now: str, mail: str, signals: str) -> str:
+    """The screen prompt for one spam level (unknown levels read as normal)."""
+    if level not in SPAM_RULES:
+        level = "normal"
+    rules_for_level = {
+        "spam_rule": SPAM_RULES[level].replace("$me", prompts.ME),
+        "ok_rule": OK_RULES[level].replace("$me", prompts.ME),
+        "unsure_rule": UNSURE_RULES[level],
+    }
+    return prompts.fill("screen", now=now, mail=mail, signals=signals, **rules_for_level)
+
+
 class KevinRefused(KevinBusy):
     """Kevin answered, but not in a form that can be used."""
 
@@ -188,7 +227,8 @@ class MailKevin:
 
     # ---- background (the hook calls these from inside the GPU line) -------------
 
-    def screen(self, owner_id: str, message: Message, report: SafetyReport) -> KevinMark:
+    def screen(self, owner_id: str, message: Message, report: SafetyReport,
+               spam_level: str = "normal") -> KevinMark:
         signals = list(report.signals)
         if report.quarantined:
             return quarantine_mark(signals)
@@ -196,8 +236,7 @@ class MailKevin:
             return KevinMark(Verdict.PHISHING, rules_reason(signals), signals)
         block = prompts.mail_block([(message, report)], self._me(owner_id, [(message, report)]),
                                    with_headers=True)
-        prompt = prompts.fill("screen", now=self._now(), mail=block,
-                              signals=prompts.signal_words(signals))
+        prompt = screen_prompt(spam_level, self._now(), block, prompts.signal_words(signals))
         verdict, why = self._ask("screen", prompt, guard.parse_verdict, tap=False)
         log("kevin_screen", message=hid(message.id), verdict=verdict.value)
         return KevinMark(verdict, why, signals)
