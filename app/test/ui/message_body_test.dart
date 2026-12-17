@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kevinmail/data/fake_mail_api.dart';
+import 'package:kevinmail/data/mail_api.dart';
 import 'package:kevinmail/data/models.dart';
 import 'package:kevinmail/ui/look.dart';
 import 'package:kevinmail/ui/message_body.dart';
@@ -31,6 +32,12 @@ Message mail({Verdict verdict = Verdict.ok, bool showImages = false, bool verifi
       labels: const ['INBOX'],
       kevin: KevinMark(verdict: verdict),
     );
+
+/// A home server that can't get any picture.
+class NoPicturesApi extends FakeMailApi {
+  @override
+  Future<MailImage> messageImage(String messageId, int index) async => throw const MailRefused('no');
+}
 
 Future<void> pumpBody(WidgetTester tester, FakeMailApi api, Message message) async {
   await tester.pumpWidget(MaterialApp(
@@ -85,5 +92,11 @@ void main() {
     await tester.tap(find.text('Show images'));
     await tester.pumpAndSettle();
     expect(find.textContaining('Always show'), findsNothing);
+  });
+
+  testWidgets('pictures that fail say so, even for an always-show sender', (tester) async {
+    await pumpBody(tester, NoPicturesApi(), mail(showImages: true));
+    expect(find.text("Some pictures couldn't be loaded."), findsOneWidget);
+    expect(find.text('Stop'), findsOneWidget);
   });
 }

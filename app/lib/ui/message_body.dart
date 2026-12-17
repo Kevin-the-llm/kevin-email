@@ -156,7 +156,6 @@ class _MessageBodyState extends State<MessageBody> {
 
   Widget _shownRow(BuildContext context) {
     var words = 'Pictures shown through your home server.';
-    if (_somePicturesFailed) words = "Some pictures couldn't be loaded.";
     Widget? button;
     if (_alwaysFromSender) {
       words = 'Pictures from this sender always show.';
@@ -165,6 +164,8 @@ class _MessageBodyState extends State<MessageBody> {
       final name = _message.from.shown.split(' ').first;
       button = TextButton(onPressed: () => _setAlways(true), child: Text('Always show from $name'));
     }
+    // A failure matters more than the always-show note, so it wins.
+    if (_somePicturesFailed) words = "Some pictures couldn't be loaded.";
     if (_alwaysProblem != null) words = _alwaysProblem!;
     return _barRow(context, Icons.image_outlined, words, button);
   }

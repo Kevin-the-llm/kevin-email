@@ -1,6 +1,7 @@
 package io.github.kevin_the_llm.kevinmail
 
 import android.content.Context
+import android.graphics.Canvas
 import android.view.View
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
@@ -18,15 +19,18 @@ import java.io.ByteArrayInputStream
  * A message's HTML (lib/ui/mail_html.dart), drawn by a WebView with every
  * door shut: no JavaScript, no network, no files, no links. Its pictures are
  * already data: URLs, so nothing needs to load. It tells Dart the page's
- * height, so the thread scrolls as one list.
+ * height, so the thread scrolls as one list: after every draw where it
+ * changed, because the page is often not laid out yet when it finishes
+ * loading (contentHeight is still 0 then).
  */
 class MailHtmlView(
     context: Context, viewId: Int, messenger: BinaryMessenger, html: String,
 ) : PlatformView {
 
     private val channel = MethodChannel(messenger, "$VIEW_TYPE/$viewId")
-    private val webView = WebView(context)
+    private val webView = MeasuredWebView(context)
     private var disposed = false
+    private var reportedHeight = 0
 
     init {
         lockDown(webView.settings)
@@ -54,10 +58,21 @@ class MailHtmlView(
         settings.setSupportZoom(false)
     }
 
-    /** contentHeight is in CSS pixels, which are Flutter's logical pixels. */
+    /** Tells Dart the page height when it changed. contentHeight is in CSS
+     * pixels, which are Flutter's logical pixels. */
     private fun reportHeight() {
-        if (disposed) return
-        channel.invokeMethod("height", webView.contentHeight.toDouble())
+        val height = webView.contentHeight
+        if (disposed || height <= 0 || height == reportedHeight) return
+        reportedHeight = height
+        channel.invokeMethod("height", height.toDouble())
+    }
+
+    /** A WebView that measures its page each time it draws. */
+    private inner class MeasuredWebView(context: Context) : WebView(context) {
+        override fun onDraw(canvas: Canvas) {
+            super.onDraw(canvas)
+            reportHeight()
+        }
     }
 
     private inner class LockedClient : WebViewClient() {
@@ -74,7 +89,7 @@ class MailHtmlView(
 
         override fun onPageFinished(view: WebView, url: String?) {
             reportHeight()
-            // Big pictures can still be laying out; measure again once they are.
+            // In case nothing draws again after the layout settles.
             view.postDelayed({ reportHeight() }, LAYOUT_SETTLE_MS)
         }
     }
