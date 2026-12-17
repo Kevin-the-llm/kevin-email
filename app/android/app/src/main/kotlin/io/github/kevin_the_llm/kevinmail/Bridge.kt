@@ -36,6 +36,12 @@ class Bridge(private val context: Context, messenger: BinaryMessenger) :
     private var pendingThread: String? = null
     private var pendingAsk: MethodChannel.Result? = null
 
+    /** Button presses that came before Dart could carry them out. */
+    private class WaitingAction(val arguments: Map<String, Any?>, val done: () -> Unit) {
+        var dropped = false
+    }
+    private val waitingActions = mutableListOf<WaitingAction>()
+
     init {
         channel.setMethodCallHandler(this)
     }
@@ -68,9 +74,12 @@ class Bridge(private val context: Context, messenger: BinaryMessenger) :
             "notify" -> {
                 notifier.show(call.argument<String>("thread")!!,
                     call.argument<String>("title") ?: "", call.argument<String>("text") ?: "",
-                    call.argument<ByteArray>("logo"), call.argument<String>("letter"))
+                    call.argument<ByteArray>("logo"), call.argument<String>("letter"),
+                    call.argument<List<String>>("actions") ?: emptyList(),
+                    call.argument<Boolean>("quiet") == true)
                 result.success(null)
             }
+            "notificationActionsReady" -> { sendWaitingActions(); result.success(null) }
             "cancelNotify" -> {
                 notifier.cancel(call.argument<String>("thread")!!)
                 result.success(null)
@@ -109,6 +118,45 @@ class Bridge(private val context: Context, messenger: BinaryMessenger) :
             override fun error(code: String, message: String?, details: Any?) {}
             override fun notImplemented() {}
         })
+    }
+
+    /**
+     * A press on a notification's button, for Dart to carry out. [done] runs
+     * once Dart has. While Dart is still starting, the press waits for
+     * notificationActionsReady. Returns a call that drops a press still
+     * waiting, so one the person was told failed never runs hours later.
+     */
+    fun notificationAction(thread: String, action: String, replyText: String?, done: () -> Unit): () -> Unit {
+        val press = WaitingAction(mapOf("thread" to thread, "action" to action, "text" to replyText), done)
+        send(press)
+        return {
+            press.dropped = true
+            waitingActions.remove(press)
+        }
+    }
+
+    private fun send(press: WaitingAction) {
+        channel.invokeMethod("notificationAction", press.arguments, object : MethodChannel.Result {
+            override fun success(result: Any?) {
+                if (result == true) press.done() else keepWaiting(press)
+            }
+            override fun error(code: String, message: String?, details: Any?) {
+                Log.w(TAG, "notification action failed in Dart")
+                press.done()
+            }
+            override fun notImplemented() { keepWaiting(press) }
+        })
+    }
+
+    /** Keep [press] for notificationActionsReady, unless it was dropped. */
+    private fun keepWaiting(press: WaitingAction) {
+        if (!press.dropped) waitingActions.add(press)
+    }
+
+    private fun sendWaitingActions() {
+        val presses = waitingActions.toList()
+        waitingActions.clear()
+        for (press in presses) send(press)
     }
 
     /** The screen is going away: a permission question can't be answered. */

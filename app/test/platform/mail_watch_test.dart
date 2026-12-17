@@ -11,12 +11,21 @@ import 'package:kevinmail/platform/notifier.dart';
 class _Notes implements MailNotifier {
   final shown = <(String, String, String)>[];
   final pictures = <(Uint8List?, String?)>[];
+  final buttons = <List<String>>[];
   final cancelled = <String>[];
   @override
-  Future<void> show(
-      {required String threadId, required String title, required String text, Uint8List? logo, String? letter}) async {
+  Future<void> show({
+    required String threadId,
+    required String title,
+    required String text,
+    Uint8List? logo,
+    String? letter,
+    List<String> actions = allActions,
+    bool quiet = false,
+  }) async {
     shown.add((threadId, title, text));
     pictures.add((logo, letter));
+    buttons.add(actions);
   }
   @override
   Future<void> cancel(String threadId) async => cancelled.add(threadId);
@@ -189,6 +198,10 @@ void main() {
     api.live.add(_e('mark.updated', 'bank', const KevinMark(verdict: Verdict.phishing)));
     await _settle();
     expect(notes.shown.map((n) => n.$2), ['Dana', 'Kevin: this may be phishing']);
+    expect(notes.buttons, [
+      ['archive', 'read', 'reply'],
+      ['archive', 'read'],
+    ], reason: 'the phishing warning has no Reply button');
 
     api.live.add(_e('thread.updated', 'bank'));
     await _settle();

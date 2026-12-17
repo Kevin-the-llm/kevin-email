@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The Archive button on a notification: a box with its lid. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M3,4h18v4h-18zM4,9h16v10a1,1 0,0 1,-1 1h-14a1,1 0,0 1,-1 -1zM9,11v2h6v-2z" />
+</vector>
