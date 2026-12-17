@@ -255,28 +255,43 @@ class Thread {
       );
 }
 
+/// How readily Kevin calls mail spam. Phishing checks run at every level.
+const spamLevels = ['off', 'relaxed', 'normal', 'strict'];
+
 class Settings {
   const Settings({
     required this.backgroundReading,
-    required this.spamProtection,
+    required this.spamLevel,
     required this.briefing,
     required this.briefingTime,
     required this.theme,
   });
-  final bool backgroundReading, spamProtection, briefing;
+  final bool backgroundReading, briefing;
+  final String spamLevel; // off | relaxed | normal | strict
   final String briefingTime; // "08:00"
   final String theme; // system | light | dark
 
   factory Settings.fromJson(Map<String, dynamic> j) => Settings(
         backgroundReading: j['background_reading'] as bool,
-        spamProtection: j['spam_protection'] as bool,
+        spamLevel: _spamLevelFromJson(j),
         briefing: j['briefing'] as bool,
         briefingTime: j['briefing_time'] as String,
         theme: j['theme'] as String,
       );
+
+  /// A server older than spam levels sends only the on/off switch.
+  static String _spamLevelFromJson(Map<String, dynamic> j) {
+    final level = j['spam_level'];
+    if (level is String && spamLevels.contains(level)) return level;
+    final switchedOn = j['spam_protection'] as bool? ?? true;
+    return switchedOn ? 'normal' : 'off';
+  }
+
   Map<String, dynamic> toJson() => {
         'background_reading': backgroundReading,
-        'spam_protection': spamProtection,
+        'spam_level': spamLevel,
+        // An older server reads only this switch.
+        'spam_protection': spamLevel != 'off',
         'briefing': briefing,
         'briefing_time': briefingTime,
         'theme': theme,

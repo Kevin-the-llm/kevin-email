@@ -119,7 +119,7 @@ void main() {
     await api.saveSettings(
       const Settings(
         backgroundReading: true,
-        spamProtection: true,
+        spamLevel: 'normal',
         briefing: true,
         briefingTime: '08:00',
         theme: 'dark',

@@ -107,4 +107,7 @@ def settings(data: dict) -> Settings:
     for name, value in data.items():
         if name in known:
             values[name] = value
+    # Saved before spam levels existed: the old switch turned off is "off".
+    if "spam_level" not in data and data.get("spam_protection") is False:
+        values["spam_level"] = "off"
     return Settings(**values)

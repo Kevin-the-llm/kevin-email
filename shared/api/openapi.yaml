@@ -1002,7 +1002,18 @@ components:
       required: [background_reading, spam_protection, briefing, briefing_time, theme]
       properties:
         background_reading: {type: boolean}
-        spam_protection: {type: boolean}
+        spam_protection:
+          type: boolean
+          description: >
+            The switch of apps older than spam_level. The server always sends
+            it (false only when spam_level is off). Sent without spam_level,
+            false sets off and true keeps the saved level (normal if it was off).
+        spam_level:
+          type: string
+          enum: ["off", relaxed, normal, strict]
+          description: >
+            How readily Kevin calls mail spam. Phishing checks run at every
+            level. Always sent by the server; older servers leave it out.
         briefing: {type: boolean}
         briefing_time: {type: string, pattern: "^([01][0-9]|2[0-3]):[0-5][0-9]$", example: "08:00"}
         theme: {type: string, enum: [system, light, dark]}
