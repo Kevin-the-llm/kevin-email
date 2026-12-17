@@ -67,7 +67,8 @@ class Bridge(private val context: Context, messenger: BinaryMessenger) :
             "boxClear" -> off(result) { vault.boxClear(); null }
             "notify" -> {
                 notifier.show(call.argument<String>("thread")!!,
-                    call.argument<String>("title") ?: "", call.argument<String>("text") ?: "")
+                    call.argument<String>("title") ?: "", call.argument<String>("text") ?: "",
+                    call.argument<ByteArray>("logo"), call.argument<String>("letter"))
                 result.success(null)
             }
             "cancelNotify" -> {

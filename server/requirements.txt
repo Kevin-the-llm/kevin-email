@@ -4,3 +4,8 @@
 # AES-256-GCM and HKDF for the encrypted store. Python's standard
 # library has no AES. Pinned; osv-scanner watches it.
 cryptography==51.0.1
+
+# Sender logos (logos/). The standard library can't read TXT records, and
+# can't draw SVG; resvg is a memory-safe Rust renderer that fetches nothing.
+dnspython==2.9.2
+resvg-py==0.5.0

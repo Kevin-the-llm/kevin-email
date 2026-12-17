@@ -177,6 +177,21 @@ class HttpMailApi implements MailApi {
     }
   }
 
+  @override
+  Future<Uint8List?> senderLogo(String threadId) async {
+    // A notification waits for this, so a slow answer means no logo.
+    try {
+      final body = await _call('GET', '/v1/threads/${_id(threadId)}/sender-logo',
+          timeout: const Duration(seconds: 5));
+      final png = _obj(body)['png'];
+      if (png is! String) return null;
+      return base64Decode(png);
+    } catch (_) {
+      _count('logo_failed');
+      return null;
+    }
+  }
+
   /// The kept first page of [view], with no call home. For showing the
   /// inbox at once, before [threads] answers.
   Future<ThreadPage?> keptThreads(MailView view, {String? account}) async {

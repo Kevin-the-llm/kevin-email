@@ -3,6 +3,8 @@
 // SHARED CONTRACT. One method per call in shared/api/openapi.yaml that the
 // screens need. HttpMailApi implements it over HTTPS to the mail service;
 // FakeMailApi stands in for it in widget tests.
+import 'dart:typed_data';
+
 import 'models.dart';
 
 /// Kevin could not answer right now (the API's 503). Show "Kevin is busy".
@@ -35,6 +37,10 @@ enum MailView { forYou, inbox, archived, all, unread, starred, sent, drafts, kev
 abstract class MailApi {
   Future<ThreadPage> threads(MailView view, {String? account, String? cursor});
   Future<Thread> thread(String threadId);
+
+  /// The newest sender's brand logo as PNG bytes, for the notification.
+  /// Null when the sender has no verified logo or home can't say.
+  Future<Uint8List?> senderLogo(String threadId);
 
   /// archive, trash, star, unstar, read, unread, move, add_label, remove_label.
   Future<ThreadSummary> act(String threadId, String action, {String? label});

@@ -174,6 +174,24 @@ paths:
         "503": {$ref: "#/components/responses/LoginCheckDown"}
         "404": {$ref: "#/components/responses/NotFound"}
 
+  /v1/threads/{threadId}/sender-logo:
+    parameters:
+      - {$ref: "#/components/parameters/ThreadId"}
+    get:
+      summary: >
+        The newest sender's brand logo (BIMI), for the new-mail notification.
+        Only when the sender passed DMARC and holds a Verified Mark Certificate;
+        png is null otherwise, and the app draws a letter instead.
+      responses:
+        "200":
+          description: The logo as a 192x192 PNG, or null.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/SenderLogo"}
+        "401": {$ref: "#/components/responses/SignIn"}
+        "503": {$ref: "#/components/responses/LoginCheckDown"}
+        "404": {$ref: "#/components/responses/NotFound"}
+
   /v1/threads/{threadId}/actions:
     parameters:
       - {$ref: "#/components/parameters/ThreadId"}
@@ -752,6 +770,15 @@ components:
         tls_group: {type: string, example: X25519MLKEM768}
         post_quantum: {type: boolean}
         via: {type: string, enum: [home, vpn]}
+
+    SenderLogo:
+      type: object
+      required: [png]
+      properties:
+        png:
+          type: string
+          nullable: true
+          description: Base64 PNG, 192x192, the logo on white. Null for no logo.
 
     ProviderKind:
       type: string

@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kevinmail/data/fake_mail_api.dart';
@@ -9,10 +10,14 @@ import 'package:kevinmail/platform/notifier.dart';
 
 class _Notes implements MailNotifier {
   final shown = <(String, String, String)>[];
+  final pictures = <(Uint8List?, String?)>[];
   final cancelled = <String>[];
   @override
-  Future<void> show({required String threadId, required String title, required String text}) async =>
-      shown.add((threadId, title, text));
+  Future<void> show(
+      {required String threadId, required String title, required String text, Uint8List? logo, String? letter}) async {
+    shown.add((threadId, title, text));
+    pictures.add((logo, letter));
+  }
   @override
   Future<void> cancel(String threadId) async => cancelled.add(threadId);
   @override
@@ -38,6 +43,13 @@ ThreadSummary _t(String id, {Priority p = Priority.needsYou, Verdict v = Verdict
 class _Api extends FakeMailApi {
   List<ThreadSummary> page = [];
   final views = <MailView>[];
+  final logos = <String, Uint8List>{};
+  final logoAsks = <String>[];
+  @override
+  Future<Uint8List?> senderLogo(String threadId) async {
+    logoAsks.add(threadId);
+    return logos[threadId];
+  }
   final live = StreamController<MailEvent>.broadcast();
   @override
   Future<ThreadPage> threads(MailView view, {String? account, String? cursor}) async {
@@ -221,5 +233,28 @@ void main() {
     await Future<void>.delayed(Duration.zero);
     expect(out, isTrue);
     expect(watch.running, isFalse);
+  });
+
+  test('the picture is the sender logo, else their first letter', () async {
+    final api = _Api();
+    final logo = Uint8List.fromList([0x89, 0x50, 0x4e, 0x47]);
+    api.logos['brand'] = logo;
+    final notes = _Notes();
+    final watch = MailWatch(api: api, notifier: notes, settle: Duration.zero);
+    await watch.start();
+    api.page = [_t('brand'), _t('friend'), _t('fish', v: Verdict.phishing)];
+    api.live.add(_e('thread.new', 'brand'));
+    await _settle();
+    expect(notes.pictures, [(logo, 'D'), (null, 'D'), (null, null)]);
+    expect(api.logoAsks, ['brand', 'friend'], reason: 'phishing never shows a brand');
+    await watch.stop();
+  });
+
+  test('first letter is a letter or digit, upper case', () {
+    expect(MailWatch.firstLetter('dana'), 'D');
+    expect(MailWatch.firstLetter('  émile'), 'É');
+    expect(MailWatch.firstLetter('3M'), '3');
+    expect(MailWatch.firstLetter('"Quoted"'), isNull);
+    expect(MailWatch.firstLetter(''), isNull);
   });
 }

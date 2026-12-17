@@ -30,6 +30,18 @@ while it runs it can read every message, as any mail app can. It keeps an
 encrypted copy and index. Kevin reads new mail in the background on your own
 model; nothing goes to a cloud AI.
 
+## Sender logos
+
+Notifications show a brand's logo (BIMI) only when the sender passed DMARC,
+the brand's DMARC policy rejects or quarantines spoofed mail, and the logo
+comes from a Verified Mark Certificate that chains to a mark authority and
+names the sender's domain. So spoofed and lookalike senders get a letter, not
+a brand. The server asks DNS for the record and fetches the certificate from
+the brand's own server (public addresses only); that brand can see that
+someone at home got mail from it, which it knew already. Answers are kept in
+memory only. The phone gets a PNG and never contacts anyone but home.
+Revocation is not checked: a revoked mark keeps its logo until it expires.
+
 ## What it can't protect
 
 - Mail to and from outside people travels as normal email: TLS between mail

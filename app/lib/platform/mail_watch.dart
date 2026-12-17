@@ -11,6 +11,9 @@
 // Kevin's verdict comes later, spam takes the notification down and
 // phishing turns it into the warning. Mail read elsewhere takes it down too.
 //
+// The picture is the sender's brand logo when home found a verified one
+// (BIMI, see server/kevinmail/logos), else the sender's first letter.
+//
 // On Android this runs in the app's one Flutter engine, which MailService.kt
 // keeps alive in the background, so there is one connection and one login.
 import 'dart:async';
@@ -173,9 +176,26 @@ class MailWatch {
       );
     } else {
       final sender = thread.participants.isEmpty ? 'New mail' : thread.participants.first.shown;
-      await notifier.show(threadId: thread.id, title: sender, text: thread.subject);
+      final logo = await api.senderLogo(thread.id);
+      await notifier.show(
+        threadId: thread.id,
+        title: sender,
+        text: thread.subject,
+        logo: logo,
+        letter: firstLetter(sender),
+      );
     }
     _showing[thread.id] = phishing;
+  }
+
+  /// The capital first letter of [name], for the picture when there is no
+  /// logo. Null when the name does not start with a letter or digit.
+  static String? firstLetter(String name) {
+    final trimmed = name.trim();
+    if (trimmed.isEmpty) return null;
+    final first = String.fromCharCode(trimmed.runes.first).toUpperCase();
+    if (!RegExp(r'^[\p{L}\p{N}]$', unicode: true).hasMatch(first)) return null;
+    return first;
   }
 
   Future<void> _takeDown(String threadId) async {
