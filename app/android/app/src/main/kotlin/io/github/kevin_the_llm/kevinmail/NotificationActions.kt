@@ -29,10 +29,12 @@ class NotificationActions : BroadcastReceiver() {
 
         val pending = goAsync()
         val finisher = Finisher(pending)
+        var dropWaiting: () -> Unit = {}
         // Dart answers within its own limits (two 20 s calls and a 5 s one).
         // If it never does, say so instead of leaving a spinner.
         main.postDelayed({
             if (finisher.finish()) {
+                dropWaiting()
                 Log.w(TAG, "notification action got no answer")
                 Notifier(context.applicationContext).show(thread, "Kevin Email didn't answer",
                     "Open Kevin Email to check what happened.", null, null, emptyList(), true)
@@ -46,7 +48,7 @@ class NotificationActions : BroadcastReceiver() {
             finisher.finish()
             return
         }
-        bridge.notificationAction(thread, action, replyText) { finisher.finish() }
+        dropWaiting = bridge.notificationAction(thread, action, replyText) { finisher.finish() }
     }
 
     /** What the person typed in Reply's box, or null. */

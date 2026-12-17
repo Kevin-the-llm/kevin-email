@@ -37,7 +37,9 @@ class Bridge(private val context: Context, messenger: BinaryMessenger) :
     private var pendingAsk: MethodChannel.Result? = null
 
     /** Button presses that came before Dart could carry them out. */
-    private class WaitingAction(val arguments: Map<String, Any?>, val done: () -> Unit)
+    private class WaitingAction(val arguments: Map<String, Any?>, val done: () -> Unit) {
+        var dropped = false
+    }
     private val waitingActions = mutableListOf<WaitingAction>()
 
     init {
@@ -121,24 +123,34 @@ class Bridge(private val context: Context, messenger: BinaryMessenger) :
     /**
      * A press on a notification's button, for Dart to carry out. [done] runs
      * once Dart has. While Dart is still starting, the press waits for
-     * notificationActionsReady.
+     * notificationActionsReady. Returns a call that drops a press still
+     * waiting, so one the person was told failed never runs hours later.
      */
-    fun notificationAction(thread: String, action: String, replyText: String?, done: () -> Unit) {
+    fun notificationAction(thread: String, action: String, replyText: String?, done: () -> Unit): () -> Unit {
         val press = WaitingAction(mapOf("thread" to thread, "action" to action, "text" to replyText), done)
         send(press)
+        return {
+            press.dropped = true
+            waitingActions.remove(press)
+        }
     }
 
     private fun send(press: WaitingAction) {
         channel.invokeMethod("notificationAction", press.arguments, object : MethodChannel.Result {
             override fun success(result: Any?) {
-                if (result == true) press.done() else waitingActions.add(press)
+                if (result == true) press.done() else wait(press)
             }
             override fun error(code: String, message: String?, details: Any?) {
                 Log.w(TAG, "notification action failed in Dart")
                 press.done()
             }
-            override fun notImplemented() { waitingActions.add(press) }
+            override fun notImplemented() { wait(press) }
         })
+    }
+
+    /** Keep [press] for notificationActionsReady, unless it was dropped. */
+    private fun wait(press: WaitingAction) {
+        if (!press.dropped) waitingActions.add(press)
     }
 
     private fun sendWaitingActions() {
