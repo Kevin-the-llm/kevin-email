@@ -27,6 +27,12 @@ class FakeMailApi implements MailApi {
 
   /// What [send] was given, newest last. Tests read it.
   final sent = <Outgoing>[];
+
+  /// Messages whose sender was set to always show pictures. Tests read it.
+  final imageSenders = <String>{};
+
+  /// What [messageImage] was asked for, as "messageId/index". Tests read it.
+  final imagesAsked = <String>[];
   final drafts = <String, Draft>{};
 
   final _events = StreamController<MailEvent>.broadcast();
@@ -341,6 +347,27 @@ class FakeMailApi implements MailApi {
     };
     _threads[threadId] = next;
     return next;
+  }
+
+  /// A one-pixel teal PNG stands in for every picture.
+  static const _pixel =
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mMQiEn6DwADQgGrrbXyWQAAAABJRU5ErkJggg==';
+
+  @override
+  Future<MailImage> messageImage(String messageId, int index) async {
+    _check();
+    imagesAsked.add('$messageId/$index');
+    return const MailImage(contentType: 'image/png', base64Data: _pixel);
+  }
+
+  @override
+  Future<void> setSenderImages(String messageId, {required bool always}) async {
+    _check();
+    if (always) {
+      imageSenders.add(messageId);
+    } else {
+      imageSenders.remove(messageId);
+    }
   }
 
   @override

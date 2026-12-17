@@ -260,6 +260,74 @@ paths:
         "503": {$ref: "#/components/responses/LoginCheckDown"}
         "404": {$ref: "#/components/responses/NotFound"}
 
+  /v1/messages/{messageId}/images/{index}:
+    parameters:
+      - {$ref: "#/components/parameters/MessageId"}
+      - name: index
+        in: path
+        required: true
+        description: >
+          Which picture, counting from 0 every <img> in body_html that has a
+          data-remote-src or a cid: src, in document order.
+        schema: {type: integer, minimum: 0, maximum: 9999}
+    get:
+      summary: One picture of a message, fetched by the home server.
+      description: >
+        A remote picture is fetched by the home server, so the sender never
+        sees the person's address or device: public addresses only, raster
+        types only (no SVG), at most 5 MB. An inline (cid:) picture comes
+        from the message itself. The app puts the bytes into body_html as a
+        data: URL, so the mail view itself still loads nothing.
+      responses:
+        "200":
+          description: The picture.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Image"}
+        "401": {$ref: "#/components/responses/SignIn"}
+        "403":
+          description: The message is marked phishing; its pictures stay off.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "502":
+          description: The picture couldn't be fetched, or is not a picture.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
+        "503": {$ref: "#/components/responses/LoginCheckDown"}
+
+  /v1/messages/{messageId}/sender-images:
+    parameters:
+      - {$ref: "#/components/parameters/MessageId"}
+    put:
+      summary: Always (or no longer) show pictures from this message's sender.
+      description: >
+        From then on the sender's messages come with show_images true. Only
+        for a sender the mail server proved (sender_verified), and never for
+        a message marked spam or phishing (422).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/SenderImages"}
+      responses:
+        "200":
+          description: Saved.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/SenderImages"}
+        "400": {$ref: "#/components/responses/Bad"}
+        "401": {$ref: "#/components/responses/SignIn"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "422":
+          description: This sender can't be set to always show pictures. The message is safe to show.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
+        "503": {$ref: "#/components/responses/LoginCheckDown"}
+
   /v1/uploads:
     post:
       summary: Upload a file to attach to a message being written. Kept 24 hours.
@@ -654,6 +722,22 @@ components:
           example: {error: "Kevin is busy. Try again in a minute.", code: kevin_busy}
 
   schemas:
+    Image:
+      type: object
+      required: [content_type, data]
+      properties:
+        content_type:
+          type: string
+          enum: [image/png, image/jpeg, image/gif, image/webp, image/avif,
+                 image/bmp, image/x-icon, image/vnd.microsoft.icon]
+        data: {type: string, format: byte, description: "The picture, base64."}
+
+    SenderImages:
+      type: object
+      required: [always]
+      properties:
+        always: {type: boolean}
+
     Error:
       type: object
       required: [error]
@@ -876,16 +960,25 @@ components:
           type: string
           nullable: true
           description: >
-            Sanitized HTML: no scripts, no forms, remote images replaced by
-            placeholders, every link rewritten to a data-link index into links.
-            Null when the message has no HTML part or is marked phishing.
+            Sanitized HTML: no scripts, no forms, remote images kept with
+            their address in data-remote-src and no src, inline images with a
+            cid:<attachment id> src. Null when the message has no HTML part
+            or is marked phishing.
             CLIENTS MUST RENDER IT WITH NO SCRIPT EXECUTION, as a second wall
             behind the sanitizer: on the web, in a sandboxed iframe without
-            allow-scripts or allow-same-origin, served with the CSP
+            allow-scripts (allow-same-origin only, so the app can read the
+            height), with the CSP
             "default-src 'none'; style-src 'unsafe-inline'; img-src data:";
             on Android, in a view with JavaScript off and no network access.
-            Links are opened by the app from links, never by the frame.
+            Pictures are fetched through /v1/messages/{messageId}/images/{index}
+            and put in as data: URLs. The frame never opens links.
         remote_images: {type: integer, description: How many remote images were blocked.}
+        show_images:
+          type: boolean
+          description: >
+            Load the remote pictures without asking: the person chose to
+            always show this sender's pictures (see sender-images). Never true
+            for spam, phishing or a sender the mail server didn't prove.
         links: {type: array, items: {$ref: "#/components/schemas/Link"}}
         attachments: {type: array, items: {$ref: "#/components/schemas/Attachment"}}
         seen: {type: boolean}

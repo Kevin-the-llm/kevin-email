@@ -1,0 +1,103 @@
+// Turns a message's sanitized HTML (body_html) into the page the mail view
+// draws. The server already removed scripts, forms and remote loads; this
+// adds a second wall: a CSP that lets the page load nothing but data: URLs.
+//
+// Pictures are put in as data: URLs fetched through the home server. They
+// are counted the way the server counts them (api/images.py): every <img>
+// with a data-remote-src or a cid: src, in document order.
+
+/// The CSP of every mail page: no scripts, no network, inline styles and
+/// data: pictures only.
+const mailPagePolicy = "default-src 'none'; style-src 'unsafe-inline'; img-src data:";
+
+/// The picture types the app puts into a page. The same raster-only list as
+/// the server's, so an SVG can never get in.
+const pictureTypes = {
+  'image/png',
+  'image/jpeg',
+  'image/gif',
+  'image/webp',
+  'image/avif',
+  'image/bmp',
+  'image/x-icon',
+  'image/vnd.microsoft.icon',
+};
+
+/// The sanitizer writes every tag itself, with each attribute value quoted
+/// and escaped, so a '>' can't sit inside one and this finds whole tags.
+final _imgTag = RegExp(r'<img\b[^>]*>');
+final _cidSource = RegExp(r' src="cid:[^"]*"');
+
+/// One picture of a message: its place in the server's count, and whether
+/// it comes from the sender's server (remote) or the mail itself (inline).
+class MailPicture {
+  const MailPicture(this.index, {required this.remote});
+  final int index;
+  final bool remote;
+}
+
+/// The pictures of [bodyHtml], in the server's order.
+List<MailPicture> picturesIn(String bodyHtml) {
+  final pictures = <MailPicture>[];
+  for (final match in _imgTag.allMatches(bodyHtml)) {
+    final tag = match.group(0)!;
+    if (_isRemote(tag)) {
+      pictures.add(MailPicture(pictures.length, remote: true));
+    } else if (_isInline(tag)) {
+      pictures.add(MailPicture(pictures.length, remote: false));
+    }
+  }
+  return pictures;
+}
+
+bool _isRemote(String imgTag) => imgTag.contains(' data-remote-src="');
+
+bool _isInline(String imgTag) => _cidSource.hasMatch(imgTag);
+
+/// [bodyHtml] with each picture in [dataUrls] (by index) shown. Pictures not
+/// in it stay blank.
+String htmlWithPictures(String bodyHtml, Map<int, String> dataUrls) {
+  var index = 0;
+  return bodyHtml.replaceAllMapped(_imgTag, (match) {
+    final tag = match.group(0)!;
+    if (!_isRemote(tag) && !_isInline(tag)) return tag;
+    final dataUrl = dataUrls[index];
+    index++;
+    if (dataUrl == null || !isSafeDataUrl(dataUrl)) return tag;
+    return _withSource(tag, dataUrl);
+  });
+}
+
+/// The img tag with its src set to [dataUrl] (a cid: src is replaced).
+String _withSource(String imgTag, String dataUrl) {
+  final withoutCid = imgTag.replaceFirst(_cidSource, '');
+  return withoutCid.replaceFirst('<img', '<img src="$dataUrl"');
+}
+
+/// True for a base64 data: URL of an allowed picture type. Nothing else can
+/// go into an attribute, so a bad server answer can't break out of it.
+bool isSafeDataUrl(String dataUrl) {
+  final comma = dataUrl.indexOf(',');
+  if (comma < 0 || !dataUrl.startsWith('data:')) return false;
+  final header = dataUrl.substring('data:'.length, comma);
+  if (!header.endsWith(';base64')) return false;
+  final contentType = header.substring(0, header.length - ';base64'.length);
+  if (!pictureTypes.contains(contentType)) return false;
+  return RegExp(r'^[A-Za-z0-9+/]*={0,2}$').hasMatch(dataUrl.substring(comma + 1));
+}
+
+/// The whole page for the mail view: [bodyHtml] inside a document with the
+/// mail CSP, a phone-width viewport, and styles that keep wide mail inside.
+String mailPage(String bodyHtml) {
+  return '<!DOCTYPE html><html><head><meta charset="utf-8">'
+      '<meta http-equiv="Content-Security-Policy" content="$mailPagePolicy">'
+      '<meta name="viewport" content="width=device-width, initial-scale=1">'
+      '<style>'
+      'html,body{margin:0;padding:0;height:auto;background:#fff;color:#222;}'
+      'body{font-family:sans-serif;font-size:15px;line-height:1.45;'
+      'overflow-wrap:anywhere;padding:4px 2px;}'
+      'img{max-width:100%;height:auto;}'
+      'table{max-width:100%;}'
+      'a{color:#17616B;}'
+      '</style></head><body>$bodyHtml</body></html>';
+}

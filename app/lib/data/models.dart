@@ -172,6 +172,7 @@ class Message {
     required this.kevin,
     this.bodyHtml,
     this.remoteImages = 0,
+    this.showImages = false,
     this.senderVerified = false,
   });
   final String id, threadId, accountId, subject, bodyText;
@@ -179,11 +180,16 @@ class Message {
   final List<Address> to, cc;
   final DateTime date;
   /// Sanitized HTML. Render it only with scripts off: on the web, a sandboxed
-  /// iframe without allow-scripts or allow-same-origin, with the CSP
+  /// iframe without allow-scripts, with the CSP
   /// "default-src 'none'; style-src 'unsafe-inline'; img-src data:"; on
-  /// Android, JavaScript off and no network. See body_html in openapi.yaml.
+  /// Android, JavaScript off and no network. See body_html in openapi.yaml
+  /// and lib/ui/mail_html.dart.
   final String? bodyHtml;
   final int remoteImages;
+
+  /// Load the remote pictures without asking: the person chose to always
+  /// show this sender's pictures. The server never sets it for spam.
+  final bool showImages;
   final List<Link> links;
   final List<Attachment> attachments;
   final bool seen, starred, senderVerified;
@@ -202,6 +208,7 @@ class Message {
         bodyText: j['body_text'] as String,
         bodyHtml: j['body_html'] as String?,
         remoteImages: (j['remote_images'] as int?) ?? 0,
+        showImages: (j['show_images'] as bool?) ?? false,
         links: _list(j['links'], Link.fromJson),
         attachments: _list(j['attachments'], Attachment.fromJson),
         seen: j['seen'] as bool,
@@ -210,6 +217,19 @@ class Message {
         kevin: KevinMark.fromJson(j['kevin'] as Map<String, dynamic>),
         senderVerified: (j['sender_verified'] as bool?) ?? false,
       );
+}
+
+/// One picture of a message, fetched by the home server.
+class MailImage {
+  const MailImage({required this.contentType, required this.base64Data});
+  final String contentType;
+  final String base64Data;
+
+  factory MailImage.fromJson(Map<String, dynamic> j) =>
+      MailImage(contentType: j['content_type'] as String, base64Data: j['data'] as String);
+
+  /// The picture as a data: URL, the only kind the mail view may load.
+  String get dataUrl => 'data:$contentType;base64,$base64Data';
 }
 
 /// Kevin's words (summaries, replies, drafts, answers) and mail text are

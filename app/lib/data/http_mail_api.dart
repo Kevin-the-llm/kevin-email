@@ -228,6 +228,15 @@ class HttpMailApi implements MailApi {
           'POST', '/v1/messages/${_id(messageId)}/verdict',
           body: {'verdict': verdict})));
 
+  @override
+  Future<MailImage> messageImage(String messageId, int index) async =>
+      MailImage.fromJson(_obj(await _call('GET', '/v1/messages/${_id(messageId)}/images/$index')));
+
+  @override
+  Future<void> setSenderImages(String messageId, {required bool always}) async {
+    await _call('PUT', '/v1/messages/${_id(messageId)}/sender-images', body: {'always': always});
+  }
+
   // ----- Kevin (made at home; a slow GPU can take a while) -----
 
   static const _kevinWait = Duration(seconds: 120);

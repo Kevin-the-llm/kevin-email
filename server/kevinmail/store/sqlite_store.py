@@ -192,6 +192,9 @@ class SqliteStore:
     def _contact_key(self, owner_id: str, address: str) -> str:
         return self.keys.blind("contact:" + owner_id, address.strip().lower())
 
+    def _image_sender_key(self, owner_id: str, address: str) -> str:
+        return self.keys.blind("image_sender:" + owner_id, address.strip().lower())
+
     def _content_key(self, account_id: str, rfc822: bytes) -> str:
         """Blind hash of the raw bytes: tells a move (same bytes) from new mail."""
         return self.keys.blind("raw:" + account_id, hashlib.sha256(rfc822).hexdigest())
@@ -1039,6 +1042,29 @@ class SqliteStore:
         """Trusted, or someone the owner has written to."""
         row = self._row("SELECT 1 FROM contacts WHERE owner_id=? AND ckey=?",
                         (owner_id, self._contact_key(owner_id, email)))
+        return row is not None
+
+    def set_sender_images(self, owner_id: str, email: str, always: bool) -> None:
+        """Whether this sender's remote pictures load without asking."""
+        with self._transaction() as db:
+            if always:
+                self._add_image_sender(db, owner_id, email)
+            else:
+                db.execute("DELETE FROM image_senders WHERE owner_id=? AND ckey=?",
+                           (owner_id, self._image_sender_key(owner_id, email)))
+
+    def _add_image_sender(self, db, owner_id, address):
+        """Record the address (blind key, plus the address sealed for re-keys)."""
+        sender_key = self._image_sender_key(owner_id, address)
+        sealed = self._seal(address.strip().lower().encode(),
+                            "image_senders:%s:%s" % (owner_id, sender_key))
+        db.execute("INSERT OR REPLACE INTO image_senders VALUES (?,?,?)",
+                   (owner_id, sender_key, sealed))
+
+    def sender_images_allowed(self, owner_id: str, email: str) -> bool:
+        """True when the person chose to always see this sender's pictures."""
+        row = self._row("SELECT 1 FROM image_senders WHERE owner_id=? AND ckey=?",
+                        (owner_id, self._image_sender_key(owner_id, email)))
         return row is not None
 
     def has_mail_from(self, owner_id: str, email: str, other_than: str) -> bool:

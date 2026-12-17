@@ -48,6 +48,15 @@ abstract class MailApi {
   /// not_spam, safe, spam, phishing.
   Future<KevinMark> verdict(String messageId, String verdict);
 
+  /// One picture of a message, fetched by the home server so the sender
+  /// never sees the phone. [index] counts the pictures of bodyHtml in order
+  /// (lib/ui/mail_html.dart).
+  Future<MailImage> messageImage(String messageId, int index);
+
+  /// Always (or no longer) show pictures from this message's sender.
+  /// Throws [MailRefused] for spam or a sender the mail server didn't prove.
+  Future<void> setSenderImages(String messageId, {required bool always});
+
   Future<KevinSummary> summarize(String threadId);
   Future<List<String>> suggestReplies(String threadId);
 

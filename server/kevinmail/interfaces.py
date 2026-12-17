@@ -168,6 +168,9 @@ class Store(Protocol):
     def trust_sender(self, owner_id: str, email: str) -> None: ...
     def is_known_sender(self, owner_id: str, email: str) -> bool:
         """Trusted, or someone the owner has written to."""
+    def set_sender_images(self, owner_id: str, email: str, always: bool) -> None:
+        """Whether this sender's remote pictures load without asking."""
+    def sender_images_allowed(self, owner_id: str, email: str) -> bool: ...
     def has_mail_from(self, owner_id: str, email: str, other_than: str) -> bool:
         """The owner already has mail from this address, besides message
         other_than. Only mail already screened as OK or safe counts."""

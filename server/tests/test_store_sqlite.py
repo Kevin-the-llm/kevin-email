@@ -170,6 +170,7 @@ class AtRestTest(Base):
         self.store.set_mark(self.store.search(ALEX, "chili", {}).items[0].id,
                             KevinMark(Verdict.OK, "Looks like Dana as usual"))
         self.store.trust_sender(ALEX, "dana@example.com")
+        self.store.set_sender_images(ALEX, "dana@example.com", True)
         self.store.close()
         blob = b""
         for suffix in ("", "-wal"):
@@ -180,6 +181,15 @@ class AtRestTest(Base):
                        b"dana@example.com", b"Whitfield", b"cabin-6@example.com",
                        b"imap.gmail.com", b"Dana as usual", b"breakfast"):
             self.assertNotIn(secret, blob, secret)
+
+    def test_sender_images_on_and_off(self):
+        self.store.set_sender_images(ALEX, "Dana@Example.com", True)
+        self.assertTrue(self.store.sender_images_allowed(ALEX, "dana@example.com"))
+        self.assertFalse(self.store.sender_images_allowed(SAM, "dana@example.com"))
+        # Pictures on is not the same as trusted: the spam check must not see it.
+        self.assertFalse(self.store.is_known_sender(ALEX, "dana@example.com"))
+        self.store.set_sender_images(ALEX, "dana@example.com", False)
+        self.assertFalse(self.store.sender_images_allowed(ALEX, "dana@example.com"))
 
     def test_wrong_key_refuses_to_open(self):
         self.store.close()
@@ -657,6 +667,7 @@ class SecurityReviewTest(Base):
         self.store.set_mark(m.id, KevinMark(Verdict.OK, "fine"))
         self.store.set_triage(m.thread_id, Triage(Priority.NEEDS_YOU, "asks"))
         self.store.trust_sender(ALEX, "dana@example.com")
+        self.store.set_sender_images(ALEX, "dana@example.com", True)
         self.store.save_sync_state(SyncState("a_j", "INBOX", 3, 9))
         self.store.save_settings(ALEX, Settings(briefing_time="06:00"))
         new_key = os.urandom(32)
@@ -674,6 +685,7 @@ class SecurityReviewTest(Base):
             self.assertEqual([x.id for x in new.search(ALEX, "chili", {"label": "Cabin"}).items],
                              [m.id])
             self.assertTrue(new.is_known_sender(ALEX, "dana@example.com"))
+            self.assertTrue(new.sender_images_allowed(ALEX, "dana@example.com"))
             self.assertEqual(new.settings(ALEX).briefing_time, "06:00")
         finally:
             new.close()

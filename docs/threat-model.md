@@ -16,7 +16,9 @@ What Kevin Email protects, from whom, and what it can't protect.
 | Anyone on the internet | Reach the service | Run it on your own network and VPN only. The chart has no public ingress unless you add one |
 | A hostile email | Make Kevin say or do something | Kevin's entry has no tools; mail is passed as data; the injection guard scores and strips hidden text first; Kevin's words only ever land in a draft the person sends |
 | A phishing email | Get a person to click or reply | Rule checks plus Kevin's verdict; links and pictures off; the real address shown before any link opens |
-| A tracking pixel | Learn when mail was opened | Remote images blocked by default |
+| A tracking pixel | Learn when mail was opened, and from where | Remote images blocked by default. Show images fetches them through the home server, so the sender sees the home server's address, never the phone's or browser's. "Always show" only for a sender the mail server proved, never for spam or phishing |
+| A hostile picture address | Use the image proxy to reach the home network | Only addresses inside a message the person owns; public IPs only, checked at every redirect and pinned for the connection; ports 80 and 443; 5 MB; raster types only, no SVG |
+| Hostile mail HTML | Run code or load things in the app | Sanitized on the server, then drawn with scripts and network off (Android WebView with JavaScript and network blocked; web iframe sandboxed without allow-scripts) behind a CSP that allows only data: pictures |
 | Another person in the household | Read someone else's mail | Every store query is scoped to the signed-in person; another person's id is "not found" |
 | A stolen phone | Read the cached mail | Cache encrypted with a key in Android Keystore; the Kevin login can be revoked in LibreChat |
 | A stolen backup disk | Read the mail copy | Bodies and passwords encrypted with AES-256-GCM; the key lives in a Kubernetes Secret, not in the backup |
