@@ -267,13 +267,39 @@ class NewMessages(Base):
         self.assertEqual(self.transport.prompts, [])
         self.mailbox.apply.assert_not_called()
 
-    def test_spam_protection_off_still_sorts(self):
-        self.store.save_settings(OWNER, Settings(spam_protection=False))
+    def test_spam_level_off_never_marks_spam_and_still_sorts(self):
+        self.store.save_settings(OWNER, Settings(spam_level="off"))
         self.setKevin(answers(screen="SPAM"))
         m = evalmail.load_eml("spam-prize.eml")
-        self.assertEqual(self.deliver(m).verdict, Verdict.NONE)
+        self.assertEqual(self.deliver(m).verdict, Verdict.OK)
         self.mailbox.apply.assert_not_called()
         self.assertIn(m.thread_id, self.store._triage)
+        self.assertIn("SPAM: not used", self.transport.prompts[0])
+
+    def test_spam_level_off_still_catches_phishing(self):
+        self.store.save_settings(OWNER, Settings(spam_level="off"))
+        self.setKevin(answers(screen="PHISHING\nWHY: asks for your bank login"))
+        m = evalmail.from_parts(from_="Bank <help@bank.example>", subject="Login", text="Log in now")
+        self.assertEqual(self.deliver(m).verdict, Verdict.PHISHING)
+        self.assertEqual(self.deliver(evalmail.load_eml("phishing-parcel.eml")).verdict,
+                         Verdict.PHISHING)
+
+    def test_spam_level_relaxed_only_marks_first_time_senders(self):
+        self.store.save_settings(OWNER, Settings(spam_level="relaxed"))
+        self.setKevin(answers(screen="SPAM\nWHY: selling"))
+        first = evalmail.from_parts(from_="Deals <d@deals.example>", subject="Sale", text="Buy")
+        self.assertEqual(self.deliver(first).verdict, Verdict.SPAM)
+        self.store.set_mark(first.id, KevinMark(Verdict.OK, "You said it isn't spam."))
+        second = evalmail.from_parts(from_="Deals <d@deals.example>", subject="Sale 2", text="Buy")
+        self.assertEqual(self.deliver(second).verdict, Verdict.OK)
+        self.assertIn("only obvious junk", self.transport.prompts[-2])
+
+    def test_spam_level_strict_asks_with_the_strict_rule(self):
+        self.store.save_settings(OWNER, Settings(spam_level="strict"))
+        self.setKevin(answers(screen="SPAM\nWHY: marketing"))
+        m = evalmail.from_parts(from_="Deals <d@deals.example>", subject="Sale", text="Buy")
+        self.assertEqual(self.deliver(m).verdict, Verdict.SPAM)
+        self.assertIn("answer SPAM.", self.transport.prompts[0])
 
     def test_busy_tries_again_later_then_gives_up(self):
         def busy(_):

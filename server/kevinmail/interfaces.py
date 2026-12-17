@@ -168,6 +168,9 @@ class Store(Protocol):
     def trust_sender(self, owner_id: str, email: str) -> None: ...
     def is_known_sender(self, owner_id: str, email: str) -> bool:
         """Trusted, or someone the owner has written to."""
+    def has_mail_from(self, owner_id: str, email: str, other_than: str) -> bool:
+        """The owner already has mail from this address, besides message
+        other_than. Only mail already screened as OK or safe counts."""
 
     # per-person settings
     def settings(self, owner_id: str) -> Settings: ...
@@ -197,8 +200,10 @@ class Kevin(Protocol):
     def write(self, owner_id: str, instruction: str, prompt: str | None,
               draft: str | None, thread: Thread | None) -> str: ...
     def proofread(self, owner_id: str, text: str) -> list[dict]: ...
-    def screen(self, owner_id: str, message: Message, report: SafetyReport) -> KevinMark:
-        """Spam and phishing verdict for one new message."""
+    def screen(self, owner_id: str, message: Message, report: SafetyReport,
+               spam_level: str = "normal") -> KevinMark:
+        """Spam and phishing verdict for one new message. spam_level is one
+        of models.SPAM_LEVELS; phishing is checked at every level."""
     def triage(self, owner_id: str, thread: Thread) -> Triage: ...
 
 

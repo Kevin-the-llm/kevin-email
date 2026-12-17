@@ -667,7 +667,8 @@ class Api(http.server.BaseHTTPRequestHandler):
         self._json(200, convert.settings(self.parts.store.settings(self.owner.id)))
 
     def h_put_settings(self):
-        s = validate.settings(self._read_json())
+        current = self.parts.store.settings(self.owner.id)
+        s = validate.settings(self._read_json(), current)
         self.parts.store.save_settings(self.owner.id, s)
         log("settings_saved", owner=hid(self.owner.id))
         self._json(200, convert.settings(s))
