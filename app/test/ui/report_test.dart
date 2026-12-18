@@ -25,10 +25,22 @@ void main() {
   });
 
   test('long words are cut so the address stays short', () {
-    final address = reportAddress('Answer', 'a' * (reportTextLimit + 500));
-    final body = address.queryParameters['body']!;
-    expect(body, contains('${'a' * reportTextLimit}…'));
-    expect(body, isNot(contains('a' * (reportTextLimit + 1))));
+    final address = reportAddress('Answer', 'a' * 20000);
+    expect(address.toString().length, lessThan(8000));
+    expect(address.queryParameters['body'], contains('…'));
+  });
+
+  test('long words in Russian, Chinese or emoji fit too', () {
+    for (final letter in ['Я', '汉', '😀']) {
+      final address = reportAddress('Answer', letter * 3000);
+      expect(address.toString().length, lessThan(8000), reason: letter);
+      expect(address.queryParameters['body'], contains('$letter…'));
+    }
+  });
+
+  test('many short lines still fit, with their "> " counted', () {
+    final address = reportAddress('Answer', 'a\n' * 5000);
+    expect(address.toString().length, lessThan(8000));
   });
 
   testWidgets('the summary flag asks first, then opens the report', (tester) async {

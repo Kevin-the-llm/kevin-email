@@ -12,9 +12,10 @@ import 'widgets.dart';
 /// Where reports go: a new issue in this app's repository.
 const reportIssuesAddress = 'https://github.com/kevin-the-llm/kevin-email/issues/new';
 
-/// The most of Kevin's words that go into a report, so the address stays
-/// short enough for the browser.
-const reportTextLimit = 1500;
+/// The most room Kevin's words may take in the address once encoded. GitHub
+/// refuses an address much over 8000 characters, and a letter outside
+/// English can take 6 to 12 characters there.
+const reportEncodedLimit = 6000;
 
 /// Opens [address] in the browser. Returns words for the person when it did
 /// not work, or null. Tests put a fake here.
@@ -34,13 +35,25 @@ Future<String?> _openReport(Uri address) async {
   return 'No browser could open the report.';
 }
 
+/// [words], cut so they stay under [reportEncodedLimit] once encoded into
+/// the address. Counted per whole character, so an emoji is never split.
+String shortenForReport(String words) {
+  final kept = StringBuffer();
+  var encodedLength = 0;
+  for (final rune in words.runes) {
+    final character = String.fromCharCode(rune);
+    encodedLength += Uri.encodeQueryComponent(character).length;
+    if (encodedLength > reportEncodedLimit) return '$kept…';
+    kept.write(character);
+  }
+  return kept.toString();
+}
+
 /// The issue address for a report of [kevinWords], which Kevin wrote for
 /// [feature] (such as "Summary"). Only Kevin's words go in.
 Uri reportAddress(String feature, String kevinWords) {
-  var words = kevinWords.trim();
-  if (words.length > reportTextLimit) {
-    words = '${words.substring(0, reportTextLimit)}…';
-  }
+  // Quoted first, so the "> " on each line counts toward the limit too.
+  final quoted = '> ${kevinWords.trim().replaceAll('\n', '\n> ')}';
   final body = StringBuffer()
     ..writeln('**What was wrong with this?**')
     ..writeln()
@@ -48,7 +61,7 @@ Uri reportAddress(String feature, String kevinWords) {
     ..writeln()
     ..writeln("**What Kevin wrote ($feature)**")
     ..writeln()
-    ..writeln('> ${words.replaceAll('\n', '\n> ')}');
+    ..writeln(shortenForReport(quoted));
   return Uri.parse(reportIssuesAddress)
       .replace(queryParameters: {'title': 'Report: Kevin\'s ${feature.toLowerCase()}', 'body': body.toString()});
 }
