@@ -5,11 +5,13 @@
 // the first page of the Inbox and notifies for each unread thread it has
 // not told about yet: every one by default, or only what Kevin put under
 // "Needs you" when [MailWatch.onlyNeedsYou] is on. Spam never notifies.
-// Phishing notifies with a warning, never with its subject.
+// Phishing looks like any other mail but has no Reply button; the warning
+// is on the thread screen, where links and pictures are off.
 //
 // New mail rings as soon as it arrives, before Kevin has read it. When
 // Kevin's verdict comes later, spam takes the notification down and
-// phishing turns it into the warning. Mail read elsewhere takes it down too.
+// phishing quietly drops its Reply button. Mail read elsewhere takes it
+// down too.
 //
 // The picture is the sender's brand logo when home found a verified one
 // (BIMI, see server/kevinmail/logos), else the sender's first letter.
@@ -46,8 +48,8 @@ class MailWatch {
   final _told = <String>{};
   final _toldOrder = <String>[];
 
-  /// Threads with a notification up now, and whether it is the phishing
-  /// warning.
+  /// Threads with a notification up now, and whether it was shown as
+  /// phishing (no Reply button).
   final _showing = <String, bool>{};
 
   /// Threads a spam mark event named. A look already on its way can bring
@@ -153,41 +155,42 @@ class MailWatch {
   }
 
   /// A notification that is up already: take it down when the mail was
-  /// read elsewhere or is spam, and turn it into the warning when Kevin
-  /// found phishing after it rang.
+  /// read elsewhere or is spam, and quietly drop its Reply button when
+  /// Kevin found phishing after it rang.
   Future<void> _refreshShown(ThreadSummary thread) async {
     if (!thread.unread || thread.kevin.verdict == Verdict.spam || _spam.contains(thread.id)) {
       await _takeDown(thread.id);
       return;
     }
-    final showsWarning = _showing[thread.id] ?? false;
-    if (thread.kevin.verdict == Verdict.phishing && !showsWarning) {
-      await _show(thread);
+    final shownAsPhishing = _showing[thread.id] ?? false;
+    if (thread.kevin.verdict == Verdict.phishing && !shownAsPhishing) {
+      await _show(thread, quiet: true);
     }
   }
 
-  Future<void> _show(ThreadSummary thread) async {
+  /// Show [thread] with its sender, subject and picture. A [quiet] one
+  /// updates a notification that is already up without ringing again.
+  Future<void> _show(ThreadSummary thread, {bool quiet = false}) async {
     final phishing = thread.kevin.verdict == Verdict.phishing;
-    if (phishing) {
-      await notifier.show(
-        threadId: thread.id,
-        title: 'Kevin: this may be phishing',
-        text: 'Links and pictures are off. Open it to see why.',
-        // Replying to phishing is off everywhere in the app.
-        actions: const ['archive', 'read'],
-      );
-    } else {
-      final sender = thread.participants.isEmpty ? 'New mail' : thread.participants.first.shown;
-      final logo = await api.senderLogo(thread.id);
-      await notifier.show(
-        threadId: thread.id,
-        title: sender,
-        text: thread.subject,
-        logo: logo,
-        letter: firstLetter(sender),
-      );
-    }
+    final sender = thread.participants.isEmpty ? 'New mail' : thread.participants.first.shown;
+    final logo = await api.senderLogo(thread.id);
+    await notifier.show(
+      threadId: thread.id,
+      title: sender,
+      text: thread.subject,
+      logo: logo,
+      letter: firstLetter(sender),
+      actions: _actionsFor(phishing),
+      quiet: quiet,
+    );
     _showing[thread.id] = phishing;
+  }
+
+  /// The notification's buttons. Replying to phishing is off everywhere in
+  /// the app, so it gets no Reply.
+  static List<String> _actionsFor(bool phishing) {
+    if (phishing) return const ['archive', 'read'];
+    return allActions;
   }
 
   /// The capital first letter of [name], for the picture when there is no

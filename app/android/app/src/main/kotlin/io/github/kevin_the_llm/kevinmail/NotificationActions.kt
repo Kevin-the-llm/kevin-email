@@ -1,5 +1,6 @@
 package io.github.kevin_the_llm.kevinmail
 
+import android.app.KeyguardManager
 import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
@@ -26,6 +27,10 @@ class NotificationActions : BroadcastReceiver() {
         val action = intent.action?.removePrefix(ACTION_PREFIX) ?: return
         val replyText = typedReply(intent)
         if (action == REPLY && replyText.isNullOrBlank()) return
+        if (action != REPLY && phoneLocked(context)) {
+            Log.i(TAG, "notification action ignored on a locked phone")
+            return
+        }
 
         val pending = goAsync()
         val finisher = Finisher(pending)
@@ -49,6 +54,15 @@ class NotificationActions : BroadcastReceiver() {
             return
         }
         dropWaiting = bridge.notificationAction(thread, action, replyText) { finisher.finish() }
+    }
+
+    /**
+     * True while the phone is locked. Archive and Mark as read don't ask
+     * Android for the unlock (see Notifier.buttonFor), so they check here.
+     */
+    private fun phoneLocked(context: Context): Boolean {
+        val keyguard = context.getSystemService(KeyguardManager::class.java) ?: return true
+        return keyguard.isDeviceLocked
     }
 
     /** What the person typed in Reply's box, or null. */
