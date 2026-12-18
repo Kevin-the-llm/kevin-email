@@ -9,6 +9,7 @@ import 'package:flutter/services.dart';
 import '../data/mail_api.dart';
 import '../data/models.dart';
 import 'look.dart';
+import 'report.dart';
 import 'widgets.dart';
 
 String viewName(MailView v) => switch (v) {
@@ -283,6 +284,8 @@ class BriefingCard extends StatelessWidget {
               ],
             ),
           ),
+          // Without Kevin's text the briefing is only counts, with nothing to report.
+          if (briefing.text.isNotEmpty) ReportKevinButton(feature: 'Briefing', kevinWords: briefing.text),
         ],
       ),
     );

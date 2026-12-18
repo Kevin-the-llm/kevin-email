@@ -6,6 +6,7 @@ import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
@@ -101,6 +102,7 @@ class Bridge(private val context: Context, messenger: BinaryMessenger) :
                 ServerCa.setUsesPhoneCas(context, call.argument<Boolean>("on") == true)
                 ServerCa.describe(context)
             }
+            "report" -> result.success(report(call.argument<String>("address") ?: ""))
             else -> result.notImplemented()
         }
     }
@@ -214,6 +216,21 @@ class Bridge(private val context: Context, messenger: BinaryMessenger) :
                 Toast.LENGTH_LONG).show()
         } catch (e: ActivityNotFoundException) {
             Log.w(TAG, "no battery settings screen on this phone")
+        }
+    }
+
+    /**
+     * Opens a "Report this answer" issue in the browser. Only this app's own
+     * new-issue page, so Dart can't be used to open any other address.
+     */
+    private fun report(address: String): String? {
+        if (!address.startsWith("https://github.com/kevin-the-llm/kevin-email/issues/new?")) return "bad"
+        val screen = activity ?: return "missing"
+        return try {
+            screen.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(address)))
+            null
+        } catch (e: ActivityNotFoundException) {
+            "missing"
         }
     }
 

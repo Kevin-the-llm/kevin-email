@@ -8,6 +8,7 @@ import '../data/models.dart';
 import 'compose.dart';
 import 'look.dart';
 import 'message_body.dart';
+import 'report.dart';
 import 'widgets.dart';
 
 /// The phone screen around a ThreadView.
@@ -407,6 +408,7 @@ class ThreadViewState extends State<ThreadView> {
                   style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: p.chipInk),
                 ),
               ),
+              ReportKevinButton(feature: 'Summary', kevinWords: _summaryWords(s)),
               TextButton(
                 onPressed: () => setState(() => _sumHidden = true),
                 style: TextButton.styleFrom(foregroundColor: p.chipInk, minimumSize: const Size(44, 36)),
@@ -437,6 +439,13 @@ class ThreadViewState extends State<ThreadView> {
     );
   }
 
+  /// The summary as plain lines, for a report.
+  static String _summaryWords(KevinSummary summary) {
+    final lines = [...summary.points];
+    if (summary.asksYou != null) lines.add('Asks you: ${summary.asksYou}');
+    return lines.join('\n');
+  }
+
   static String _lowerFirst(String s) => s.isEmpty ? s : s[0].toLowerCase() + s.substring(1);
 
   Widget _suggested() {
@@ -449,10 +458,17 @@ class ThreadViewState extends State<ThreadView> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Padding(
-            padding: const EdgeInsets.only(left: 4, bottom: 8),
-            child: Text(
-              "Kevin's suggested replies. A ${widget.wide ? 'click' : 'tap'} starts your draft.",
-              style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: p.soft),
+            padding: const EdgeInsets.only(left: 4),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    "Kevin's suggested replies. A ${widget.wide ? 'click' : 'tap'} starts your draft.",
+                    style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: p.soft),
+                  ),
+                ),
+                ReportKevinButton(feature: 'Suggested replies', kevinWords: r.join('\n')),
+              ],
             ),
           ),
           if (widget.wide)
