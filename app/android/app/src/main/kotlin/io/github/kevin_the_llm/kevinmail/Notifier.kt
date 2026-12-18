@@ -79,7 +79,9 @@ class Notifier(private val context: Context) {
 
     /**
      * One of Gmail's buttons. Each works only on an unlocked phone, so
-     * nobody can archive or reply from the lock screen.
+     * nobody can archive or reply from the lock screen. Only Reply asks
+     * Android for the unlock: that ask also closes the whole shade, so
+     * Archive and Mark as read check the lock in [NotificationActions].
      */
     private fun buttonFor(thread: String, action: String): NotificationCompat.Action? {
         val icon: Int
@@ -106,8 +108,8 @@ class Notifier(private val context: Context) {
         val builder = NotificationCompat.Action.Builder(icon, label, NotificationActions.pressFor(context, thread, action))
             .setSemanticAction(semantic)
             .setShowsUserInterface(false)
-            .setAuthenticationRequired(true)
         if (action == NotificationActions.REPLY) {
+            builder.setAuthenticationRequired(true)
             builder.addRemoteInput(RemoteInput.Builder(NotificationActions.REPLY_TEXT)
                 .setLabel("Reply")
                 .build())

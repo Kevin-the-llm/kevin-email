@@ -12,6 +12,7 @@ class _Notes implements MailNotifier {
   final shown = <(String, String, String)>[];
   final pictures = <(Uint8List?, String?)>[];
   final buttons = <List<String>>[];
+  final quiet = <bool>[];
   final cancelled = <String>[];
   @override
   Future<void> show({
@@ -26,6 +27,7 @@ class _Notes implements MailNotifier {
     shown.add((threadId, title, text));
     pictures.add((logo, letter));
     buttons.add(actions);
+    this.quiet.add(quiet);
   }
   @override
   Future<void> cancel(String threadId) async => cancelled.add(threadId);
@@ -96,7 +98,7 @@ void main() {
     expect(notes.shown, [
       ('new', 'Dana', 'Subject new'),
       ('later', 'Dana', 'Subject later'),
-      ('fish', 'Kevin: this may be phishing', 'Links and pictures are off. Open it to see why.'),
+      ('fish', 'Dana', 'Subject fish'),
     ]);
 
     api.live.add(_e('thread.new', 'new'));
@@ -185,7 +187,7 @@ void main() {
     await watch.stop();
   });
 
-  test('phishing found after it rang turns into the warning', () async {
+  test('phishing found after it rang quietly drops the Reply button', () async {
     final api = _Api();
     final notes = _Notes();
     final watch = MailWatch(api: api, notifier: notes, settle: Duration.zero);
@@ -197,15 +199,16 @@ void main() {
     api.page = [_t('bank', v: Verdict.phishing)];
     api.live.add(_e('mark.updated', 'bank', const KevinMark(verdict: Verdict.phishing)));
     await _settle();
-    expect(notes.shown.map((n) => n.$2), ['Dana', 'Kevin: this may be phishing']);
+    expect(notes.shown, [('bank', 'Dana', 'Subject bank'), ('bank', 'Dana', 'Subject bank')]);
     expect(notes.buttons, [
       ['archive', 'read', 'reply'],
       ['archive', 'read'],
-    ], reason: 'the phishing warning has no Reply button');
+    ], reason: 'phishing has no Reply button');
+    expect(notes.quiet, [false, true], reason: 'the update does not ring again');
 
     api.live.add(_e('thread.updated', 'bank'));
     await _settle();
-    expect(notes.shown, hasLength(2), reason: 'the warning shows once');
+    expect(notes.shown, hasLength(2), reason: 'the update happens once');
     await watch.stop();
   });
 
@@ -258,8 +261,8 @@ void main() {
     api.page = [_t('brand'), _t('friend'), _t('fish', v: Verdict.phishing)];
     api.live.add(_e('thread.new', 'brand'));
     await _settle();
-    expect(notes.pictures, [(logo, 'D'), (null, 'D'), (null, null)]);
-    expect(api.logoAsks, ['brand', 'friend'], reason: 'phishing never shows a brand');
+    expect(notes.pictures, [(logo, 'D'), (null, 'D'), (null, 'D')]);
+    expect(api.logoAsks, ['brand', 'friend', 'fish'], reason: 'phishing gets its picture like any mail');
     await watch.stop();
   });
 
