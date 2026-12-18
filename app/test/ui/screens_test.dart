@@ -55,6 +55,7 @@ void main() {
     await tester.tap(find.text('Proofread'));
     await tester.pumpAndSettle();
     expect(find.text('Proofread: Kevin suggests 2 fixes'), findsOneWidget);
+    expect(find.byTooltip('Report this answer'), findsOneWidget);
     expect(screenText(tester), contains('got have'));
 
     await tester.tap(find.text('Accept all'));
@@ -73,9 +74,11 @@ void main() {
       ),
     );
     await tester.enterText(find.widgetWithText(TextField, 'Tell Kevin what to say'), 'say yes to dinner');
+    expect(find.byTooltip('Report this answer'), findsNothing);
     await tester.tap(find.text('Write'));
     await tester.pumpAndSettle();
     expect(bodyField(tester).controller!.text, contains('say yes to dinner'));
+    expect(find.byTooltip('Report this answer'), findsOneWidget);
     await tester.tap(find.text('Undo'));
     await tester.pumpAndSettle();
     expect(bodyField(tester).controller!.text, isEmpty);

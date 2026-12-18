@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import '../data/mail_api.dart';
 import '../data/models.dart';
 import 'look.dart';
+import 'report.dart';
 import 'widgets.dart';
 
 /// What a new draft starts with.
@@ -121,6 +122,9 @@ class ComposeEditorState extends State<ComposeEditor> {
   String? _accountId, _draftId;
   List<Fix>? _fixes;
   bool _kevinWorking = false, _sending = false, _helpOpen = false, _dirty = false;
+
+  /// What Kevin last wrote into the draft, for a report.
+  String? _kevinWrote;
 
   @override
   void initState() {
@@ -262,7 +266,10 @@ class ComposeEditorState extends State<ComposeEditor> {
     if (!mounted) return;
     setState(() => _kevinWorking = false);
     if (out == null) return;
-    setState(() => _body.text = out);
+    setState(() {
+      _body.text = out;
+      _kevinWrote = out;
+    });
     if (instruction == 'write') _prompt.clear();
     say(
       context,
@@ -605,10 +612,20 @@ class ComposeEditorState extends State<ComposeEditor> {
                 padding: const EdgeInsets.only(right: 8),
                 child: SoftButton(label: label, onPressed: busy ? null : run),
               ),
+            if (_kevinWrote != null) ReportKevinButton(feature: 'Writing', kevinWords: _kevinWrote!),
           ],
         ),
       ),
     );
+  }
+
+  /// Kevin's fixes as plain lines, for a report.
+  static String _fixWords(List<Fix> fixes) {
+    final lines = <String>[];
+    for (final fix in fixes) {
+      lines.add('"${fix.original}" → "${fix.replacement}"');
+    }
+    return lines.join('\n');
   }
 
   Widget _fixBar() {
@@ -621,23 +638,34 @@ class ComposeEditorState extends State<ComposeEditor> {
         borderRadius: BorderRadius.circular(16),
         border: Border.all(color: p.tintEdge),
       ),
-      child: Row(
+      // Two rows, so the report flag fits beside the buttons on a phone.
+      child: Column(
         children: [
-          Expanded(
-            child: Text(
-              'Proofread: Kevin suggests ${n == 1 ? '1 fix' : '$n fixes'}',
-              style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: p.chipInk),
-            ),
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  'Proofread: Kevin suggests ${n == 1 ? '1 fix' : '$n fixes'}',
+                  style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: p.chipInk),
+                ),
+              ),
+              ReportKevinButton(feature: 'Proofread', kevinWords: _fixWords(_fixes!)),
+            ],
           ),
-          TextButton(onPressed: () => setState(() => _fixes = null), child: const Text('Dismiss')),
-          FilledButton(
-            onPressed: () => _accept(_fixes!),
-            style: FilledButton.styleFrom(
-              backgroundColor: p.accent,
-              foregroundColor: p.onAccent,
-              shape: const StadiumBorder(),
-            ),
-            child: const Text('Accept all', style: TextStyle(fontWeight: FontWeight.w800)),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.end,
+            children: [
+              TextButton(onPressed: () => setState(() => _fixes = null), child: const Text('Dismiss')),
+              FilledButton(
+                onPressed: () => _accept(_fixes!),
+                style: FilledButton.styleFrom(
+                  backgroundColor: p.accent,
+                  foregroundColor: p.onAccent,
+                  shape: const StadiumBorder(),
+                ),
+                child: const Text('Accept all', style: TextStyle(fontWeight: FontWeight.w800)),
+              ),
+            ],
           ),
         ],
       ),
@@ -678,6 +706,7 @@ class ComposeEditorState extends State<ComposeEditor> {
                   ],
                 ),
               ),
+              if (_kevinWrote != null) ReportKevinButton(feature: 'Writing', kevinWords: _kevinWrote!),
             ],
           ),
           const SizedBox(height: 10),

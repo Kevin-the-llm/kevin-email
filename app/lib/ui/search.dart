@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 import '../data/mail_api.dart';
 import '../data/models.dart';
 import 'look.dart';
+import 'report.dart';
 import 'thread.dart';
 import 'widgets.dart';
 
@@ -333,6 +334,7 @@ class _SearchViewState extends State<SearchView> {
   Widget _answerCard() {
     final p = context.mail;
     final a = _answer;
+    final answered = a != null && !_askLater && !_askBusy && !_askFailed;
     return KevinCard(
       margin: const EdgeInsets.fromLTRB(12, 8, 12, 0),
       child: Column(
@@ -348,6 +350,10 @@ class _SearchViewState extends State<SearchView> {
                   style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: p.chipInk),
                 ),
               ),
+              if (a != null && answered) ...[
+                const Spacer(),
+                ReportKevinButton(feature: 'Answer', kevinWords: a.answer),
+              ],
             ],
           ),
           const SizedBox(height: 8),
