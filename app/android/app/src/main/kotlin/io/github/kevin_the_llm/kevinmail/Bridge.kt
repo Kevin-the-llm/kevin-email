@@ -11,8 +11,8 @@ import android.os.Handler
 import android.os.Looper
 import android.os.PowerManager
 import android.provider.Settings
-import android.net.Uri
 import android.util.Log
+import android.widget.Toast
 import androidx.core.app.NotificationManagerCompat
 import io.flutter.plugin.common.BinaryMessenger
 import io.flutter.plugin.common.MethodCall
@@ -195,8 +195,10 @@ class Bridge(private val context: Context, messenger: BinaryMessenger) :
     }
 
     /**
-     * Asks once to let Kevin Email run without battery limits. With them,
-     * some phones cut the background connection and new mail stops ringing.
+     * Once, opens Android's list of battery limits, with a note on what to
+     * change. With limits, some phones cut the background connection and new
+     * mail stops ringing. Google Play allows the direct "Ignore battery
+     * optimizations?" question only for a few kinds of app, so not this one.
      */
     private fun askBatteryOnce() {
         val screen = activity ?: return
@@ -205,10 +207,11 @@ class Bridge(private val context: Context, messenger: BinaryMessenger) :
         val asked = context.getSharedPreferences("asked", Context.MODE_PRIVATE)
         if (asked.getBoolean("battery", false)) return
         asked.edit().putBoolean("battery", true).apply()
-        val intent = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
-            Uri.parse("package:" + context.packageName))
         try {
-            screen.startActivity(intent)
+            screen.startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
+            Toast.makeText(screen,
+                "So new mail always rings: find Kevin Email and turn off battery optimization.",
+                Toast.LENGTH_LONG).show()
         } catch (e: ActivityNotFoundException) {
             Log.w(TAG, "no battery settings screen on this phone")
         }

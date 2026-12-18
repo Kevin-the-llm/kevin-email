@@ -6,13 +6,10 @@
          comes shows as a notification (MailService.kt). It
          starts again after the phone restarts. -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
-    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_REMOTE_MESSAGING"/>
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE"/>
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>
     <!-- Tell the person that mail came (Android 13+ asks). -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
-    <!-- Asked once: battery limits can cut the background connection, and
-         then new mail stops ringing (Bridge.kt askBatteryOnce). -->
-    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS"/>
     <!-- Mail stays on this phone and at home. allowBackup stops cloud backup
          on old phones; on Android 12 and newer, data_extraction_rules.xml
          stops cloud backup and the copy to a new phone. The network rules
@@ -47,7 +44,13 @@
         <service
             android:name=".MailService"
             android:exported="false"
-            android:foregroundServiceType="remoteMessaging"/>
+            android:foregroundServiceType="specialUse">
+            <!-- Read by Google Play's review: no other type fits a live
+                 connection to the household's own private mail server. -->
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Keeps one live connection to the household's own private mail server, which never uses Google push, so new mail shows as a notification while the app is closed."/>
+        </service>
         <receiver
             android:name=".BootReceiver"
             android:exported="false">

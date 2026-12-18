@@ -51,7 +51,7 @@ class MailService : Service() {
         // makes Android end the whole app.
         try {
             if (Build.VERSION.SDK_INT >= 34) {
-                startForeground(ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_REMOTE_MESSAGING)
+                startForeground(ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
             } else {
                 startForeground(ID, n)
             }
