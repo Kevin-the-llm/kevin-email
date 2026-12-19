@@ -45,4 +45,22 @@ void main() {
     expect(mailPagePolicy, isNot(contains('script-src')));
     expect(page, contains('<body><p>Hi</p></body>'));
   });
+
+  test('styles sized by the view height are taken out, the rest kept', () {
+    const body = '<div style="height: 100vh; color: red">Hi</div>'
+        '<td style="padding-top: calc(50dvh - 10px)">x</td>'
+        '<p style="min-height: 2vmin">y</p>'
+        '<p style="width: 50vw; height: 300px">z</p>';
+    final html = withoutViewportHeights(body);
+    expect(html, contains('<div style="color: red">Hi</div>'));
+    expect(html, contains('<td>x</td>'));
+    expect(html, contains('<p>y</p>'));
+    expect(html, contains('<p style="width: 50vw; height: 300px">z</p>'));
+    expect(mailPage(body), isNot(contains('100vh')));
+  });
+
+  test('text that only looks like a style is left alone', () {
+    const body = '<p>Write style="height: 100vh" to fill the screen</p>';
+    expect(withoutViewportHeights(body), body);
+  });
 }
