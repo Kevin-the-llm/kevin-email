@@ -62,7 +62,7 @@ void main() {
     );
     await tester.tap(find.text('go'));
     await tester.pumpAndSettle();
-    expect(find.text('Kevin Email stopped working'), findsOneWidget);
+    expect(find.text('Something went wrong in Kevin Email'), findsOneWidget);
     await tester.tap(find.text('Look it over'));
     await tester.pumpAndSettle();
     expect(find.text('Send debug logs'), findsOneWidget);
@@ -83,7 +83,7 @@ void main() {
     expect(log.crashPending, isFalse);
     await tester.tap(find.text('go'));
     await tester.pumpAndSettle();
-    expect(find.text('Kevin Email stopped working'), findsNothing);
+    expect(find.text('Something went wrong in Kevin Email'), findsNothing);
   });
 
   testWidgets('settings opens Send debug logs', (tester) async {

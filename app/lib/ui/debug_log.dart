@@ -189,9 +189,9 @@ Future<void> offerCrashReport(BuildContext context, MailApi api, {AppLog? log}) 
   final send = await showDialog<bool>(
     context: context,
     builder: (dialogContext) => AlertDialog(
-      title: const Text('Kevin Email stopped working'),
+      title: const Text('Something went wrong in Kevin Email'),
       content: const Text(
-        'Send the debug log to your home server so Kevin can look at what went wrong? '
+        'The app hit an error or stopped. Send the debug log to your home server so Kevin can look at what went wrong? '
         'It holds no mail, and you can look it over first.',
       ),
       actions: [
