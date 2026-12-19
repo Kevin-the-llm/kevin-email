@@ -4,11 +4,21 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import 'data/fake_mail_api.dart';
+import 'platform/app_log.dart';
+import 'platform/channel.dart';
+import 'platform/crashes.dart';
 import 'platform/home.dart';
+import 'platform/vault.dart';
 import 'ui/app.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  catchCrashes();
+  if (onAndroid) {
+    await AppLog.instance.keepIn(const VaultSealedBox());
+    await takeAndroidCrashNotes();
+  }
+  logEvent('app.started');
   final home = await Home.start();
   // A kept login opens straight on the inbox, with no sign-in screen first.
   await home.resume();

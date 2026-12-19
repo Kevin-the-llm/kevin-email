@@ -643,6 +643,25 @@ class FakeMailApi implements MailApi {
     throw const NotBuiltYet();
   }
 
+  /// Debug reports "sent" to the demo, newest last. Tests read them.
+  final debugReports = <List<String>>[];
+
+  @override
+  Future<DebugReport> sendDebugReport({
+    required String reason,
+    required String appVersion,
+    required String platform,
+    String? note,
+    required List<String> lines,
+  }) async {
+    _check();
+    debugReports.add(lines);
+    if (kevinBusy) {
+      return DebugReport(id: 'dr_demo', reason: reason, analysisError: 'Kevin is busy. Try again in a minute.');
+    }
+    return DebugReport(id: 'dr_demo', reason: reason, analysis: 'The log has ${lines.length} lines and no clear error.');
+  }
+
   /// Push a live event, as the server would. Tests and demos call it.
   void emit(MailEvent e) => _events.add(e);
 

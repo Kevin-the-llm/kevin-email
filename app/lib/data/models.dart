@@ -573,6 +573,28 @@ class Fix {
       );
 }
 
+/// A debug report as the server kept it, with Kevin's look at it.
+class DebugReport {
+  const DebugReport({required this.id, required this.reason, this.analysis, this.analysisError});
+  final String id;
+
+  /// manual or crash.
+  final String reason;
+
+  /// Kevin's few lines on what went wrong, when he could answer.
+  final String? analysis;
+
+  /// Why Kevin gave no answer. The report is kept either way.
+  final String? analysisError;
+
+  factory DebugReport.fromJson(Map<String, dynamic> j) => DebugReport(
+        id: j['id'] as String,
+        reason: j['reason'] as String,
+        analysis: j['analysis'] as String?,
+        analysisError: j['analysis_error'] as String?,
+      );
+}
+
 class AskAnswer {
   const AskAnswer({required this.answer, required this.sources});
   final String answer;

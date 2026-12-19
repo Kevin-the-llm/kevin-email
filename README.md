@@ -77,7 +77,22 @@ Every setting is an environment variable.
 | `KEVINMAIL_HOST_ALLOWLIST` | Private mail hosts a person may add. Empty in production |
 | `KEVINMAIL_LOG_KEY` | Optional: the key that hides addresses in the logs |
 | `KEVINMAIL_DB` | The store's file, default `/data/kevinmail.db` |
+| `KEVINMAIL_DEBUG_DIR` | Where debug reports from the app are kept, default `debug-reports` next to the store's file |
 | `KEVINMAIL_PORT`, `KEVINMAIL_METRICS_PORT` | The API (8080) and Prometheus `/metrics` (9100). `/metrics` has no login and names account ids: never publish 9100, and put 8080 behind your ingress (the kevin-deploy chart does both) |
+
+## Debug reports
+
+Settings has **Send debug logs**, and after a crash the app asks once
+whether to send one. The report is the app's own log: event names, error
+kinds and stack traces, never mail words, addresses or subjects. The person
+sees every line first and can add a note. The service keeps the newest 50
+reports as plain JSON files in `KEVINMAIL_DEBUG_DIR`, asks Kevin what went
+wrong, and shows his answer in the app. To read them on the server:
+
+    kubectl -n kevin exec deploy/<mail deployment> -- ls -t /data/debug-reports
+    kubectl -n kevin exec deploy/<mail deployment> -- cat /data/debug-reports/<id>.json
+
+`GET /v1/debug-reports` lists a person's own reports with their login.
 
 ## Upgrading to 0.2.0
 

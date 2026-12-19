@@ -214,6 +214,27 @@ def write_request(body) -> dict:
     return out
 
 
+DEBUG_REASONS = ("manual", "crash")
+
+
+def debug_report(body) -> dict:
+    """A debug report from the app: its log lines and a few facts about it."""
+    b = obj(body)
+    lines = b.get("lines")
+    if not isinstance(lines, list) or not lines:
+        raise Bad("lines must be a list of text")
+    if len(lines) > 2000:
+        raise Bad("too many lines")
+    for line in lines:
+        if not isinstance(line, str) or len(line) > 1000:
+            raise Bad("each line must be text of at most 1000 characters")
+    return {"reason": string(b, "reason", allowed=DEBUG_REASONS),
+            "app_version": string(b, "app_version", max_len=40),
+            "platform": string(b, "platform", max_len=200),
+            "note": string(b, "note", required=False, max_len=1000),
+            "lines": lines}
+
+
 VIEWS = ("for_you", "inbox", "archived", "all", "unread", "starred", "sent", "drafts",
          "kevin_spam", "folder")
 VERDICTS = ("not_spam", "safe", "spam", "phishing")

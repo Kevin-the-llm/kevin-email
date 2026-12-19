@@ -14,6 +14,7 @@ lines).
 | `write.txt` | Help me write: Write | the email body |
 | `rewrite.txt` | Shorter, Friendlier, More formal | the email body |
 | `proofread.txt` | Proofread | a JSON list of fixes |
+| `crash.txt` | Debug logs the app sent | a few plain lines on what went wrong |
 | `screen.txt` | Spam and phishing (background) | `OK`, `SPAM` or `PHISHING`, then `WHY:` |
 | `triage.txt` | Needs you / Can wait (background) | `NEEDS_YOU` or `CAN_WAIT`, `WHY:`, `TODO:` |
 | `mail-helper-system.txt` | The `mail-helper` entry's own prompt in LibreChat (the kevin-deploy chart puts it in `librechat.yaml`) | |

@@ -57,6 +57,13 @@ void main() {
     expect((await api.search('')).hits, isNotEmpty);
   });
 
+  test('DebugReport', () {
+    final report = DebugReport.fromJson(example('DebugReport'));
+    expect(report.reason, 'crash');
+    expect(report.analysis, contains('inbox.dart'));
+    expect(report.analysisError, isNull);
+  });
+
   test('every example has a test above', () {
     final names = Directory('../shared/api/examples')
         .listSync()
@@ -66,7 +73,7 @@ void main() {
     expect(names, {
       'ThreadPage.json', 'Thread.json', 'Event.json', 'Settings.json',
       'Connection.json', 'KevinSummary.json', 'Me.json', 'Briefing.json',
-      'SearchPage.json', 'Draft.json', 'Fix.json',
+      'SearchPage.json', 'Draft.json', 'Fix.json', 'DebugReport.json',
     });
   });
 }

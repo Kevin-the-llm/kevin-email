@@ -6,6 +6,7 @@ import '../data/mail_api.dart';
 import '../data/models.dart';
 import '../data/server_cas.dart';
 import 'compose.dart';
+import 'debug_log.dart';
 import 'inbox.dart';
 import 'look.dart';
 import 'search.dart';
@@ -66,7 +67,20 @@ class _MailAppState extends State<MailApp> {
   @override
   void initState() {
     super.initState();
-    if (_signedIn) _loadTheme();
+    if (_signedIn) {
+      _loadTheme();
+      _askAboutCrashLater();
+    }
+  }
+
+  /// After the first frame, so the dialog has a screen to sit on.
+  void _askAboutCrashLater() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final api = widget.api;
+      final navigatorContext = _navigator.currentContext;
+      if (api == null || navigatorContext == null) return;
+      offerCrashReport(navigatorContext, api);
+    });
   }
 
   Future<void> _loadTheme() async {
@@ -97,6 +111,7 @@ class _MailAppState extends State<MailApp> {
     if (!mounted) return;
     setState(() => _signedIn = true);
     _loadTheme();
+    _askAboutCrashLater();
   }
 
   @override

@@ -198,3 +198,14 @@ def search_hit(item, query: str = "", snippet=None) -> dict:
 
 def _v(x):
     return getattr(x, "value", x)
+
+
+def debug_report(report: dict) -> dict:
+    """DebugReport as in openapi.yaml: the stored report without its owner,
+    and with no nulls."""
+    out = {}
+    for key in ("id", "received_at", "reason", "app_version", "platform", "note",
+                "lines", "analysis", "analysis_error"):
+        if report.get(key) is not None:
+            out[key] = report[key]
+    return out

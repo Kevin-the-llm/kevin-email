@@ -100,6 +100,16 @@ abstract class MailApi {
   /// Ask your inbox (phase 2). Throws [NotBuiltYet] until then.
   Future<AskAnswer> ask(String question, {String? account});
 
+  /// Sends the app's own debug log (never mail) to the server, which asks
+  /// Kevin what went wrong. [reason] is manual or crash.
+  Future<DebugReport> sendDebugReport({
+    required String reason,
+    required String appVersion,
+    required String platform,
+    String? note,
+    required List<String> lines,
+  });
+
   /// The live connection. Reconnects by itself and passes Last-Event-ID.
   Stream<MailEvent> events();
 }

@@ -276,6 +276,33 @@ class HttpMailApi implements MailApi {
   }
 
   @override
+  Future<DebugReport> sendDebugReport({
+    required String reason,
+    required String appVersion,
+    required String platform,
+    String? note,
+    required List<String> lines,
+  }) async {
+    final body = {
+      'reason': reason,
+      'app_version': appVersion,
+      'platform': platform,
+      'note': ?note,
+      'lines': lines,
+    };
+    try {
+      final j = _obj(await _call('POST', '/v1/debug-reports', body: body, kevin: true, timeout: _kevinWait));
+      return DebugReport.fromJson(j);
+    } on MailError catch (e) {
+      // A server from before 0.7.0 has no such call.
+      if (e.status == 404) {
+        throw const MailRefused('Your home server is too old for debug logs. Update Kevin Email there first.');
+      }
+      rethrow;
+    }
+  }
+
+  @override
   Future<AskAnswer> ask(String question, {String? account}) async =>
       AskAnswer.fromJson(_obj(await _call('POST', '/v1/kevin/ask',
           body: {'question': question, 'account': ?account},
