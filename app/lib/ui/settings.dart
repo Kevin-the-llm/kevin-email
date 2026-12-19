@@ -1,9 +1,10 @@
 // Settings: mail accounts, Kevin's switches, the briefing time, the
-// "Secure" connection row and theme.
+// "Secure" connection row, theme and Send debug logs.
 import 'package:flutter/material.dart';
 
 import '../data/mail_api.dart';
 import '../data/models.dart';
+import 'debug_log.dart';
 import 'look.dart';
 import 'sign_in.dart';
 import 'widgets.dart';
@@ -134,6 +135,10 @@ class _SettingsViewState extends State<SettingsView> {
     _load();
   }
 
+  void _openDebugLog() {
+    Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => DebugLogScreen(api: widget.api)));
+  }
+
   @override
   Widget build(BuildContext context) {
     final p = context.mail;
@@ -244,7 +249,12 @@ class _SettingsViewState extends State<SettingsView> {
                           onSelectionChanged: (v) => _save(_with(theme: v.first)),
                         ),
                       ),
-
+                      _row(
+                        title: 'Send debug logs',
+                        subtitle: 'Kevin looks for what went wrong. No mail is sent.',
+                        trailing: Icon(Icons.chevron_right, color: p.soft),
+                        onTap: _openDebugLog,
+                      ),
                     ]),
                   ],
                 ),

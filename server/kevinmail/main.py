@@ -18,6 +18,8 @@ Settings, all from the environment:
                          besides Gmail's mx.google.com (same setting as the sync)
   KEVINMAIL_DB           the store's file (default /data/kevinmail.db)
   KEVINMAIL_STORE_KEY    the store's key
+  KEVINMAIL_DEBUG_DIR    where the app's debug reports are kept (default
+                         debug-reports next to the store's file)
   KEVINMAIL_LIBRECHAT_URL, _EMAIL, _PASSWORD  Kevin's service login
   KEVINMAIL_SENDER_LOGOS off = no brand logos in notifications (default on;
                          the service then asks DNS and mark authorities)
@@ -29,6 +31,7 @@ import os
 import signal
 import ssl
 import sys
+import tempfile
 import threading
 
 from . import fakes, kevin, providers
@@ -39,6 +42,7 @@ from .api.events import MemoryEventBus
 from .api.prom import REGISTRY, LabelDictMeter
 from .api.server import Parts, make_api, make_metrics
 from .api.uploads import Uploads
+from .debug_reports import DebugReports
 from .interfaces import ProviderError
 from .logjson import log
 from .logos.service import SenderLogos
@@ -126,6 +130,7 @@ def build_fake_service(env) -> Service:
     store = fakes.FakeStore()
     parts = base_parts(env, auth, store, StoreOnlyMailbox(store), fakes.FakeKevin(),
                        MemoryEventBus(), Uploads())
+    parts.debug_reports = DebugReports(env.get("KEVINMAIL_DEBUG_DIR") or tempfile.mkdtemp())
     return Service(parts)
 
 
@@ -171,6 +176,15 @@ def account_removed(sync: SyncManager, meter: LabelDictMeter):
     return removed
 
 
+def debug_folder(env, store_path: str) -> str:
+    """KEVINMAIL_DEBUG_DIR, or a debug-reports folder beside the store, so
+    the reports live on the same volume and in the same backup."""
+    chosen = env.get("KEVINMAIL_DEBUG_DIR")
+    if chosen:
+        return chosen
+    return os.path.join(os.path.dirname(store_path), "debug-reports")
+
+
 def build_real_service(env) -> Service:
     """The encrypted store, IMAP sync and Mailbox, and Kevin, sharing one bus."""
     auth = build_auth(env)        # a missing setting fails before the store opens
@@ -194,6 +208,7 @@ def build_real_service(env) -> Service:
     parts.on_account_added = lambda account: sync.ensure()
     parts.on_account_removed = account_removed(sync, meter)
     parts.sender_logos = build_sender_logos(env)
+    parts.debug_reports = DebugReports(debug_folder(env, store_path))
     service = Service(parts, collectors=[store.stats], sync=sync)
     service.closers = [new_mail.gpu.stop, mailbox.close, store.close]
     return service

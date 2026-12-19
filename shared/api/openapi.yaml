@@ -598,6 +598,56 @@ paths:
         "503": {$ref: "#/components/responses/LoginCheckDown"}
         "404": {$ref: "#/components/responses/NotFound"}
 
+  /v1/debug-reports:
+    post:
+      summary: >-
+        Send the app's debug log. The server keeps it, then asks Kevin what
+        went wrong. The log never holds mail words, addresses or subjects.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [reason, app_version, platform, lines]
+              properties:
+                reason: {type: string, enum: [manual, crash]}
+                app_version: {type: string, maxLength: 40}
+                platform: {type: string, maxLength: 200, description: "Like android 15 or web."}
+                note: {type: string, maxLength: 1000, description: What the person says happened.}
+                lines:
+                  type: array
+                  minItems: 1
+                  maxItems: 2000
+                  items: {type: string, maxLength: 1000}
+      responses:
+        "201":
+          description: >-
+            The report as kept, with Kevin's answer, or analysis_error when
+            Kevin couldn't answer (the report is kept anyway).
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/DebugReport"}
+        "400": {$ref: "#/components/responses/Bad"}
+        "401": {$ref: "#/components/responses/SignIn"}
+        "503": {$ref: "#/components/responses/LoginCheckDown"}
+        "501": {description: This server keeps no debug reports.}
+    get:
+      summary: The person's own newest debug reports (at most 20), newest first.
+      responses:
+        "200":
+          description: The reports.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [reports]
+                properties:
+                  reports: {type: array, items: {$ref: "#/components/schemas/DebugReport"}}
+        "401": {$ref: "#/components/responses/SignIn"}
+        "503": {$ref: "#/components/responses/LoginCheckDown"}
+        "501": {description: This server keeps no debug reports.}
+
   /v1/settings:
     get:
       summary: The person's settings.
@@ -1099,6 +1149,20 @@ components:
         original: {type: string}
         replacement: {type: string}
         why: {type: string}
+
+    DebugReport:
+      type: object
+      required: [id, received_at, reason, app_version, platform, lines]
+      properties:
+        id: {type: string}
+        received_at: {type: string, format: date-time}
+        reason: {type: string, enum: [manual, crash]}
+        app_version: {type: string}
+        platform: {type: string}
+        note: {type: string}
+        lines: {type: array, items: {type: string}}
+        analysis: {type: string, description: Kevin's few lines on what went wrong.}
+        analysis_error: {type: string, description: Why Kevin gave no answer.}
 
     AskAnswer:
       type: object

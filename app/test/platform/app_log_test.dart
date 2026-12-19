@@ -1,4 +1,7 @@
+import 'dart:convert';
+
 import 'package:flutter_test/flutter_test.dart';
+import 'package:kevinmail/data/secret_store.dart';
 import 'package:kevinmail/platform/app_log.dart';
 
 void main() {
@@ -30,5 +33,49 @@ void main() {
     }
     expect(AppLog.instance.lines, hasLength(AppLog.keep));
     expect(AppLog.instance.lines.every((l) => l.length <= 201), isTrue);
+  });
+
+  test('stack lines keep their code paths but lose addresses', () {
+    final line = AppLog.cleanCode('#3 NotificationActions.run (package:kevinmail/platform/notification_actions.dart:88:5) '
+        'for dana@example.com');
+    expect(line, contains('kevinmail/platform/notification_actions.dart:88:5'));
+    expect(line, isNot(contains('dana')));
+  });
+
+  test('the last run\'s lines and crash come back from the box', () async {
+    final box = MemorySealedBox();
+    final lastRun = AppLog.forTest();
+    await lastRun.keepIn(box);
+    lastRun.add('before.crash');
+    await lastRun.markCrash();
+
+    final thisRun = AppLog.forTest();
+    thisRun.add('app.started');
+    await thisRun.keepIn(box);
+    expect(thisRun.crashPending, isTrue);
+    expect(thisRun.lines[0], endsWith('before.crash'));
+    expect(thisRun.lines[1], endsWith('--- app started again ---'));
+    expect(thisRun.lines[2], endsWith('app.started'));
+  });
+
+  test('once the crash is answered it is not asked again', () async {
+    final box = MemorySealedBox();
+    final log = AppLog.forTest();
+    await log.keepIn(box);
+    await log.markCrash();
+    await log.crashAnswered();
+    final saved = jsonDecode(utf8.decode((await box.get(AppLog.boxName))!)) as Map<String, dynamic>;
+    expect(saved['crash_pending'], isFalse);
+  });
+
+  test('a broken box file is ignored', () async {
+    final box = MemorySealedBox();
+    await box.put(AppLog.boxName, utf8.encode('not json'));
+    final log = AppLog.forTest();
+    log.add('app.started');
+    await log.keepIn(box);
+    expect(log.lines, hasLength(1));
+    expect(log.crashPending, isFalse);
+    await log.saveNow();
   });
 }

@@ -115,6 +115,33 @@ void main() {
     expect(await api.login.hasLogin(), isTrue);
   });
 
+  test('a debug report is a POST with the log, and the example parses', () async {
+    http.on('/v1/debug-reports', (_) => HomeResponse(201, example('DebugReport')));
+    final report = await api.sendDebugReport(
+      reason: 'crash',
+      appVersion: '0.7.0',
+      platform: 'android 35 Pixel 8',
+      lines: ['one', 'two'],
+    );
+    expect(report.id, startsWith('dr_'));
+    final s = mail().single;
+    expect(s.method, 'POST');
+    expect(s.json, {
+      'reason': 'crash',
+      'app_version': '0.7.0',
+      'platform': 'android 35 Pixel 8',
+      'lines': ['one', 'two'],
+    });
+  });
+
+  test('a server too old for debug reports says so', () async {
+    http.on('/v1/debug-reports', (_) => FakeHomeHttp.json(404, {'error': 'not found'}));
+    expect(
+      () => api.sendDebugReport(reason: 'manual', appVersion: '0.7.0', platform: 'web', lines: ['x']),
+      throwsA(isA<MailRefused>().having((e) => e.message, 'message', contains('too old'))),
+    );
+  });
+
   test('briefing is null before the first one', () async {
     expect(await api.briefing(), isNull);
   });

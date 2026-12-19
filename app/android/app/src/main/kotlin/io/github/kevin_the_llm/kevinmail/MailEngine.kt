@@ -20,6 +20,7 @@ object MailEngine {
     fun get(context: Context): FlutterEngine {
         engine?.let { return it }
         val app = context.applicationContext
+        CrashNotes.install(app)
         val e = FlutterEngine(app)
         bridge = Bridge(app, e.dartExecutor.binaryMessenger)
         e.platformViewsController.registry.registerViewFactory(

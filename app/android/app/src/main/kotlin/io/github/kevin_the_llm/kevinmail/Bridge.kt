@@ -103,6 +103,7 @@ class Bridge(private val context: Context, messenger: BinaryMessenger) :
                 ServerCa.describe(context)
             }
             "report" -> result.success(report(call.argument<String>("address") ?: ""))
+            "takeCrashNotes" -> off(result) { CrashNotes.take(context) }
             else -> result.notImplemented()
         }
     }

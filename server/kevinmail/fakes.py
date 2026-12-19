@@ -385,6 +385,10 @@ class FakeKevin:
         self._check()
         return Triage(Priority.CAN_WAIT)
 
+    def explain_crash(self, owner_id, report):
+        self._check()
+        return "The log has %d lines and no clear error." % len(report["lines"])
+
 
 class FakeEventBus:
     """Each subscribe() gets its own queue, registered before the replay so

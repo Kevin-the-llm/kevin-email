@@ -208,6 +208,9 @@ class Kevin(Protocol):
         """Spam and phishing verdict for one new message. spam_level is one
         of models.SPAM_LEVELS; phishing is checked at every level."""
     def triage(self, owner_id: str, thread: Thread) -> Triage: ...
+    def explain_crash(self, owner_id: str, report: dict) -> str:
+        """What most likely went wrong, from a debug report the app sent
+        (its log lines, never mail)."""
 
 
 # Called by the sync loop for each new message, after it is stored. Kevin

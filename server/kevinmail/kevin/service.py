@@ -6,6 +6,7 @@ ahead of background work):
   suggest_replies  three short replies; a tap puts one in the compose box
   write            Help me write: write, shorter, friendlier, more_formal
   proofread        fixes with character offsets, accepted one by one
+plus explain_crash, for the debug logs the app sends (not mail),
 and two background ones, called by the new-message hook (hook.py), which
 is already in the line:
   screen           spam / phishing / ok, with the rules' signals
@@ -36,6 +37,8 @@ HOW = {"shorter": "shorter: about half as long, same facts",
        "more_formal": "more formal and polite, as for work"}
 PROMPT_MAX = 2000
 DRAFT_MAX = 20000
+# How much of a debug log Kevin reads: its newest lines, where a crash is.
+CRASH_LOG_CHARS = 12000
 TAP_TIMEOUT_S = 90
 BACKGROUND_TIMEOUT_S = 180
 
@@ -225,6 +228,19 @@ class MailKevin:
         prompt = prompts.fill("proofread", draft=prompts.angle_safe(text))
         return self._ask("proofread", prompt, lambda a: guard.parse_fixes(a, text))
 
+    def explain_crash(self, owner_id: str, report: dict) -> str:
+        """A few plain lines on what went wrong, from a debug report's log."""
+        prompt = prompts.fill(
+            "crash", now=self._now(),
+            app=prompts.one_line("%s, %s" % (report["app_version"], report["platform"]), 240),
+            reason=report["reason"],
+            note=prompts.one_line(report.get("note") or "nothing", 1000),
+            log=log_block(report["lines"]))
+        # A file name like inbox.dart reads as a link to the guard; names
+        # that are in the log may stay, anything Kevin makes up goes.
+        allowed = guard.hosts_in("\n".join(report["lines"]))
+        return self._ask("crash", prompt, lambda a: guard.parse_body(a, allowed, limit=2000) or None)
+
     # ---- background (the hook calls these from inside the GPU line) -------------
 
     def screen(self, owner_id: str, message: Message, report: SafetyReport,
@@ -245,6 +261,21 @@ class MailKevin:
         prompt = prompts.fill("triage", now=self._now(), mail=self._thread_block(owner_id, thread))
         prio, why, todo = self._ask("triage", prompt, guard.parse_triage, tap=False)
         return Triage(prio, why, todo)
+
+
+def log_block(lines: list[str]) -> str:
+    """The newest log lines that fit in CRASH_LOG_CHARS, each starting with
+    "| " so a line can't pose as part of the prompt."""
+    kept = []
+    size = 0
+    for line in reversed(lines):
+        fenced = "| " + prompts.angle_safe(line)
+        if size + len(fenced) + 1 > CRASH_LOG_CHARS:
+            break
+        kept.append(fenced)
+        size += len(fenced) + 1
+    kept.reverse()
+    return "\n".join(kept)
 
 
 def _with(signals, s):

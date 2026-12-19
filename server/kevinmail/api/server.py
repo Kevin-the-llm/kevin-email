@@ -81,6 +81,8 @@ class Parts:
     image_fence: images.FetchFence = dc.field(default_factory=images.FetchFence)
     # logos.service.SenderLogos, or None for no logos (tests, fakes mode).
     sender_logos: object | None = None
+    # debug_reports.DebugReports, or None when the service keeps no reports.
+    debug_reports: object | None = None
 
 
 class Reply(Exception):
@@ -120,6 +122,8 @@ ROUTES: list[tuple[str, str, str]] = [
     ("POST", "/v1/kevin/proofread", "kevin_proofread"),
     ("POST", "/v1/kevin/ask", "kevin_ask"),
     ("GET", "/v1/briefing", "briefing"),
+    ("POST", "/v1/debug-reports", "send_debug_report"),
+    ("GET", "/v1/debug-reports", "debug_reports"),
     ("GET", "/v1/settings", "get_settings"),
     ("PUT", "/v1/settings", "put_settings"),
     ("GET", "/v1/events", "events"),
@@ -728,6 +732,37 @@ class Api(http.server.BaseHTTPRequestHandler):
 
     def h_briefing(self):
         self._json(404, {"error": "No briefing yet."})
+
+    def h_send_debug_report(self):
+        """Keeps the app's log, then asks Kevin what went wrong. The report
+        is kept even when Kevin can't answer."""
+        reports = self._debug_reports()
+        body = validate.debug_report(self._read_json())
+        report = reports.save(self.owner.id, body)
+        self.parts.registry.inc("kevinmail_debug_reports_total", reason=report["reason"])
+        log("debug_report_saved", report=report["id"], owner=hid(self.owner.id),
+            reason=report["reason"], lines=len(report["lines"]))
+        analysis = None
+        error = None
+        try:
+            analysis = self.parts.kevin.explain_crash(self.owner.id, report)
+        except i.KevinBusy as e:
+            error = str(e)
+        except Exception as e:  # noqa: BLE001 -- the report is saved; say so
+            log("debug_report_kevin_failed", report=report["id"], error=type(e).__name__)
+            error = "Kevin couldn't look at it."
+        report = reports.add_analysis(report, analysis, error)
+        self._json(201, convert.debug_report(report))
+
+    def h_debug_reports(self):
+        reports = self._debug_reports()
+        found = reports.newest(self.owner.id)
+        self._json(200, {"reports": [convert.debug_report(r) for r in found]})
+
+    def _debug_reports(self):
+        if self.parts.debug_reports is None:
+            raise Reply(501, "This server keeps no debug reports.")
+        return self.parts.debug_reports
 
     def h_get_settings(self):
         self._json(200, convert.settings(self.parts.store.settings(self.owner.id)))

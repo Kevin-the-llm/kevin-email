@@ -32,7 +32,7 @@ METRICS = {
     "kevinmail_index_lag_messages": ("gauge", [], "store",
         "Messages stored but not yet in the search index."),
     "kevinmail_kevin_request_seconds": ("histogram", ["feature"], "kevin",
-        "Time Kevin took: summary, replies, write, proofread, screen, triage, ask, briefing."),
+        "Time Kevin took: summary, replies, write, proofread, screen, triage, ask, briefing, crash."),
     "kevinmail_kevin_failures_total": ("counter", ["feature", "reason"], "kevin",
         "Kevin calls that failed: busy, timeout, error, refused_output."),
     "kevinmail_kevin_queue_depth": ("gauge", [], "kevin",
@@ -50,6 +50,8 @@ METRICS = {
     "kevinmail_sender_logo_lookups_total": ("counter", ["result"], "api",
         "Sender logo (BIMI) lookups by result: found, no_record, no_certificate, "
         "not_enforced, not_verified, unsafe_svg, failed."),
+    "kevinmail_debug_reports_total": ("counter", ["reason"], "api",
+        "Debug reports the app sent, by reason: manual, crash."),
     "kevinmail_http_request_seconds": ("histogram", ["route"], "api",
         "API latency by route template."),
     "kevinmail_image_fetches_total": ("counter", ["kind", "result"], "api",
