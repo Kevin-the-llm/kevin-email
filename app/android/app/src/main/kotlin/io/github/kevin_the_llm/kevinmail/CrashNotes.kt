@@ -64,9 +64,16 @@ object CrashNotes {
     private fun exitNotes(context: Context): List<String> {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return emptyList()
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-        val seenUntil = prefs.getLong(SEEN_UNTIL, 0L)
         val activityManager = context.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
         val records = activityManager.getHistoricalProcessExitReasons(null, 0, 10)
+        // First start with crash notes: older exits came from older versions,
+        // so only mark them seen rather than ask about weeks-old crashes.
+        if (!prefs.contains(SEEN_UNTIL)) {
+            val newestOld = records.maxOfOrNull { it.timestamp } ?: 0L
+            prefs.edit().putLong(SEEN_UNTIL, newestOld).apply()
+            return emptyList()
+        }
+        val seenUntil = prefs.getLong(SEEN_UNTIL, 0L)
         val notes = mutableListOf<String>()
         var newest = seenUntil
         for (record in records) {
