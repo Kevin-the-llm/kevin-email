@@ -63,4 +63,12 @@ void main() {
     const body = '<p>Write style="height: 100vh" to fill the screen</p>';
     expect(withoutViewportHeights(body), body);
   });
+
+  test('quoted font names and other escaped letters come through whole', () {
+    const untouched = '<p style="font-family: &quot;Segoe UI&quot;, Arial">x</p>';
+    expect(withoutViewportHeights(untouched), untouched);
+    const withHeight = '<div style="font-family: &quot;Segoe UI&quot;, Arial; height: 100vh">x</div>';
+    expect(withoutViewportHeights(withHeight),
+        '<div style="font-family: &quot;Segoe UI&quot;, Arial">x</div>');
+  });
 }

@@ -6,6 +6,8 @@
 // are counted the way the server counts them (api/images.py): every <img>
 // with a data-remote-src or a cid: src, in document order.
 
+import 'dart:convert';
+
 /// The CSP of every mail page: no scripts, no network, inline styles and
 /// data: pictures only.
 const mailPagePolicy = "default-src 'none'; style-src 'unsafe-inline'; img-src data:";
@@ -110,17 +112,33 @@ String withoutViewportHeights(String bodyHtml) {
 }
 
 /// One start tag with its style's viewport height declarations taken out.
+/// A tag whose style has none is left exactly as it was.
 String _tagWithoutViewportHeights(String tag) {
   return tag.replaceFirstMapped(_styleAttribute, (match) {
+    // Split the real CSS, not the escaped text: "&quot;" holds a ';'.
+    final style = _unescapeAttribute(match.group(1)!);
+    if (!_usesViewportHeight(style)) return match.group(0)!;
     final kept = <String>[];
-    for (final declaration in match.group(1)!.split(';')) {
+    for (final declaration in style.split(';')) {
       final trimmed = declaration.trim();
       if (trimmed.isEmpty || _usesViewportHeight(trimmed)) continue;
       kept.add(trimmed);
     }
     if (kept.isEmpty) return '';
-    return ' style="${kept.join('; ')}"';
+    final escaped = const HtmlEscape(HtmlEscapeMode.attribute).convert(kept.join('; '));
+    return ' style="$escaped"';
   });
+}
+
+/// [value] with the entities the server's html.escape writes turned back
+/// into the letters they stand for.
+String _unescapeAttribute(String value) {
+  return value
+      .replaceAll('&quot;', '"')
+      .replaceAll('&#x27;', "'")
+      .replaceAll('&lt;', '<')
+      .replaceAll('&gt;', '>')
+      .replaceAll('&amp;', '&');
 }
 
 /// True when [declaration] has a length in a viewport height unit.
