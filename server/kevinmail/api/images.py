@@ -34,6 +34,12 @@ IMAGE_TYPES = frozenset({
     "image/bmp", "image/x-icon", "image/vnd.microsoft.icon",
 })
 
+# Labels some senders put on real pictures. The bytes decide what they are.
+VAGUE_TYPES = frozenset({
+    "", "image/jpg", "image/pjpeg", "image/x-png",
+    "application/octet-stream", "binary/octet-stream",
+})
+
 # Says what it is without naming the person or the app's version.
 USER_AGENT = "Mozilla/5.0 (compatible; HomeImageProxy)"
 
@@ -228,9 +234,10 @@ def _get(connection: http.client.HTTPConnection, target: _Target) -> http.client
 
 
 def _read_image(response: http.client.HTTPResponse) -> tuple[str, bytes]:
-    """The body, if it is a raster picture no larger than MAX_IMAGE_BYTES."""
-    content_type = (response.getheader("Content-Type") or "").split(";")[0].strip().lower()
-    if content_type not in IMAGE_TYPES:
+    """The body and its real type, if it is a raster picture no larger than
+    MAX_IMAGE_BYTES."""
+    declared_type = (response.getheader("Content-Type") or "").split(";")[0].strip().lower()
+    if declared_type not in IMAGE_TYPES and declared_type not in VAGUE_TYPES:
         raise ImageFetchFailed("not_an_image")
     declared_length = response.getheader("Content-Length")
     if declared_length and declared_length.isdigit() and int(declared_length) > MAX_IMAGE_BYTES:
@@ -238,4 +245,24 @@ def _read_image(response: http.client.HTTPResponse) -> tuple[str, bytes]:
     data = response.read(MAX_IMAGE_BYTES + 1)
     if len(data) > MAX_IMAGE_BYTES:
         raise ImageFetchFailed("too_large")
-    return content_type, data
+    return picture_type(data), data
+
+
+def picture_type(data: bytes) -> str:
+    """The raster type data really is, from its first bytes. Raises
+    ImageFetchFailed for anything else, whatever its label said."""
+    if data.startswith(b"\x89PNG\r\n\x1a\n"):
+        return "image/png"
+    if data.startswith(b"\xff\xd8\xff"):
+        return "image/jpeg"
+    if data.startswith(b"GIF87a") or data.startswith(b"GIF89a"):
+        return "image/gif"
+    if data.startswith(b"RIFF") and data[8:12] == b"WEBP":
+        return "image/webp"
+    if data[4:12] == b"ftypavif" or data[4:12] == b"ftypavis":
+        return "image/avif"
+    if data.startswith(b"BM"):
+        return "image/bmp"
+    if data.startswith(b"\x00\x00\x01\x00"):
+        return "image/x-icon"
+    raise ImageFetchFailed("not_an_image")

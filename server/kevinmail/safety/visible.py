@@ -33,6 +33,9 @@ from html.parser import HTMLParser
 # to any model: only scanned by injection_rules.py.
 HIDDEN_TEXT_KEEP = 4000
 INVISIBLE = re.compile("[\u200b-\u200f\u202a-\u202e\u2060-\u2064\ufeff\u00ad]")
+# Blank characters newsletters repeat to pad their preview line. Taken out so
+# they don't show as an empty gap, but not counted: they hide nothing.
+BLANK_PADDING = re.compile("[\u034f\u115f\u1160\u17b4\u17b5\u180e\u2800\u3164\uffa0]")
 
 _NEVER_SHOWN = {"script", "style", "template", "head", "title", "object", "iframe"}
 _VOID = {"area", "base", "br", "col", "embed", "hr", "img", "input", "link",
@@ -322,7 +325,8 @@ class _Visible(HTMLParser):
 def strip_invisible(text):
     """-> (text without invisible characters, how many were removed)."""
     found = len(INVISIBLE.findall(text or ""))
-    return INVISIBLE.sub("", text or ""), found
+    without_padding = BLANK_PADDING.sub("", text or "")
+    return INVISIBLE.sub("", without_padding), found
 
 
 def visible_text(html):

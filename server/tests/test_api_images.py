@@ -25,6 +25,10 @@ class PictureServer(http.server.BaseHTTPRequestHandler):
             self.answer(200, "text/html", b"<p>not a picture</p>")
         elif self.path == "/drawing.svg":
             self.answer(200, "image/svg+xml", b"<svg><script>alert(1)</script></svg>")
+        elif self.path == "/mislabelled.png":
+            self.answer(200, "application/octet-stream", PNG)
+        elif self.path == "/svg-as.png":
+            self.answer(200, "image/png", b"<svg><script>alert(1)</script></svg>")
         elif self.path == "/huge.png":
             self.answer(200, "image/png", b"x" * (images.MAX_IMAGE_BYTES + 1))
         elif self.path == "/to-pic":
@@ -128,6 +132,12 @@ class FetchTest(PictureHostMixin, unittest.TestCase):
         self.assertEqual(self.refused(self.url("/page")), "not_an_image")
         self.assertEqual(self.refused(self.url("/drawing.svg")), "not_an_image")
 
+    def test_a_vague_label_is_judged_by_the_bytes(self):
+        self.assertEqual(self.fetch(self.url("/mislabelled.png")), ("image/png", PNG))
+
+    def test_a_picture_label_on_something_else_is_refused(self):
+        self.assertEqual(self.refused(self.url("/svg-as.png")), "not_an_image")
+
     def test_refuses_a_huge_picture(self):
         self.assertEqual(self.refused(self.url("/huge.png")), "too_large")
 
@@ -184,6 +194,12 @@ class ImageRoutesTest(PictureHostMixin, ApiCase, unittest.TestCase):
         self.store.attachment = lambda owner, message_id, attachment_id: ("a.png", "image/png", PNG)
         code, body, _, _ = self.call("GET", "/v1/messages/m_pics/images/1")
         self.assertEqual((code, base64.b64decode(body["data"])), (200, PNG))
+
+    def test_mislabelled_inline_picture_still_shows(self):
+        self.store.attachment = lambda owner, message_id, attachment_id: (
+            "a.jpg", "application/octet-stream", PNG)
+        code, body, _, _ = self.call("GET", "/v1/messages/m_pics/images/1")
+        self.assertEqual((code, body["content_type"]), (200, "image/png"))
 
     def test_not_a_picture_is_a_502(self):
         code, body, _, _ = self.call("GET", "/v1/messages/m_pics/images/2")
