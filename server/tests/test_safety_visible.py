@@ -70,6 +70,13 @@ class HidingTricks(unittest.TestCase):
         self.assertEqual(text, "Picture day roolf is Friday")
         self.assertEqual(rep["invisible_chars"], 5)
 
+    def test_preview_padding_leaves_no_gap(self):
+        padding = "\u034f\u200c\xa0" * 80
+        text, rep = seen("<p>Your order%s</p><p>Review it</p>" % padding)
+        self.assertEqual(text, "Your order\n\nReview it")
+        # Only the zero-width joiners count as invisible; the padding hides nothing.
+        self.assertEqual(rep["invisible_chars"], 80)
+
     def test_reasons_are_named(self):
         _, rep = seen('<div style="display:none">abc</div><span style="font-size:0">defg</span>')
         self.assertEqual(rep["reasons"], {"display:none": 3, "tiny font": 4})

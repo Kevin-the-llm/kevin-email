@@ -548,13 +548,13 @@ class Api(http.server.BaseHTTPRequestHandler):
         for a remote one, from the message itself for an inline one."""
         if ref.kind == "remote":
             return images.fetch_remote_image(ref.source, self.parts.image_fence)
-        _, content_type, data = self.parts.store.attachment(self.owner.id, m.id, ref.source)
-        content_type = (content_type or "").lower()
-        if content_type not in images.IMAGE_TYPES:
+        _, declared_type, data = self.parts.store.attachment(self.owner.id, m.id, ref.source)
+        declared_type = (declared_type or "").lower()
+        if declared_type not in images.IMAGE_TYPES and declared_type not in images.VAGUE_TYPES:
             raise images.ImageFetchFailed("not_an_image")
         if len(data) > images.MAX_IMAGE_BYTES:
             raise images.ImageFetchFailed("too_large")
-        return content_type, data
+        return images.picture_type(data), data
 
     def _count_image(self, message_id, kind, result):
         """Metric and log line for one picture. Never its address."""
