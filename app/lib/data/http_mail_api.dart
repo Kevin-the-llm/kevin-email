@@ -120,13 +120,18 @@ class HttpMailApi implements MailApi {
       offline.value = false;
       return res.body;
     }
-    if (s == 401) throw const SignInAgain();
-    if (s == 503) throw _busyProblem(res.body, kevin: kevin);
-    if (s == 501) throw const NotBuiltYet();
-    if (s == 422 || s == 502 || s == 400 || s == 413) {
-      throw MailRefused(_errorWords(res.body) ?? 'That did not work.');
+    throw _problem(s, res.body, kevin: kevin);
+  }
+
+  /// What an answer that is not a 2xx means, from its status and body.
+  static Exception _problem(int status, String body, {bool kevin = false}) {
+    if (status == 401) return const SignInAgain();
+    if (status == 503) return _busyProblem(body, kevin: kevin);
+    if (status == 501) return const NotBuiltYet();
+    if (status == 422 || status == 502 || status == 400 || status == 413) {
+      return MailRefused(_errorWords(body) ?? 'That did not work.');
     }
-    throw MailError(s);
+    return MailError(status);
   }
 
   static const _loginCheckWords =
@@ -248,10 +253,12 @@ class HttpMailApi implements MailApi {
     }
     _count('${answer.status ~/ 100}xx');
     if (answer.status == 200) return _allBytes(answer);
-    await answer.cancel();
-    if (answer.status == 401) throw const SignInAgain();
-    if (answer.status == 404) throw const MailRefused('This file is no longer there.');
-    throw MailError(answer.status);
+    if (answer.status == 404) {
+      await answer.cancel();
+      throw const MailRefused('This file is no longer there.');
+    }
+    final errorBody = utf8.decode(await _allBytes(answer), allowMalformed: true);
+    throw _problem(answer.status, errorBody);
   }
 
   /// Reads [answer] to its end. A big file may take long, so only a silence

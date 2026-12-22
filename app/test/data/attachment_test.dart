@@ -50,6 +50,33 @@ void main() {
     await expectLater(api.attachment('m1', 'a1'), throwsA(isA<MailRefused>()));
   });
 
+  test('a login check that is down says so, not that home is away', () async {
+    const words = "Can't check your login right now. Try again in a minute.";
+    final body = jsonEncode({'code': 'login_check_down', 'error': words});
+    http.streamAnswers.add((_) => answer(503, [utf8.encode(body)]));
+    await expectLater(
+      api.attachment('m1', 'a1'),
+      throwsA(isA<MailRefused>().having((e) => e.message, 'message', words)),
+    );
+  });
+
+  for (final status in [400, 413, 422, 502]) {
+    test("a $status shows the server's own words", () async {
+      final body = jsonEncode({'code': 'refused', 'error': 'The mailbox did not give the file.'});
+      http.streamAnswers.add((_) => answer(status, [utf8.encode(body)]));
+      await expectLater(
+        api.attachment('m1', 'a1'),
+        throwsA(isA<MailRefused>()
+            .having((e) => e.message, 'message', 'The mailbox did not give the file.')),
+      );
+    });
+  }
+
+  test('a call the server does not have yet says so', () async {
+    http.streamAnswers.add((_) => answer(501, []));
+    await expectLater(api.attachment('m1', 'a1'), throwsA(isA<NotBuiltYet>()));
+  });
+
   test('a connection that breaks halfway gives no half file', () async {
     http.streamAnswers.add((_) {
       final body = StreamController<List<int>>()
