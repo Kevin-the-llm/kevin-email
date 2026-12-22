@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.7.5](https://github.com/Kevin-the-llm/kevin-email/compare/v0.7.4...v0.7.5) (2026-12-22)
+
+
+### Bug Fixes
+
+* add a mailbox on servers without nginx in front ([#43](https://github.com/Kevin-the-llm/kevin-email/issues/43)) ([a8b87cd](https://github.com/Kevin-the-llm/kevin-email/commit/a8b87cd4127f97548520fdc508e0381620f716a7))
+
 ## [0.7.4](https://github.com/Kevin-the-llm/kevin-email/compare/v0.7.3...v0.7.4) (2026-12-22)
 
 
