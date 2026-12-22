@@ -58,7 +58,8 @@ class ComposeSeed {
   static ComposeSeed? draft(Thread t) {
     final draft = t.messages.where(_isDraft).lastOrNull;
     if (draft == null || draft.attachments.isNotEmpty) return null;
-    final answered = t.messages.where((m) => !_isDraft(m)).lastOrNull;
+    // A draft that was saved again leaves its old copy in Trash.
+    final answered = t.messages.where((m) => !_isDraft(m) && !_isTrash(m)).lastOrNull;
     return ComposeSeed(
       accountId: draft.accountId,
       to: draft.to,
@@ -70,6 +71,8 @@ class ComposeSeed {
       draftId: draft.id,
     );
   }
+
+  static bool _isTrash(Message m) => m.labels.any((label) => label.toLowerCase() == 'trash');
 
   /// The server's label is "drafts"; Gmail's own word is "DRAFT".
   static bool _isDraft(Message m) => m.labels.any((label) => const {'drafts', 'draft'}.contains(label.toLowerCase()));

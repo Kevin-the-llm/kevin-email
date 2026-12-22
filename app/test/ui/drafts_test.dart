@@ -83,8 +83,9 @@ void main() {
     Thread thread(List<Message> messages) =>
         Thread(id: 't', accountId: 'a_gmail', subject: 'Trip', labels: const [], messages: messages);
 
-    final seed = ComposeSeed.draft(thread([message('m1', 'inbox'), message('m2', 'drafts')]))!;
-    expect((seed.draftId, seed.inReplyTo, seed.threadId), ('m2', 'm1', 't'));
+    final savedTwice = [message('m1', 'inbox'), message('m2', 'trash'), message('m3', 'drafts')];
+    final seed = ComposeSeed.draft(thread(savedTwice))!;
+    expect((seed.draftId, seed.inReplyTo, seed.threadId), ('m3', 'm1', 't'));
     expect(ComposeSeed.draft(thread([message('m1', 'inbox')])), isNull);
     const file = Attachment(id: 'f', filename: 'a.pdf', contentType: 'application/pdf', size: 1);
     expect(ComposeSeed.draft(thread([message('m2', 'drafts', attachments: [file])])), isNull);
