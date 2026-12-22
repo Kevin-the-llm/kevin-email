@@ -153,9 +153,15 @@ class MailWatch {
       // Once per thread and newest message: a new reply in a thread that
       // already rang rings again (and replaces the old notification).
       final key = '${thread.id}@${thread.lastDate.toIso8601String()}';
-      if (_told.contains(key) || !_shouldRing(thread)) continue;
+      if (_told.contains(key)) continue;
+      // Kevin may sort old mail later. That must not make it ring.
+      if (!quiet && _wasThereBefore(thread)) {
+        _remember(key);
+        continue;
+      }
+      if (!_shouldRing(thread)) continue;
       _remember(key);
-      if (quiet || _wasThereBefore(thread)) continue;
+      if (quiet) continue;
       await _show(thread);
       shown++;
     }

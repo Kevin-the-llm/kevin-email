@@ -286,6 +286,24 @@ void main() {
     await watch.stop();
   });
 
+  test('only Needs you: old mail of a new mailbox stays silent when Kevin sorts it later', () async {
+    final api = _Api();
+    final notes = _Notes();
+    final watch = MailWatch(api: api, notifier: notes, settle: Duration.zero)..onlyNeedsYou = true;
+    await watch.start();
+
+    api.accounts = [...api.accounts, _account('added', lastSync: DateTime.utc(2026))];
+    api.page = [_t('old', account: 'added', p: Priority.canWait)];
+    api.live.add(_e('account.status'));
+    await _settle();
+
+    api.page = [_t('old', account: 'added')];
+    api.live.add(_e('thread.updated', 'old'));
+    await _settle();
+    expect(notes.shown, isEmpty);
+    await watch.stop();
+  });
+
   test('older mail that moves up into the first page does not ring', () async {
     final api = _Api()
       ..page = [_t('second', hour: 9), _t('first', hour: 8)]
