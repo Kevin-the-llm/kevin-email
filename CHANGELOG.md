@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.7.7](https://github.com/Kevin-the-llm/kevin-email/compare/v0.7.6...v0.7.7) (2026-12-22)
+
+
+### Bug Fixes
+
+* adding a mailbox no longer rings for its old unread mail ([#51](https://github.com/Kevin-the-llm/kevin-email/issues/51)) ([cf555b0](https://github.com/Kevin-the-llm/kevin-email/commit/cf555b035dbcc7b2c3f2e891df2f57cbcb3f9124))
+* closing a message you are writing never loses your words ([#46](https://github.com/Kevin-the-llm/kevin-email/issues/46)) ([366fe0d](https://github.com/Kevin-the-llm/kevin-email/commit/366fe0d1a826f07d285f6a5755c66b17684617e6))
+* mail lists and search go on after the first 50 messages ([#48](https://github.com/Kevin-the-llm/kevin-email/issues/48)) ([da56912](https://github.com/Kevin-the-llm/kevin-email/commit/da56912234244b417d5071a88dc9db8918aad9bb))
+* saved drafts open for writing, so you can finish and send them ([#47](https://github.com/Kevin-the-llm/kevin-email/issues/47)) ([c2f585f](https://github.com/Kevin-the-llm/kevin-email/commit/c2f585ff0e6bda08503a7aed407a8112c70c99e1))
+* Send stops when an email address under To is mistyped ([#45](https://github.com/Kevin-the-llm/kevin-email/issues/45)) ([558e742](https://github.com/Kevin-the-llm/kevin-email/commit/558e742455c278b940fb8251dd3b942deb21a131))
+* Sent and Drafts show who the mail goes to ([#55](https://github.com/Kevin-the-llm/kevin-email/issues/55)) ([88ebf56](https://github.com/Kevin-the-llm/kevin-email/commit/88ebf561fec7c084614fe71dc0d8532d7b983353))
+
 ## [0.7.6](https://github.com/Kevin-the-llm/kevin-email/compare/v0.7.5...v0.7.6) (2026-12-22)
 
 
