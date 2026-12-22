@@ -61,10 +61,18 @@ class MailHtmlView(
     /** Tells Dart the page height when it changed. contentHeight is in CSS
      * pixels, which are Flutter's logical pixels. */
     private fun reportHeight() {
+        if (disposed || !hasItsRealWidth()) return
         val height = webView.contentHeight
-        if (disposed || height <= 0 || height == reportedHeight) return
+        if (height <= 0 || height == reportedHeight) return
         reportedHeight = height
         channel.invokeMethod("height", height.toDouble())
+    }
+
+    /** False until the view is in the window with its width. In hybrid
+     * composition the page can finish loading before that, laid out a few
+     * pixels wide, and that height is many times the real one. */
+    private fun hasItsRealWidth(): Boolean {
+        return webView.isAttachedToWindow && webView.width > 0
     }
 
     /** A WebView that measures its page each time it draws. */

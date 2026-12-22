@@ -14,8 +14,8 @@ import 'look.dart';
 
 const _viewType = 'io.github.kevin_the_llm.kevinmail/mail_html';
 
-/// A page that hasn't said how tall it is by then shows as plain text, so
-/// the mail is never stuck behind a blank box.
+/// A page that hasn't given a height the view can be drawn at by then
+/// shows as plain text, so the mail is never stuck behind a blank box.
 const _heightWait = Duration(seconds: 5);
 
 /// The tallest the view may be, in screen pixels. The WebView sits in the
@@ -66,12 +66,14 @@ class _MailHtmlViewState extends State<MailHtmlView> {
       if (call.method != 'height' || !mounted) return;
       final height = (call.arguments as num).toDouble();
       if (height <= 0) return;
-      _heightKnown = true;
+      // Before any right height, a too-tall one may be a bad early measure:
+      // wait for a better one. After one, the page really grew past drawing.
       if (_tooTall(height)) {
         logEvent('mail_view.too_tall', {'height': height.round()});
-        setState(() => _showPlainText = true);
+        if (_heightKnown) setState(() => _showPlainText = true);
         return;
       }
+      _heightKnown = true;
       if (height != _height) setState(() => _height = height);
     });
     _heightTimer?.cancel();
