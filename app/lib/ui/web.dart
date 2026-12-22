@@ -34,6 +34,7 @@ class _WebLayoutState extends State<WebLayout> {
   _Right _right = _Right.empty;
   ThreadSummary? _summary;
   String? _threadId;
+  ComposeSeed _seed = const ComposeSeed();
   Me? _me;
   Connection? _conn;
   final _list = GlobalKey<InboxListState>();
@@ -69,6 +70,26 @@ class _WebLayoutState extends State<WebLayout> {
     await _composeKey.currentState?.saveIfDirty();
     await _threadKey.currentState?.saveDraft();
     if (mounted) setState(change);
+  }
+
+  void _compose(ComposeSeed seed) => _leave(() {
+    _composeKey = GlobalKey<ComposeEditorState>();
+    _seed = seed;
+    _right = _Right.compose;
+  });
+
+  /// A draft opens for writing, any other mail for reading.
+  Future<void> _openFromList(ThreadSummary t) async {
+    if (_view == MailView.drafts) {
+      final thread = await guarded(context, () => widget.api.thread(t.id));
+      if (thread == null || !mounted) return;
+      final seed = ComposeSeed.draft(thread);
+      if (seed != null) {
+        _compose(seed);
+        return;
+      }
+    }
+    _open(t.id, t);
   }
 
   void _open(String threadId, [ThreadSummary? s]) => _leave(() {
@@ -179,10 +200,7 @@ class _WebLayoutState extends State<WebLayout> {
                   label: 'Compose',
                   icon: Icons.edit_outlined,
                   height: 52,
-                  onPressed: () => _leave(() {
-                    _composeKey = GlobalKey<ComposeEditorState>();
-                    _right = _Right.compose;
-                  }),
+                  onPressed: () => _compose(const ComposeSeed()),
                 ),
               ),
             ),
@@ -262,7 +280,7 @@ class _WebLayoutState extends State<WebLayout> {
       api: widget.api,
       view: _view,
       selectedId: _threadId,
-      onOpen: (t) => _open(t.id, t),
+      onOpen: _openFromList,
       header: Padding(
         padding: const EdgeInsets.fromLTRB(12, 16, 12, 0),
         child: Semantics(
@@ -318,9 +336,12 @@ class _WebLayoutState extends State<WebLayout> {
             child: ComposeEditor(
               key: _composeKey,
               api: widget.api,
-              seed: const ComposeSeed(),
+              seed: _seed,
               onClose: () => _leave(() => _right = _Right.empty),
-              onSent: () => setState(() => _right = _Right.empty),
+              onSent: () {
+                setState(() => _right = _Right.empty);
+                _list.currentState?.reload();
+              },
             ),
           ),
         );

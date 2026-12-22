@@ -251,6 +251,8 @@ class FakeMailApi implements MailApi {
     _check();
     final s = _threads[threadId];
     if (s == null) throw StateError('no thread $threadId');
+    final draft = drafts.values.where((d) => 't_${d.id}' == threadId).firstOrNull;
+    if (draft != null) return _draftThread(s, draft);
     final phishing = s.kevin.verdict == Verdict.phishing;
     Message msg(int i, Address from, String body, DateTime at) => Message(
       id: 'm_${s.id}_$i',
@@ -299,6 +301,33 @@ class FakeMailApi implements MailApi {
       messages: [...earlier, msg(s.messageCount, s.participants.first, _body(s), s.lastDate)],
     );
   }
+
+  /// As on the server, a draft's message id is the draft's id.
+  static Thread _draftThread(ThreadSummary s, Draft draft) => Thread(
+    id: s.id,
+    accountId: s.accountId,
+    subject: s.subject,
+    labels: s.labels,
+    messages: [
+      Message(
+        id: draft.id,
+        threadId: s.id,
+        accountId: s.accountId,
+        from: me_,
+        to: draft.outgoing.to,
+        cc: draft.outgoing.cc,
+        date: draft.savedAt,
+        subject: draft.outgoing.subject,
+        bodyText: draft.outgoing.bodyText,
+        links: const [],
+        attachments: const [],
+        seen: true,
+        starred: s.starred,
+        labels: s.labels,
+        kevin: s.kevin,
+      ),
+    ],
+  );
 
   ThreadSummary _copy(ThreadSummary t, {bool? unread, bool? starred, List<String>? labels, KevinMark? kevin}) =>
       ThreadSummary(

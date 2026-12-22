@@ -19,10 +19,14 @@ class ComposeSeed {
     this.body = '',
     this.inReplyTo,
     this.threadId,
+    this.draftId,
     this.greet = false,
   });
 
   final String? accountId, inReplyTo, threadId;
+
+  /// The saved draft this goes on with. Saving replaces it, sending removes it.
+  final String? draftId;
   final List<Address> to, cc;
   final String subject, body;
 
@@ -48,6 +52,27 @@ class ComposeSeed {
       greet: true,
     );
   }
+
+  /// Goes on with the draft in [t]. Null when there is none, or when it has
+  /// attachments: saving it from here would drop them.
+  static ComposeSeed? draft(Thread t) {
+    final draft = t.messages.where(_isDraft).lastOrNull;
+    if (draft == null || draft.attachments.isNotEmpty) return null;
+    final answered = t.messages.where((m) => !_isDraft(m)).lastOrNull;
+    return ComposeSeed(
+      accountId: draft.accountId,
+      to: draft.to,
+      cc: draft.cc,
+      subject: draft.subject,
+      body: draft.bodyText,
+      inReplyTo: answered?.id,
+      threadId: answered == null ? null : t.id,
+      draftId: draft.id,
+    );
+  }
+
+  /// The server's label is "drafts"; Gmail's own word is "DRAFT".
+  static bool _isDraft(Message m) => m.labels.any((label) => const {'drafts', 'draft'}.contains(label.toLowerCase()));
 }
 
 class ComposeScreen extends StatefulWidget {
@@ -105,7 +130,10 @@ class ComposeEditor extends StatefulWidget {
 
   /// The web layout's inline reply box.
   final bool compact;
-  final VoidCallback? onClose, onSent;
+  final VoidCallback? onClose;
+
+  /// The message was sent, or its draft deleted: nothing is left to write.
+  final VoidCallback? onSent;
 
   @override
   State<ComposeEditor> createState() => ComposeEditorState();
@@ -131,6 +159,7 @@ class ComposeEditorState extends State<ComposeEditor> {
     super.initState();
     _to = [...widget.seed.to, ...widget.seed.cc];
     _accountId = widget.seed.accountId;
+    _draftId = widget.seed.draftId;
     _subject.text = widget.seed.subject;
     _body.text = widget.seed.body;
     for (final c in [_body, _subject, _toInput]) {
@@ -156,7 +185,8 @@ class ComposeEditorState extends State<ComposeEditor> {
       _accounts = me.accounts;
       _myName = me.name;
       _accountId ??= me.accounts.firstOrNull?.id;
-      _to = _to.where((a) => !mine.contains(a.email.toLowerCase())).toList();
+      // A draft keeps the recipients it was saved with, the person included.
+      if (widget.seed.draftId == null) _to = _to.where((a) => !mine.contains(a.email.toLowerCase())).toList();
       // Typing that started before me() came back is kept and still counts as a change.
       if (!_dirty) {
         if (widget.seed.greet && widget.seed.body.isNotEmpty) _body.text = _greeted(widget.seed.body);
@@ -214,6 +244,17 @@ class ComposeEditorState extends State<ComposeEditor> {
       _to = [..._to, for (final e in parts) Address(email: e)];
       _toInput.clear();
     });
+  }
+
+  Future<void> _deleteDraft() async {
+    final deleted = await guarded(context, () async {
+      await widget.api.deleteDraft(_draftId!);
+      return true;
+    });
+    if (deleted == null || !mounted) return;
+    _dirty = false;
+    say(context, 'Draft deleted');
+    widget.onSent?.call();
   }
 
   Future<void> _send() async {
@@ -326,6 +367,11 @@ class ComposeEditorState extends State<ComposeEditor> {
   @override
   Widget build(BuildContext context) => widget.compact ? _compact() : _full();
 
+  String get _title {
+    if (widget.seed.draftId != null) return 'Draft';
+    return widget.seed.isReply ? 'Reply' : 'New message';
+  }
+
   Widget _full() {
     final p = context.mail;
     return Column(
@@ -337,10 +383,16 @@ class ComposeEditorState extends State<ComposeEditor> {
               IconButton(tooltip: 'Close draft', icon: const Icon(Icons.close), onPressed: widget.onClose),
               Expanded(
                 child: Text(
-                  widget.seed.isReply ? 'Reply' : 'New message',
+                  _title,
                   style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: p.ink),
                 ),
               ),
+              if (widget.seed.draftId != null)
+                IconButton(
+                  tooltip: 'Delete draft',
+                  icon: const Icon(Icons.delete_outline),
+                  onPressed: _sending ? null : _deleteDraft,
+                ),
               IconButton(
                 tooltip: 'Attach a file',
                 icon: const Icon(Icons.attach_file),
