@@ -75,8 +75,12 @@ class IoHomeHttp implements HomeHttp {
     // From here the request may have reached the server.
     try {
       if (body != null) {
+        final bytes = utf8.encode(body);
         req.headers.contentType = ContentType.json;
-        req.add(utf8.encode(body));
+        // Without a length, Dart sends the body in chunks, which the mail
+        // service refuses.
+        req.contentLength = bytes.length;
+        req.add(bytes);
       }
       final res = await req.close().timeout(timeout);
       final text = await utf8.decodeStream(res).timeout(timeout);
