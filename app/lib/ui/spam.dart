@@ -42,6 +42,7 @@ class SpamView extends StatefulWidget {
 }
 
 class _SpamViewState extends State<SpamView> {
+  String? _nextCursor;
   List<ThreadSummary>? _threads;
 
   @override
@@ -52,7 +53,23 @@ class _SpamViewState extends State<SpamView> {
 
   Future<void> _load() async {
     final page = await guarded(context, () => widget.api.threads(MailView.kevinSpam));
-    if (mounted && page != null) setState(() => _threads = page.threads);
+    if (!mounted || page == null) return;
+    setState(() {
+      _threads = page.threads;
+      _nextCursor = page.nextCursor;
+    });
+  }
+
+  Future<bool> _loadMore() async {
+    final cursor = _nextCursor;
+    final page = await guarded(context, () => widget.api.threads(MailView.kevinSpam, cursor: cursor));
+    if (page == null) return false;
+    if (!mounted || cursor != _nextCursor) return true;
+    setState(() {
+      _threads = withNextPage(_threads ?? const [], page.threads);
+      _nextCursor = page.nextCursor;
+    });
+    return true;
   }
 
   Future<void> _notSpam(ThreadSummary t) async {
@@ -158,7 +175,9 @@ class _SpamViewState extends State<SpamView> {
                           ),
                         ),
                       for (final t in threads) _row(t),
-                      if (threads.isNotEmpty)
+                      if (_nextCursor != null)
+                        LoadMoreRow(key: ValueKey('more-$_nextCursor'), load: _loadMore)
+                      else if (threads.isNotEmpty)
                         Padding(
                           padding: const EdgeInsets.all(16),
                           child: Text(

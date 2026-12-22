@@ -108,22 +108,36 @@ class _SearchViewState extends State<SearchView> {
       return;
     }
     setState(() => _searching = true);
-    final page = await guarded(
-      context,
-      () => widget.api.search(
-        q,
-        from: _from?.email,
-        after: _after,
-        hasAttachment: _attachment ? true : null,
-        label: _label,
-      ),
-    );
+    final page = await _search(q);
     if (!mounted || mine != _request) return;
     setState(() {
       _searching = false;
       if (page != null) _page = page;
     });
     if (looksLikeQuestion(q) && q != _asked) _ask(q);
+  }
+
+  /// One page of what matches [q] and the filters, or null when that failed.
+  Future<SearchPage?> _search(String q, {String? cursor}) => guarded(
+    context,
+    () => widget.api.search(
+      q,
+      from: _from?.email,
+      after: _after,
+      hasAttachment: _attachment ? true : null,
+      label: _label,
+      cursor: cursor,
+    ),
+  );
+
+  Future<bool> _loadMore() async {
+    final mine = _request;
+    final shown = _page!;
+    final next = await _search(_q.text.trim(), cursor: shown.nextCursor);
+    if (next == null) return false;
+    if (!mounted || mine != _request) return true;
+    setState(() => _page = SearchPage(hits: [...shown.hits, ...next.hits], nextCursor: next.nextCursor));
+    return true;
   }
 
   Future<void> _ask(String q) async {
@@ -323,6 +337,8 @@ class _SearchViewState extends State<SearchView> {
                   padding: const EdgeInsets.fromLTRB(16, 14, 16, 4),
                 ),
                 for (final h in hits) _hit(h),
+                if (_page?.nextCursor != null)
+                  LoadMoreRow(key: ValueKey('more-${_page!.nextCursor}'), load: _loadMore),
               ],
             ],
           ),

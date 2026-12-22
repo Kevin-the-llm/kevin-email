@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:typed_data';
 import 'dart:io';
 
@@ -38,7 +39,9 @@ FakeHomeHttp homeServer() {
   final http = FakeHomeHttp();
   http.on('/api/auth/login', (_) => FakeHomeHttp.json(200, loginOk, cookies: {'refreshToken': 'r1'}));
   http.on('/.well-known/kevin', (_) => FakeHomeHttp.json(200, {'version': 1, 'mail': 'https://post.home.example'}));
-  http.on('/v1/threads', (_) => example('ThreadPage'));
+  final onlyPage = jsonDecode(File('../shared/api/examples/ThreadPage.json').readAsStringSync()) as Map<String, dynamic>;
+  onlyPage['next_cursor'] = null;
+  http.on('/v1/threads', (_) => FakeHomeHttp.json(200, onlyPage));
   http.on('/v1/settings', (_) => example('Settings'));
   http.on('/v1/me', (_) => example('Me'));
   http.on('/v1/briefing', (_) => example('Briefing'));

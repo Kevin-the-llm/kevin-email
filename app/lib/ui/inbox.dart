@@ -51,6 +51,9 @@ class InboxList extends StatefulWidget {
 
 class InboxListState extends State<InboxList> {
   List<ThreadSummary>? _threads;
+
+  /// Where the next page starts; null at the end of the list.
+  String? _nextCursor;
   Briefing? _briefing;
   bool _failed = false;
   StreamSubscription<MailEvent>? _sub;
@@ -77,10 +80,16 @@ class InboxListState extends State<InboxList> {
     super.dispose();
   }
 
+  /// Reads the list again, as far as it was read before.
   Future<void> reload() async {
     final view = widget.view;
     try {
-      final page = await widget.api.threads(view);
+      var page = await widget.api.threads(view);
+      var threads = page.threads;
+      while (page.nextCursor != null && view == widget.view && threads.length < (_threads?.length ?? 0)) {
+        page = await widget.api.threads(view, cursor: page.nextCursor);
+        threads = withNextPage(threads, page.threads);
+      }
       Briefing? b;
       if (view == MailView.forYou) {
         try {
@@ -91,7 +100,8 @@ class InboxListState extends State<InboxList> {
       }
       if (!mounted || view != widget.view) return;
       setState(() {
-        _threads = page.threads;
+        _threads = threads;
+        _nextCursor = page.nextCursor;
         _briefing = b;
         _failed = false;
       });
@@ -100,6 +110,20 @@ class InboxListState extends State<InboxList> {
     } catch (_) {
       if (mounted) setState(() => _failed = true);
     }
+  }
+
+  Future<bool> _loadMore() async {
+    final view = widget.view;
+    final cursor = _nextCursor;
+    final page = await guarded(context, () => widget.api.threads(view, cursor: cursor));
+    if (page == null) return false;
+    // The list was read again meanwhile: its own last row takes over.
+    if (!mounted || view != widget.view || cursor != _nextCursor) return true;
+    setState(() {
+      _threads = withNextPage(_threads ?? const [], page.threads);
+      _nextCursor = page.nextCursor;
+    });
+    return true;
   }
 
   Future<void> _archive(ThreadSummary t) async {
@@ -238,6 +262,8 @@ class InboxListState extends State<InboxList> {
     } else {
       children.addAll(threads.map(row));
     }
+    final next = _nextCursor;
+    if (next != null) children.add(LoadMoreRow(key: ValueKey('more-$next'), load: _loadMore));
     children.add(const SizedBox(height: 96)); // room under the Compose button
 
     return RefreshIndicator(
