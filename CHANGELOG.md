@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.8.1](https://github.com/Kevin-the-llm/kevin-email/compare/v0.8.0...v0.8.1) (2026-12-22)
+
+
+### Bug Fixes
+
+* the menu stays open when you open it right after signing in ([#60](https://github.com/Kevin-the-llm/kevin-email/issues/60)) ([86ef4f6](https://github.com/Kevin-the-llm/kevin-email/commit/86ef4f6aca1029a829f71617ec4751d3f940ef72))
+
 ## [0.8.0](https://github.com/Kevin-the-llm/kevin-email/compare/v0.7.7...v0.8.0) (2026-12-22)
 
 
