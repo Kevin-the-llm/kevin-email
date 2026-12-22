@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.7.6](https://github.com/Kevin-the-llm/kevin-email/compare/v0.7.5...v0.7.6) (2026-12-22)
+
+
+### Bug Fixes
+
+* a mail, Settings or Kevin/Spam that does not load offers Try again ([#50](https://github.com/Kevin-the-llm/kevin-email/issues/50)) ([bbb18c3](https://github.com/Kevin-the-llm/kevin-email/commit/bbb18c37dc58d1340458d9db6b569af7004b9706))
+* choosing a label to search in no longer shows an error screen ([#54](https://github.com/Kevin-the-llm/kevin-email/issues/54)) ([1655093](https://github.com/Kevin-the-llm/kevin-email/commit/16550932d0d8ef21ea2ea3d8f14d1ae4a5c50bbb))
+* earlier messages in a conversation open in full ([#49](https://github.com/Kevin-the-llm/kevin-email/issues/49)) ([f2460b1](https://github.com/Kevin-the-llm/kevin-email/commit/f2460b1eaf2ee6f9e73ec46a33bae5d6bc5cdc47))
+* removing a mail account takes a moment instead of 30 seconds ([#52](https://github.com/Kevin-the-llm/kevin-email/issues/52)) ([6c15063](https://github.com/Kevin-the-llm/kevin-email/commit/6c15063c55a53c2ff1a62d15787cdc6429474e95))
+* search filters work without search words ([#53](https://github.com/Kevin-the-llm/kevin-email/issues/53)) ([6c8a4f7](https://github.com/Kevin-the-llm/kevin-email/commit/6c8a4f7a36cd84041eaad3e62924b1f03381e186))
+
 ## [0.7.5](https://github.com/Kevin-the-llm/kevin-email/compare/v0.7.4...v0.7.5) (2026-12-22)
 
 
