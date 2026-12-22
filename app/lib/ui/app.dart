@@ -192,6 +192,20 @@ class _InboxScreenState extends State<InboxScreen> {
     _list.currentState?.reload();
   }
 
+  /// A draft opens for writing, any other mail for reading.
+  Future<void> _open(ThreadSummary t) async {
+    if (_view == MailView.drafts) {
+      final thread = await guarded(context, () => widget.api.thread(t.id));
+      if (thread == null || !mounted) return;
+      final seed = ComposeSeed.draft(thread);
+      if (seed != null) {
+        await _push(ComposeScreen(api: widget.api, seed: seed));
+        return;
+      }
+    }
+    await _push(ThreadScreen(api: widget.api, threadId: t.id, summary: t));
+  }
+
   void _choose(MailView v) {
     Navigator.of(context).maybePop(); // the drawer
     if (v == MailView.kevinSpam) {
@@ -322,7 +336,7 @@ class _InboxScreenState extends State<InboxScreen> {
                 key: _list,
                 api: widget.api,
                 view: _view,
-                onOpen: (t) => _push(ThreadScreen(api: widget.api, threadId: t.id, summary: t)),
+                onOpen: _open,
               ),
             ),
           ],
