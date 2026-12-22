@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.8.0](https://github.com/Kevin-the-llm/kevin-email/compare/v0.7.7...v0.8.0) (2026-12-22)
+
+
+### Features
+
+* Open and save files that come with a mail ([#58](https://github.com/Kevin-the-llm/kevin-email/issues/58)) ([9c9b6ad](https://github.com/Kevin-the-llm/kevin-email/commit/9c9b6ad8745e450d14877e99ae3520820e662f79))
+
 ## [0.7.7](https://github.com/Kevin-the-llm/kevin-email/compare/v0.7.6...v0.7.7) (2026-12-22)
 
 
