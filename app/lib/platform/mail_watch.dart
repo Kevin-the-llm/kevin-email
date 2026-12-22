@@ -13,6 +13,9 @@
 // phishing quietly drops its Reply button. Mail read elsewhere takes it
 // down too.
 //
+// A mailbox that was just added fills with old mail. It stays silent until
+// home has read it once.
+//
 // The picture is the sender's brand logo when home found a verified one
 // (BIMI, see server/kevinmail/logos), else the sender's first letter.
 //
@@ -57,6 +60,16 @@ class MailWatch {
   final _spam = <String>{};
   final _spamOrder = <String>[];
 
+  /// Accounts whose old mail is remembered. Mail in any other one is old.
+  final _ready = <String>{};
+
+  /// Look at the accounts again: one may have been added or read to the end.
+  bool _accountsChanged = true;
+
+  /// The oldest mail on the first page when old mail was last remembered.
+  /// Older mail comes onto that page when newer mail leaves it; it is not new.
+  DateTime? _oldestRemembered;
+
   /// Called when the login is gone, so the app can show sign-in.
   void Function()? onSignedOut;
 
@@ -91,9 +104,12 @@ class MailWatch {
       case 'mark.updated':
         if (id != null) _noteMark(id, e.mark?.verdict);
         _lookSoon();
+      case 'account.status':
+      case 'resync':
+        _accountsChanged = true;
+        _lookSoon();
       case 'thread.new':
       case 'thread.updated':
-      case 'resync':
         _lookSoon();
       case 'thread.removed':
         if (id != null) unawaited(_takeDown(id));
@@ -120,10 +136,14 @@ class MailWatch {
 
   /// Look at the Inbox and notify for what is new.
   Future<void> check({bool quiet = false}) async {
+    final Set<String> accountsRead;
     final ThreadPage page;
     try {
+      // Asked before the page, so the page has all the old mail they brought.
+      accountsRead = await _accountsReadOnce();
       page = await api.threads(MailView.inbox);
     } catch (e) {
+      _accountsChanged = true;
       logEvent('watch.check_failed', {'error': e.runtimeType});
       return;
     }
@@ -133,13 +153,42 @@ class MailWatch {
       // Once per thread and newest message: a new reply in a thread that
       // already rang rings again (and replaces the old notification).
       final key = '${thread.id}@${thread.lastDate.toIso8601String()}';
-      if (_told.contains(key) || !_shouldRing(thread)) continue;
+      if (_told.contains(key)) continue;
+      // Kevin may sort old mail later. That must not make it ring.
+      if (!quiet && _wasThereBefore(thread)) {
+        _remember(key);
+        continue;
+      }
+      if (!_shouldRing(thread)) continue;
       _remember(key);
       if (quiet) continue;
       await _show(thread);
       shown++;
     }
     if (shown > 0) logEvent('watch.notified', {'count': shown});
+    if (_ready.containsAll(accountsRead)) return;
+    _ready.addAll(accountsRead);
+    if (page.nextCursor != null) _oldestRemembered = page.threads.last.lastDate;
+  }
+
+  /// The accounts home has read to the end at least once.
+  Future<Set<String>> _accountsReadOnce() async {
+    if (!_accountsChanged) return _ready;
+    _accountsChanged = false;
+    final me = await api.me();
+    final read = <String>{};
+    for (final account in me.accounts) {
+      if (account.lastSync != null) read.add(account.id);
+    }
+    return read;
+  }
+
+  /// True for mail that came with a new account, or is older than the first
+  /// page was.
+  bool _wasThereBefore(ThreadSummary thread) {
+    if (!_ready.contains(thread.accountId)) return true;
+    final oldest = _oldestRemembered;
+    return oldest != null && thread.lastDate.isBefore(oldest);
   }
 
   /// True when this unread thread is one the person wants to hear about.

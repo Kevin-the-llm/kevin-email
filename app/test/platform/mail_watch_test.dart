@@ -35,10 +35,17 @@ class _Notes implements MailNotifier {
   Future<bool> ask() async => true;
 }
 
-ThreadSummary _t(String id, {Priority p = Priority.needsYou, Verdict v = Verdict.ok, bool unread = true, int hour = 0}) =>
+ThreadSummary _t(
+  String id, {
+  Priority p = Priority.needsYou,
+  Verdict v = Verdict.ok,
+  bool unread = true,
+  int hour = 0,
+  String account = 'a',
+}) =>
     ThreadSummary(
       id: id,
-      accountId: 'a',
+      accountId: account,
       subject: 'Subject $id',
       participants: const [Address(name: 'Dana', email: 'd@example.com')],
       snippet: '',
@@ -51,8 +58,21 @@ ThreadSummary _t(String id, {Priority p = Priority.needsYou, Verdict v = Verdict
       triage: Triage(priority: p),
     );
 
+Account _account(String id, {DateTime? lastSync}) => Account(
+      id: id,
+      kind: ProviderKind.imap,
+      email: '$id@example.com',
+      displayName: id,
+      status: lastSync == null ? AccountStatus.syncing : AccountStatus.connected,
+      lastSync: lastSync,
+    );
+
 class _Api extends FakeMailApi {
   List<ThreadSummary> page = [];
+  String? nextCursor;
+  List<Account> accounts = [_account('a', lastSync: DateTime.utc(2026))];
+  @override
+  Future<Me> me() async => Me(userId: 'u', name: 'Alex', accounts: accounts);
   final views = <MailView>[];
   final logos = <String, Uint8List>{};
   final logoAsks = <String>[];
@@ -65,7 +85,7 @@ class _Api extends FakeMailApi {
   @override
   Future<ThreadPage> threads(MailView view, {String? account, String? cursor}) async {
     views.add(view);
-    return ThreadPage(threads: page);
+    return ThreadPage(threads: page, nextCursor: nextCursor);
   }
   @override
   Stream<MailEvent> events() => live.stream;
@@ -74,7 +94,8 @@ class _Api extends FakeMailApi {
 MailEvent _e(String type, [String? thread, KevinMark? mark]) =>
     MailEvent(id: '1', type: type, at: DateTime.utc(2026), threadId: thread, mark: mark);
 
-Future<void> _settle() => Future<void>.delayed(const Duration(milliseconds: 10));
+/// Long enough for a look at the Inbox, also on a busy computer.
+Future<void> _settle() => Future<void>.delayed(const Duration(milliseconds: 100));
 
 void main() {
   test('rings for every new Inbox mail, once, and never for spam', () async {
@@ -237,6 +258,64 @@ void main() {
     api.live.add(_e('thread.updated', 't'));
     await _settle();
     expect(notes.shown.map((n) => n.$1), ['t']);
+    await watch.stop();
+  });
+
+  test('the old mail of a mailbox that was just added does not ring', () async {
+    final api = _Api();
+    final notes = _Notes();
+    final watch = MailWatch(api: api, notifier: notes, settle: Duration.zero);
+    await watch.start();
+
+    api.accounts = [...api.accounts, _account('added')];
+    api.page = [_t('old1', account: 'added'), _t('friend')];
+    api.live.add(_e('thread.new', 'old1'));
+    await _settle();
+    expect(notes.shown.map((n) => n.$1), ['friend'], reason: 'the other mailbox still rings');
+
+    api.accounts = [api.accounts.first, _account('added', lastSync: DateTime.utc(2026))];
+    api.page = [_t('old2', account: 'added'), ...api.page];
+    api.live.add(_e('account.status'));
+    await _settle();
+    expect(notes.shown, hasLength(1), reason: 'the last old mail came with the end of the first read');
+
+    api.page = [_t('new', account: 'added'), ...api.page];
+    api.live.add(_e('thread.new', 'new'));
+    await _settle();
+    expect(notes.shown.map((n) => n.$1), ['friend', 'new']);
+    await watch.stop();
+  });
+
+  test('only Needs you: old mail of a new mailbox stays silent when Kevin sorts it later', () async {
+    final api = _Api();
+    final notes = _Notes();
+    final watch = MailWatch(api: api, notifier: notes, settle: Duration.zero)..onlyNeedsYou = true;
+    await watch.start();
+
+    api.accounts = [...api.accounts, _account('added', lastSync: DateTime.utc(2026))];
+    api.page = [_t('old', account: 'added', p: Priority.canWait)];
+    api.live.add(_e('account.status'));
+    await _settle();
+
+    api.page = [_t('old', account: 'added')];
+    api.live.add(_e('thread.updated', 'old'));
+    await _settle();
+    expect(notes.shown, isEmpty);
+    await watch.stop();
+  });
+
+  test('older mail that moves up into the first page does not ring', () async {
+    final api = _Api()
+      ..page = [_t('second', hour: 9), _t('first', hour: 8)]
+      ..nextCursor = 'more';
+    final notes = _Notes();
+    final watch = MailWatch(api: api, notifier: notes, settle: Duration.zero);
+    await watch.start();
+
+    api.page = [_t('first', hour: 8), _t('older', hour: 7)];
+    api.live.add(_e('thread.updated', 'second'));
+    await _settle();
+    expect(notes.shown, isEmpty);
     await watch.stop();
   });
 
