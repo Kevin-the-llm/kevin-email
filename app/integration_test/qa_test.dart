@@ -74,12 +74,23 @@ Future<void> _waitUntilGone(WidgetTester tester, Finder finder) async {
   }
 }
 
+/// Taps [finder] once it shows and stays there. A list that moves, such as
+/// when the keyboard opens, can take it off the screen again.
 Future<void> _tapWhenShown(WidgetTester tester, Finder finder) async {
-  await _waitFor(tester, finder);
-  await tester.ensureVisible(finder.first);
-  await _pump(tester, const Duration(milliseconds: 500));
+  do {
+    await _waitFor(tester, finder);
+    await tester.ensureVisible(finder.first);
+    await _pump(tester, const Duration(milliseconds: 500));
+  } while (finder.evaluate().isEmpty);
   await tester.tap(finder.first);
   await _pump(tester, const Duration(milliseconds: 500));
+}
+
+/// Closes the keyboard. While it is open, the list scrolls back to the box
+/// that was typed in.
+Future<void> _closeKeyboard(WidgetTester tester) async {
+  FocusManager.instance.primaryFocus?.unfocus();
+  await _pump(tester, const Duration(seconds: 1));
 }
 
 Future<void> _typeIn(WidgetTester tester, String label, String words) async {
@@ -111,6 +122,7 @@ Future<void> _addMailbox(WidgetTester tester) async {
   await _typeIn(tester, 'App password', _mailboxPassword);
   await _typeIn(tester, 'IMAP server', _mailServer);
   await _typeIn(tester, 'SMTP server', _mailServer);
+  await _closeKeyboard(tester);
   await tester.scrollUntilVisible(find.text('Add account'), 200, scrollable: find.byType(Scrollable).first);
   await _tapWhenShown(tester, find.text('Add account'));
   // The add screen closes only after the mail server took the login. Its own
