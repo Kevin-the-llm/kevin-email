@@ -51,6 +51,13 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('Delete draft'));
     await tester.pumpAndSettle();
+    await tester.tap(find.text('Keep it'));
+    await tester.pumpAndSettle();
+    expect(api.drafts, isNotEmpty);
+    await tester.tap(find.byTooltip('Delete draft'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Delete'));
+    await tester.pumpAndSettle();
     expect(api.drafts, isEmpty);
     expect(find.text('Nothing in Drafts.'), findsOneWidget);
   });

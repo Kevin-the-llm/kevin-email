@@ -149,7 +149,7 @@ class ComposeEditorState extends State<ComposeEditor> {
   String _myName = '';
   String? _accountId, _draftId;
   List<Fix>? _fixes;
-  bool _kevinWorking = false, _sending = false, _helpOpen = false, _dirty = false;
+  bool _kevinWorking = false, _sending = false, _deleting = false, _helpOpen = false, _dirty = false;
 
   /// What Kevin last wrote into the draft, for a report.
   String? _kevinWrote;
@@ -246,12 +246,34 @@ class ComposeEditorState extends State<ComposeEditor> {
     });
   }
 
+  /// A deleted draft can't come back, so a stray tap must not be enough.
+  Future<bool> _askToDelete() async {
+    final delete = await showDialog<bool>(
+      context: context,
+      builder: (dialog) => AlertDialog(
+        title: const Text('Delete this draft?'),
+        content: const Text("You can't get it back."),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(dialog, false), child: const Text('Keep it')),
+          FilledButton(onPressed: () => Navigator.pop(dialog, true), child: const Text('Delete')),
+        ],
+      ),
+    );
+    return delete ?? false;
+  }
+
   Future<void> _deleteDraft() async {
+    if (!await _askToDelete() || !mounted) return;
+    setState(() => _deleting = true);
     final deleted = await guarded(context, () async {
       await widget.api.deleteDraft(_draftId!);
       return true;
     });
-    if (deleted == null || !mounted) return;
+    if (!mounted) return;
+    if (deleted == null) {
+      setState(() => _deleting = false);
+      return;
+    }
     _dirty = false;
     say(context, 'Draft deleted');
     widget.onSent?.call();
@@ -391,7 +413,7 @@ class ComposeEditorState extends State<ComposeEditor> {
                 IconButton(
                   tooltip: 'Delete draft',
                   icon: const Icon(Icons.delete_outline),
-                  onPressed: _sending ? null : _deleteDraft,
+                  onPressed: _sending || _deleting ? null : _deleteDraft,
                 ),
               IconButton(
                 tooltip: 'Attach a file',
