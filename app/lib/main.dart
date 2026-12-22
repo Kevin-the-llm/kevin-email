@@ -59,10 +59,12 @@ class _KevinMailAppState extends State<KevinMailApp> {
   }
 
   /// Signs in at the typed address. A new address means a new client even
-  /// when the person was signed in already, so the screens start over here too.
+  /// when the person was signed in already, so the screens start over here
+  /// too, unless they did: a second time would close a menu opened since.
   Future<void> _signIn(String address, String email, String password) async {
+    final generationBefore = _generation;
     await widget.home.signIn(address: address, email: email, password: password);
-    _startOver();
+    if (_generation == generationBefore) _startOver();
   }
 
   /// Opens the inbox with sample mail. Nothing is sent or kept.

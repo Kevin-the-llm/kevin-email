@@ -104,4 +104,37 @@ void main() {
     unawaited(home.watch!.stop());
     await tester.pump(const Duration(minutes: 2));
   });
+
+  testWidgets('a menu opened right after signing in stays open', (tester) async {
+    // Android is slow to start the background service, so sign-in is still
+    // finishing while the inbox already shows.
+    final serviceStarted = Completer<void>();
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(platformChannel, (
+      call,
+    ) async {
+      if (call.method == 'backgroundOn') await serviceStarted.future;
+      return null;
+    });
+    final http = homeServer();
+    final live = StreamController<List<int>>();
+    http.streamAnswers.add((_) => HomeStream(200, live.stream, () async => live.close()));
+    final home = homeOver(http);
+    await tester.pumpWidget(KevinMailApp(home: home));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.widgetWithText(TextField, "Kevin's address"), 'kevin.home.example');
+    await tester.enterText(find.widgetWithText(TextField, 'Kevin login'), 'alex@example.com');
+    await tester.enterText(find.widgetWithText(TextField, 'Password'), 'pw');
+    await tester.tap(find.text('Sign in'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Open menu'));
+    await tester.pumpAndSettle();
+    expect(find.widgetWithText(ListTile, 'Settings'), findsOneWidget);
+
+    serviceStarted.complete();
+    await tester.pumpAndSettle();
+    expect(find.widgetWithText(ListTile, 'Settings'), findsOneWidget);
+
+    unawaited(home.watch!.stop());
+    await tester.pump(const Duration(minutes: 2));
+  });
 }
