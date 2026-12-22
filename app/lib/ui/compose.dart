@@ -761,7 +761,7 @@ class TypedRecipients {
   factory TypedRecipients.read(String text) {
     final addresses = <Address>[];
     final wrong = <String>[];
-    for (final part in text.split(RegExp(r'[,;\n]'))) {
+    for (final part in _parts(text)) {
       final named = _named.firstMatch(part.trim());
       if (named != null && _email.hasMatch(named.group(2)!.trim())) {
         final name = named.group(1)!.replaceAll('"', '').trim();
@@ -778,6 +778,24 @@ class TypedRecipients {
       }
     }
     return TypedRecipients(addresses, wrong);
+  }
+
+  /// Splits at commas, semicolons and line ends, but not inside quotes:
+  /// Outlook copies "Whitfield, Dana" <dana@example.com>.
+  static List<String> _parts(String text) {
+    final parts = <String>[];
+    var part = '';
+    var inQuotes = false;
+    for (final character in text.split('')) {
+      if (character == '"') inQuotes = !inQuotes;
+      if (!inQuotes && const {',', ';', '\n'}.contains(character)) {
+        parts.add(part);
+        part = '';
+      } else {
+        part += character;
+      }
+    }
+    return [...parts, part];
   }
 }
 

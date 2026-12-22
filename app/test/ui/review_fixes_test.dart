@@ -101,6 +101,13 @@ void main() {
       ('', 'sam@example.com'),
     ]);
     expect(typed.wrong, ['kim@', '@x', 'bob']);
+
+    final outlook = TypedRecipients.read('"Whitfield, Dana" <dana@example.com>, sam@example.com');
+    expect(outlook.addresses.map((a) => (a.name, a.email)), [
+      ('Whitfield, Dana', 'dana@example.com'),
+      ('', 'sam@example.com'),
+    ]);
+    expect(outlook.wrong, isEmpty);
   });
 
   testWidgets('closing Compose saves a typed address that is not a chip yet', (tester) async {
