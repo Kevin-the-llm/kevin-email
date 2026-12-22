@@ -433,7 +433,7 @@ paths:
       parameters:
         - name: q
           in: query
-          required: true
+          description: The words to look for. Leave it out to list everything a filter below matches; one of the two is needed.
           schema: {type: string, maxLength: 500}
         - name: account
           in: query
