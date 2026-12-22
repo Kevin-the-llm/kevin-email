@@ -40,6 +40,40 @@ class SearchScreen extends StatelessWidget {
   );
 }
 
+/// Asks for a label's name. It owns the text box's controller, because the
+/// box is still on the screen while the dialog closes.
+class _LabelDialog extends StatefulWidget {
+  const _LabelDialog({required this.label});
+  final String label;
+
+  @override
+  State<_LabelDialog> createState() => _LabelDialogState();
+}
+
+class _LabelDialogState extends State<_LabelDialog> {
+  late final _name = TextEditingController(text: widget.label);
+
+  @override
+  void dispose() {
+    _name.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+    title: const Text('Label'),
+    content: TextField(
+      controller: _name,
+      autofocus: true,
+      decoration: const InputDecoration(hintText: 'For example Receipts'),
+    ),
+    actions: [
+      TextButton(onPressed: () => Navigator.pop(context, ''), child: const Text('Any label')),
+      FilledButton(onPressed: () => Navigator.pop(context, _name.text.trim()), child: const Text('Use')),
+    ],
+  );
+}
+
 enum _Dates { any, week, month, year }
 
 class SearchView extends StatefulWidget {
@@ -199,23 +233,10 @@ class _SearchViewState extends State<SearchView> {
   }
 
   Future<void> _pickLabel() async {
-    final ctrl = TextEditingController(text: _label ?? '');
     final picked = await showDialog<String>(
       context: context,
-      builder: (c) => AlertDialog(
-        title: const Text('Label'),
-        content: TextField(
-          controller: ctrl,
-          autofocus: true,
-          decoration: const InputDecoration(hintText: 'For example Receipts'),
-        ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(c, ''), child: const Text('Any label')),
-          FilledButton(onPressed: () => Navigator.pop(c, ctrl.text.trim()), child: const Text('Use')),
-        ],
-      ),
+      builder: (_) => _LabelDialog(label: _label ?? ''),
     );
-    ctrl.dispose();
     if (picked == null) return;
     setState(() => _label = picked.isEmpty ? null : picked);
     _run();
