@@ -98,6 +98,10 @@ class SearchView extends StatefulWidget {
 class _SearchViewState extends State<SearchView> {
   late final _q = TextEditingController(text: widget.initial);
   SearchPage? _page;
+
+  /// The search that gave [_page], for its next pages, and its number.
+  Future<SearchPage> Function(String? cursor)? _pageSearch;
+  int _pageRequest = 0;
   bool _searching = false;
   Address? _from;
   _Dates _dates = _Dates.any;
@@ -142,22 +146,39 @@ class _SearchViewState extends State<SearchView> {
       return;
     }
     setState(() => _searching = true);
-    final page = await guarded(
-      context,
-      () => widget.api.search(
-        q,
-        from: _from?.email,
-        after: _after,
-        hasAttachment: _attachment ? true : null,
-        label: _label,
-      ),
-    );
+    final search = _searchFor(q);
+    final page = await guarded(context, () => search(null));
     if (!mounted || mine != _request) return;
     setState(() {
       _searching = false;
-      if (page != null) _page = page;
+      if (page == null) return;
+      _page = page;
+      _pageSearch = search;
+      _pageRequest = mine;
     });
     if (looksLikeQuestion(q) && q != _asked) _ask(q);
+  }
+
+  /// A search for [q] with the filters as they are now. The next pages need
+  /// the same ones, also when the person has changed them since.
+  Future<SearchPage> Function(String? cursor) _searchFor(String q) {
+    final from = _from?.email;
+    final after = _after;
+    final hasAttachment = _attachment ? true : null;
+    final label = _label;
+    return (cursor) =>
+        widget.api.search(q, from: from, after: after, hasAttachment: hasAttachment, label: label, cursor: cursor);
+  }
+
+  Future<bool> _loadMore() async {
+    final shown = _page!;
+    final search = _pageSearch!;
+    final next = await guarded(context, () => search(shown.nextCursor));
+    if (next == null) return false;
+    // Another search has answered meanwhile: its own last row takes over.
+    if (!mounted || !identical(shown, _page)) return true;
+    setState(() => _page = SearchPage(hits: [...shown.hits, ...next.hits], nextCursor: next.nextCursor));
+    return true;
   }
 
   Future<void> _ask(String q) async {
@@ -344,6 +365,8 @@ class _SearchViewState extends State<SearchView> {
                   padding: const EdgeInsets.fromLTRB(16, 14, 16, 4),
                 ),
                 for (final h in hits) _hit(h),
+                if (_page?.nextCursor != null)
+                  LoadMoreRow(key: ValueKey('more-$_pageRequest-${_page!.nextCursor}'), load: _loadMore),
               ],
             ],
           ),

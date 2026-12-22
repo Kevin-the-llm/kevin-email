@@ -148,6 +148,68 @@ class SignInNeeded extends InheritedWidget {
   bool updateShouldNotify(SignInNeeded old) => old.onSignInNeeded != onSignInNeeded;
 }
 
+/// The last row of a list that goes on. It asks for the next page as soon as
+/// it comes near the screen, and offers a button when that fails. Give each
+/// page's row its own key, so the next one asks again.
+class LoadMoreRow extends StatefulWidget {
+  const LoadMoreRow({super.key, required this.load});
+
+  /// Adds the next page to the list. Returns false when that failed.
+  final Future<bool> Function() load;
+
+  @override
+  State<LoadMoreRow> createState() => _LoadMoreRowState();
+}
+
+class _LoadMoreRowState extends State<LoadMoreRow> {
+  bool _failed = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    final loaded = await widget.load();
+    if (mounted && !loaded) setState(() => _failed = true);
+  }
+
+  void _tryAgain() {
+    setState(() => _failed = false);
+    _load();
+  }
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.all(16),
+    child: Center(
+      child: _failed
+          ? SoftButton(label: 'Load more', onPressed: _tryAgain)
+          : CircularProgressIndicator(color: context.mail.accent),
+    ),
+  );
+}
+
+/// Adds [next] to [shown], without the threads that are there already: new
+/// mail can push a thread from one page to the next.
+List<ThreadSummary> withNextPage(List<ThreadSummary> shown, List<ThreadSummary> next) {
+  final shownIds = {for (final thread in shown) thread.id};
+  return [...shown, ...next.where((thread) => !shownIds.contains(thread.id))];
+}
+
+/// Reads the list of [view] again, at least [length] threads long if there
+/// are that many, so that the person keeps their place in it.
+Future<ThreadPage> readAsFarAs(int length, MailApi api, MailView view) async {
+  var page = await api.threads(view);
+  var threads = page.threads;
+  while (page.nextCursor != null && threads.length < length) {
+    page = await api.threads(view, cursor: page.nextCursor);
+    threads = withNextPage(threads, page.threads);
+  }
+  return ThreadPage(threads: threads, nextCursor: page.nextCursor);
+}
+
 /// Kevin's coral octopus in a circle. Coral in both themes.
 class KevinOctopus extends StatelessWidget {
   const KevinOctopus({super.key, this.size = 40});
