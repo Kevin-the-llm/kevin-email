@@ -72,8 +72,8 @@ class _ComposeScreenState extends State<ComposeScreen> {
       canPop: false,
       onPopInvokedWithResult: (didPop, _) async {
         if (didPop) return;
-        await key.currentState?.saveIfDirty();
-        if (context.mounted) Navigator.of(context).pop();
+        final mayClose = await key.currentState?.saveIfDirty() ?? true;
+        if (mayClose && context.mounted) Navigator.of(context).pop();
       },
       child: Scaffold(
         body: SafeArea(
@@ -187,23 +187,42 @@ class ComposeEditorState extends State<ComposeEditor> {
     draftId: _draftId,
   );
 
-  /// Saves the draft if anything changed. Says so when it can't be saved.
-  Future<void> saveIfDirty() async {
-    if (!mounted) return;
+  /// Saves the draft if anything changed. When that fails it asks what to
+  /// do. Returns false when the person wants to keep writing.
+  Future<bool> saveIfDirty() async {
+    if (!mounted) return true;
     _addTyped();
-    final empty = _body.text.trim().isEmpty && _subject.text.trim() == widget.seed.subject.trim();
-    if (!_dirty || empty) return;
-    if (_to.isEmpty || _accountId == null) {
-      // The API needs someone to send to before it can keep a draft.
-      say(context, 'Draft not saved: add who it goes to first.');
-      return;
+    // A draft that is saved already is saved again, also when it is empty now.
+    final empty = _draftId == null && _body.text.trim().isEmpty && _subject.text.trim() == widget.seed.subject.trim();
+    if (!_dirty || empty) return true;
+    Draft? saved;
+    if (_accountId != null) {
+      saved = await guarded(context, () => widget.api.saveDraft(_outgoing(), draftId: _draftId));
     }
-    final d = await guarded(context, () => widget.api.saveDraft(_outgoing(), draftId: _draftId));
-    if (d != null && mounted) {
-      _draftId = d.id;
-      _dirty = false;
-      say(context, 'Saved to Drafts');
-    }
+    if (!mounted) return true;
+    if (saved == null) return _askToDiscard();
+    _draftId = saved.id;
+    _dirty = false;
+    say(context, 'Saved to Drafts');
+    return true;
+  }
+
+  /// The draft could not be saved: true when the person gives it up.
+  Future<bool> _askToDiscard() async {
+    final discard = await showDialog<bool>(
+      context: context,
+      builder: (c) => AlertDialog(
+        title: const Text('Draft not saved'),
+        content: const Text("Kevin Email can't save this draft right now. If you close it, your words are lost."),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(c, true), child: const Text('Discard')),
+          FilledButton(onPressed: () => Navigator.pop(c, false), child: const Text('Keep writing')),
+        ],
+      ),
+    );
+    if (discard != true) return false;
+    _dirty = false;
+    return true;
   }
 
   void _addTyped() {

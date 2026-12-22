@@ -327,6 +327,15 @@ class SendTest(ApiCase, unittest.TestCase):
         self.assertEqual(self.call("DELETE", "/v1/drafts/" + did)[0], 204)
         self.assertEqual(self.call("PUT", "/v1/drafts/" + did, self.mail())[0], 404)
 
+    def test_a_draft_needs_no_recipient_but_a_sent_mail_does(self):
+        unaddressed = self.mail(to=[])
+        code, body, _, _ = self.call("POST", "/v1/drafts", unaddressed)
+        self.assertEqual(code, 201)
+        check(self, "/v1/drafts", "POST", 201, body)
+        code, _, _, _ = self.call("PUT", "/v1/drafts/" + body["id"], unaddressed)
+        self.assertEqual(code, 200)
+        self.assertEqual(self.call("POST", "/v1/send", unaddressed)[0], 400)
+
 
 class SearchTest(ApiCase, unittest.TestCase):
     def test_search(self):

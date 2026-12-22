@@ -148,8 +148,9 @@ class ThreadViewState extends State<ThreadView> {
   /// Where Undo puts a deleted thread back: Kevin/Spam if it came from there.
   String get _home => (_thread?.labels.contains('Kevin/Spam') ?? false) ? 'Kevin/Spam' : 'INBOX';
 
-  /// Saves the inline reply (web) before this thread is left.
-  Future<void> saveDraft() async => _inlineKey.currentState?.saveIfDirty();
+  /// Saves the inline reply (web) before this thread is left. Returns false
+  /// when it could not be saved and the person wants to keep writing.
+  Future<bool> saveDraft() async => await _inlineKey.currentState?.saveIfDirty() ?? true;
 
   Future<void> _act(String action, String done, {String? label, String? undo, String? undoLabel}) async {
     final r = await guarded(context, () => widget.api.act(widget.threadId, action, label: label));

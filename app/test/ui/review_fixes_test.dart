@@ -17,8 +17,10 @@ import 'package:kevinmail/ui/thread.dart';
 
 import 'helpers.dart';
 
-/// Home can't be reached for sending or asking.
+/// Home can't be reached for sending, saving a draft or asking.
 class _Offline extends FakeMailApi {
+  @override
+  Future<Draft> saveDraft(Outgoing outgoing, {String? draftId}) async => throw Exception('timeout');
   @override
   Future<String> send(Outgoing outgoing) async => throw Exception('connection reset');
   @override
@@ -87,13 +89,43 @@ void main() {
     expect(api.drafts.values.single.outgoing.to.single.email, 'sam@example.com');
   });
 
-  testWidgets('closing Compose with no one to send to warns instead of losing it', (tester) async {
+  testWidgets('closing Compose with no one to send to saves the draft', (tester) async {
     final api = FakeMailApi();
     await pushScreen(tester, ComposeScreen(api: api));
     await tester.enterText(find.byWidgetPredicate((w) => w is TextField && w.minLines == 8), 'Long message');
     await tester.tap(find.byTooltip('Close draft'));
     await tester.pumpAndSettle();
-    expect(find.text('Draft not saved: add who it goes to first.'), findsOneWidget);
+    expect(find.text('Saved to Drafts'), findsOneWidget);
+    expect(api.drafts.values.single.outgoing.bodyText, 'Long message');
+    expect(api.drafts.values.single.outgoing.to, isEmpty);
+  });
+
+  testWidgets('a draft that cannot be saved stays open until the person discards it', (tester) async {
+    await pushScreen(tester, ComposeScreen(api: _Offline()));
+    await tester.enterText(find.byWidgetPredicate((w) => w is TextField && w.minLines == 8), 'Long message');
+    await tester.tap(find.byTooltip('Close draft'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Keep writing'));
+    await tester.pumpAndSettle();
+    expect(find.text('Long message'), findsOneWidget);
+
+    await tester.tap(find.byTooltip('Close draft'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Discard'));
+    await tester.pumpAndSettle();
+    expect(find.byType(ComposeScreen), findsNothing);
+  });
+
+  testWidgets('web: a reply that cannot be saved stays when another thread is tapped', (tester) async {
+    await pumpApp(tester, size: desktop, api: _Offline());
+    await tester.tap(find.textContaining('Dana Whitfield'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.widgetWithText(TextField, 'Write your message'), 'Count me in');
+    await tester.tap(find.text('Maple Street Dental'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Keep writing'));
+    await tester.pumpAndSettle();
+    expect(find.text('Count me in'), findsOneWidget);
   });
 
   testWidgets('an expired login on an open thread shows sign-in on top', (tester) async {

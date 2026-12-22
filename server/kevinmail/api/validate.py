@@ -137,7 +137,8 @@ def account_create(body) -> dict:
 MAX_BODY_TEXT = 1_000_000
 
 
-def outgoing(body) -> Outgoing:
+def outgoing(body, is_draft: bool = False) -> Outgoing:
+    """A message to send, or a draft, which may not have a recipient yet."""
     b = obj(body)
     uploads = b.get("uploads") or []
     if not isinstance(uploads, list) or len(uploads) > 50 or \
@@ -148,7 +149,7 @@ def outgoing(body) -> Outgoing:
         raise Bad("subject must be one line")
     return Outgoing(
         account_id=string(b, "account_id", max_len=100),
-        to=addresses(b, "to", required=True),
+        to=addresses(b, "to", required=not is_draft),
         subject=subject,
         body_text=string(b, "body_text", max_len=MAX_BODY_TEXT),
         cc=addresses(b, "cc"), bcc=addresses(b, "bcc"),
