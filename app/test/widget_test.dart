@@ -20,6 +20,8 @@ class _QuietNotifier implements MailNotifier {
   @override
   Future<void> cancel(String threadId) async {}
   @override
+  Future<void> cancelAll() async {}
+  @override
   Future<void> show({
     required String threadId,
     required String title,
@@ -78,6 +80,37 @@ void main() {
     expect(find.text('Sign in'), findsNothing);
     expect(find.textContaining('Cabin'), findsWidgets);
     expect(http.sent, isEmpty, reason: 'the demo never calls a server');
+  });
+
+  testWidgets('Sign out in Settings asks first, then goes back to sign-in', (tester) async {
+    final http = homeServer();
+    http.on('/api/auth/logout', (_) => FakeHomeHttp.json(200, {}));
+    final live = StreamController<List<int>>();
+    http.streamAnswers.add((_) => HomeStream(200, live.stream, () async => live.close()));
+    final home = homeOver(http);
+    await home.signIn(address: 'kevin.home.example', email: 'alex@example.com', password: 'pw');
+    await tester.pumpWidget(KevinMailApp(home: home));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Account and settings'));
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(find.text('Sign out'), 200, scrollable: find.byType(Scrollable).last);
+
+    await tester.tap(find.text('Sign out'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Stay signed in'));
+    await tester.pumpAndSettle();
+    expect(home.signedIn.value, isTrue);
+
+    await tester.tap(find.text('Sign out'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(FilledButton, 'Sign out'));
+    await tester.pumpAndSettle();
+    // Hanging up the live connection needs real time, not the test's clock.
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
+    await tester.pumpAndSettle();
+    expect(home.signedIn.value, isFalse);
+    expect(find.widgetWithText(TextField, 'Kevin login'), findsOneWidget);
+    expect(http.sent.last.url.path, '/api/auth/logout');
   });
 
   testWidgets('signing in opens the real inbox from the mail host', (tester) async {

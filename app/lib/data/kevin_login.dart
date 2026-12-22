@@ -145,16 +145,21 @@ class KevinLogin {
     changes.add(false);
   }
 
-  /// Sign out here and at the server. Works with no network too.
+  /// Sign out here and at the server. On the phone it works with no network
+  /// too. On the web only the server can take the browser's cookie away, so
+  /// without it this throws [NotHome] and the person is still signed in.
   Future<void> signOut() async {
     try {
       final t = _token ?? await renew();
-      await http.send('POST', _auth('logout'), headers: {
+      final answer = await http.send('POST', _auth('logout'), headers: {
         'Authorization': 'Bearer $t',
         ...await _cookieHeader(),
-      });
+      }, timeout: const Duration(seconds: 10));
+      if (answer.status >= 500) throw const NotHome();
+    } on NotHome {
+      if (http.platformCookies) rethrow;
     } catch (_) {
-      // Signing out must work away from home.
+      // The login had ended already.
     }
     await _forget();
   }

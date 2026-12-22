@@ -92,6 +92,7 @@ class Bridge(private val context: Context, messenger: BinaryMessenger) :
                 notifier.cancel(call.argument<String>("thread")!!)
                 result.success(null)
             }
+            "cancelAllNotify" -> { notifier.cancelAll(); result.success(null) }
             "askNotify" -> askNotify(result)
             // Only while the screen is open: Android 12+ refuses to start a
             // foreground service from the background (after a restart the

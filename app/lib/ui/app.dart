@@ -25,6 +25,7 @@ class MailApp extends StatefulWidget {
     super.key,
     required this.api,
     this.signIn,
+    this.signOut,
     this.signedIn = true,
     this.askAddress = false,
     this.cas = const ServerCas(),
@@ -38,6 +39,9 @@ class MailApp extends StatefulWidget {
 
   /// the Kevin login. Without it the sign-in screen just retries.
   final SignIn? signIn;
+
+  /// Ends the login on this device. Null in the demo, which has none.
+  final SignOut? signOut;
   final bool signedIn;
 
   /// The sign-in screen asks for Kevin's address (the phone app).
@@ -132,7 +136,12 @@ class _MailAppState extends State<MailApp> {
       child: child!,
     ),
     home: _signedIn && widget.api != null
-        ? MailHome(api: widget.api!, onSettings: _applySettings, onlyNeedsYou: widget.onlyNeedsYou)
+        ? MailHome(
+            api: widget.api!,
+            onSettings: _applySettings,
+            onlyNeedsYou: widget.onlyNeedsYou,
+            onSignOut: widget.signOut,
+          )
         : SignInScreen(
             onSignIn: _signIn,
             askAddress: widget.askAddress,
@@ -144,25 +153,27 @@ class _MailAppState extends State<MailApp> {
 }
 
 class MailHome extends StatelessWidget {
-  const MailHome({super.key, required this.api, this.onSettings, this.onlyNeedsYou});
+  const MailHome({super.key, required this.api, this.onSettings, this.onlyNeedsYou, this.onSignOut});
   final MailApi api;
   final ValueChanged<Settings>? onSettings;
   final ValueNotifier<bool>? onlyNeedsYou;
+  final SignOut? onSignOut;
 
   @override
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (context, box) => box.maxWidth >= wideLayoutWidth
-        ? WebLayout(api: api, onSettings: onSettings, onlyNeedsYou: onlyNeedsYou)
-        : InboxScreen(api: api, onSettings: onSettings, onlyNeedsYou: onlyNeedsYou),
+        ? WebLayout(api: api, onSettings: onSettings, onlyNeedsYou: onlyNeedsYou, onSignOut: onSignOut)
+        : InboxScreen(api: api, onSettings: onSettings, onlyNeedsYou: onlyNeedsYou, onSignOut: onSignOut),
   );
 }
 
 /// The phone inbox: search pill, view chips, the list, and Compose.
 class InboxScreen extends StatefulWidget {
-  const InboxScreen({super.key, required this.api, this.onSettings, this.onlyNeedsYou});
+  const InboxScreen({super.key, required this.api, this.onSettings, this.onlyNeedsYou, this.onSignOut});
   final MailApi api;
   final ValueChanged<Settings>? onSettings;
   final ValueNotifier<bool>? onlyNeedsYou;
+  final SignOut? onSignOut;
 
   @override
   State<InboxScreen> createState() => _InboxScreenState();
@@ -204,6 +215,17 @@ class _InboxScreenState extends State<InboxScreen> {
       }
     }
     await _push(ThreadScreen(api: widget.api, threadId: t.id, summary: t));
+  }
+
+  void _openSettings() {
+    _push(
+      SettingsScreen(
+        api: widget.api,
+        onSettings: widget.onSettings,
+        onlyNeedsYou: widget.onlyNeedsYou,
+        onSignOut: widget.onSignOut,
+      ),
+    );
   }
 
   void _choose(MailView v) {
@@ -250,9 +272,7 @@ class _InboxScreenState extends State<InboxScreen> {
                 title: const Text('Settings', style: TextStyle(fontWeight: FontWeight.w700)),
                 onTap: () {
                   Navigator.of(context).pop();
-                  _push(
-                    SettingsScreen(api: widget.api, onSettings: widget.onSettings, onlyNeedsYou: widget.onlyNeedsYou),
-                  );
+                  _openSettings();
                 },
               ),
             ],
@@ -305,9 +325,7 @@ class _InboxScreenState extends State<InboxScreen> {
                     message: 'Account and settings',
                     child: InkWell(
                       customBorder: const CircleBorder(),
-                      onTap: () => _push(
-                        SettingsScreen(api: widget.api, onSettings: widget.onSettings, onlyNeedsYou: widget.onlyNeedsYou),
-                      ),
+                      onTap: () => _openSettings(),
                       child: Container(
                         width: 48,
                         height: 48,
