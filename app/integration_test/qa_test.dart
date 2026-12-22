@@ -21,19 +21,45 @@ const _mailServer = String.fromEnvironment('QA_MAIL_SERVER');
 const _plainSubject = "Re: Cabin weekend, who's bringing what";
 const _plainWords = 'Your chili was a hit last year';
 
+/// The words on the screen, so a failed run says where it stopped.
+String _wordsOnScreen() {
+  final words = <String>[];
+  for (final element in find.byWidgetPredicate((_) => true).evaluate()) {
+    final widget = element.widget;
+    if (widget is Text && widget.data != null) words.add(widget.data!);
+    if (widget is SelectableText && widget.data != null) {
+      words.add(widget.data!);
+    }
+  }
+  return words.join(' | ');
+}
+
+/// Lets the app run for [time]. Another app's screen on top stops this app's
+/// drawing, and then a plain pump waits until the whole test times out.
+Future<void> _pump(WidgetTester tester, Duration time) async {
+  await tester
+      .pump(time)
+      .timeout(
+        const Duration(seconds: 30),
+        onTimeout: () => fail(
+          'The app stopped drawing. Is another screen on top of it? '
+          'It showed: ${_wordsOnScreen()}',
+        ),
+      );
+}
+
 /// Waits until [finder] finds something, and fails with its name if it
 /// never does. Not pumpAndSettle, which fails while a spinner turns.
-Future<void> _waitFor(
-  WidgetTester tester,
-  Finder finder, {
-  Duration timeout = const Duration(seconds: 60),
-}) async {
+Future<void> _waitFor(WidgetTester tester, Finder finder, {Duration timeout = const Duration(seconds: 60)}) async {
   final deadline = DateTime.now().add(timeout);
   while (finder.evaluate().isEmpty) {
     if (DateTime.now().isAfter(deadline)) {
-      fail('Not on the screen after ${timeout.inSeconds} seconds: $finder');
+      fail(
+        'Not on the screen after ${timeout.inSeconds} seconds: $finder. '
+        'It shows: ${_wordsOnScreen()}',
+      );
     }
-    await tester.pump(const Duration(milliseconds: 200));
+    await _pump(tester, const Duration(milliseconds: 200));
   }
 }
 
@@ -44,16 +70,16 @@ Future<void> _waitUntilGone(WidgetTester tester, Finder finder) async {
     if (DateTime.now().isAfter(deadline)) {
       fail('Still on the screen after 60 seconds: $finder');
     }
-    await tester.pump(const Duration(milliseconds: 200));
+    await _pump(tester, const Duration(milliseconds: 200));
   }
 }
 
 Future<void> _tapWhenShown(WidgetTester tester, Finder finder) async {
   await _waitFor(tester, finder);
   await tester.ensureVisible(finder.first);
-  await tester.pump(const Duration(milliseconds: 500));
+  await _pump(tester, const Duration(milliseconds: 500));
   await tester.tap(finder.first);
-  await tester.pump(const Duration(milliseconds: 500));
+  await _pump(tester, const Duration(milliseconds: 500));
 }
 
 Future<void> _typeIn(WidgetTester tester, String label, String words) async {
@@ -102,10 +128,10 @@ Future<void> _waitForMail(WidgetTester tester) async {
   for (var look = 0; look < 12; look++) {
     await _tapWhenShown(tester, find.text('Unread'));
     await _tapWhenShown(tester, find.text('Inbox'));
-    await tester.pump(const Duration(seconds: 5));
+    await _pump(tester, const Duration(seconds: 5));
     if (mail.evaluate().isNotEmpty) return;
   }
-  fail('The test mail did not reach the Inbox in a minute');
+  fail('The test mail did not reach the Inbox in a minute. It shows: ${_wordsOnScreen()}');
 }
 
 Future<void> _readMail(WidgetTester tester) async {
