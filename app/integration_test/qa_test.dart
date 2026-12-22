@@ -37,6 +37,17 @@ Future<void> _waitFor(
   }
 }
 
+/// Waits until [finder] finds nothing any more, and fails if it still does.
+Future<void> _waitUntilGone(WidgetTester tester, Finder finder) async {
+  final deadline = DateTime.now().add(const Duration(seconds: 60));
+  while (finder.evaluate().isNotEmpty) {
+    if (DateTime.now().isAfter(deadline)) {
+      fail('Still on the screen after 60 seconds: $finder');
+    }
+    await tester.pump(const Duration(milliseconds: 200));
+  }
+}
+
 Future<void> _tapWhenShown(WidgetTester tester, Finder finder) async {
   await _waitFor(tester, finder);
   await tester.ensureVisible(finder.first);
@@ -76,7 +87,9 @@ Future<void> _addMailbox(WidgetTester tester) async {
   await _typeIn(tester, 'SMTP server', _mailServer);
   await tester.scrollUntilVisible(find.text('Add account'), 200, scrollable: find.byType(Scrollable).first);
   await _tapWhenShown(tester, find.text('Add account'));
-  // Back on Settings, which now lists the mailbox.
+  // The add screen closes only after the mail server took the login. Its own
+  // box also holds the address, so wait for it to go before looking.
+  await _waitUntilGone(tester, find.text('Add an account'));
   await _waitFor(tester, find.textContaining(_mailbox));
   await tester.binding.handlePopRoute();
   await _waitFor(tester, find.byTooltip('Open menu'));
