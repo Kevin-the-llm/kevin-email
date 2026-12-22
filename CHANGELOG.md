@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.7.4](https://github.com/Kevin-the-llm/kevin-email/compare/v0.7.3...v0.7.4) (2026-12-22)
+
+
+### Bug Fixes
+
+* show long HTML mail again instead of its plain text on Android ([#39](https://github.com/Kevin-the-llm/kevin-email/issues/39)) ([8e45193](https://github.com/Kevin-the-llm/kevin-email/commit/8e45193a4e883c8ca26a149f5939c56c3e702a45))
+
 ## [0.7.3](https://github.com/Kevin-the-llm/kevin-email/compare/v0.7.2...v0.7.3) (2026-12-22)
 
 
