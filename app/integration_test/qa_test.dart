@@ -64,11 +64,16 @@ Future<void> _waitFor(WidgetTester tester, Finder finder, {Duration timeout = co
 }
 
 /// Waits until [finder] finds nothing any more, and fails if it still does.
+/// Longer than the app's own 60 seconds for adding a mailbox, so that its
+/// error is on the screen by then.
 Future<void> _waitUntilGone(WidgetTester tester, Finder finder) async {
-  final deadline = DateTime.now().add(const Duration(seconds: 60));
+  final deadline = DateTime.now().add(const Duration(seconds: 90));
   while (finder.evaluate().isNotEmpty) {
     if (DateTime.now().isAfter(deadline)) {
-      fail('Still on the screen after 60 seconds: $finder');
+      fail(
+        'Still on the screen after 90 seconds: $finder. '
+        'It shows: ${_wordsOnScreen()}',
+      );
     }
     await _pump(tester, const Duration(milliseconds: 200));
   }
