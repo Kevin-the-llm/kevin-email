@@ -1,10 +1,13 @@
 // Lists that are longer than one page of the server's answer.
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kevinmail/data/fake_mail_api.dart';
 import 'package:kevinmail/data/mail_api.dart';
 import 'package:kevinmail/data/models.dart';
 import 'package:kevinmail/ui/spam.dart';
+import 'package:kevinmail/ui/widgets.dart';
 
 import 'helpers.dart';
 
@@ -13,6 +16,9 @@ const _pageSize = 50;
 /// 120 mails in every view and every search, 50 to a page, as home answers.
 class _LongLists extends FakeMailApi {
   bool nextPageFails = false;
+
+  /// While this is set, the next pages wait for it.
+  Completer<void>? nextPageWaits;
   final _mails = [for (var number = 1; number <= 120; number++) _mail(number)];
 
   static ThreadSummary _mail(int number) => ThreadSummary(
@@ -44,6 +50,13 @@ class _LongLists extends FakeMailApi {
   }
 
   @override
+  Future<ThreadSummary> act(String threadId, String action, {String? label}) async {
+    final mail = _mails.firstWhere((mail) => mail.id == threadId);
+    _mails.remove(mail);
+    return mail;
+  }
+
+  @override
   Future<SearchPage> search(
     String q, {
     String? account,
@@ -54,6 +67,7 @@ class _LongLists extends FakeMailApi {
     String? label,
     String? cursor,
   }) async {
+    if (cursor != null) await nextPageWaits?.future;
     final (threads, next) = _page(cursor);
     final hits = [
       for (final thread in threads)
@@ -121,6 +135,39 @@ void main() {
     await tester.pumpAndSettle();
     await tester.enterText(find.byType(TextField), 'mail');
     await tester.pumpAndSettle(const Duration(seconds: 1));
+    await _scrollTo(tester, 'Mail number 120.');
+  });
+
+  testWidgets('deleting far down in Kevin/Spam keeps the place in the list', (tester) async {
+    await pumpApp(tester, api: _LongLists());
+    tester.state<NavigatorState>(find.byType(Navigator)).push(
+      MaterialPageRoute<void>(builder: (_) => SpamScreen(api: _LongLists())),
+    );
+    await tester.pumpAndSettle();
+    await _scrollTo(tester, 'Mail number 119.');
+    await tester.tap(find.text('Delete').last);
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Deleted "Mail number'), findsOneWidget);
+    expect(find.text('Mail number 116.'), findsOneWidget);
+  });
+
+  testWidgets('the same search again, while its next page loads, still goes on', (tester) async {
+    final api = _LongLists()..nextPageWaits = Completer<void>();
+    await pumpApp(tester, api: api);
+    await tester.tap(find.text('Search or ask your inbox'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), 'mail');
+    await tester.pumpAndSettle(const Duration(seconds: 1));
+    // The spinner of the row that loads the next page never settles.
+    for (var drag = 0; drag < 12; drag++) {
+      await tester.drag(listScroller(), const Offset(0, -600));
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    expect(find.byType(LoadMoreRow), findsOneWidget);
+    await tester.testTextInput.receiveAction(TextInputAction.search);
+    await tester.pump(const Duration(milliseconds: 100));
+    api.nextPageWaits!.complete();
+    await tester.pumpAndSettle();
     await _scrollTo(tester, 'Mail number 120.');
   });
 }

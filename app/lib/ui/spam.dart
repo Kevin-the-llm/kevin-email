@@ -51,8 +51,10 @@ class _SpamViewState extends State<SpamView> {
     _load();
   }
 
+  /// Reads the list again, as far as it was read before.
   Future<void> _load() async {
-    final page = await guarded(context, () => widget.api.threads(MailView.kevinSpam));
+    final length = _threads?.length ?? 0;
+    final page = await guarded(context, () => readAsFarAs(length, widget.api, MailView.kevinSpam));
     if (!mounted || page == null) return;
     setState(() {
       _threads = page.threads;

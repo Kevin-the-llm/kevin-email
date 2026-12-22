@@ -84,12 +84,7 @@ class InboxListState extends State<InboxList> {
   Future<void> reload() async {
     final view = widget.view;
     try {
-      var page = await widget.api.threads(view);
-      var threads = page.threads;
-      while (page.nextCursor != null && view == widget.view && threads.length < (_threads?.length ?? 0)) {
-        page = await widget.api.threads(view, cursor: page.nextCursor);
-        threads = withNextPage(threads, page.threads);
-      }
+      final page = await readAsFarAs(_threads?.length ?? 0, widget.api, view);
       Briefing? b;
       if (view == MailView.forYou) {
         try {
@@ -100,7 +95,7 @@ class InboxListState extends State<InboxList> {
       }
       if (!mounted || view != widget.view) return;
       setState(() {
-        _threads = threads;
+        _threads = page.threads;
         _nextCursor = page.nextCursor;
         _briefing = b;
         _failed = false;
