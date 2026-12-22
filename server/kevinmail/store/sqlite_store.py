@@ -770,7 +770,11 @@ class SqliteStore:
         for row in rows:
             summary = self._summary(row)
             if view in _OWN_MAIL_VIEWS:
-                summary.recipients = self._recipients(owner_id, row["id"], _OWN_MAIL_VIEWS[view])
+                recipients = self._recipients(owner_id, row["id"], _OWN_MAIL_VIEWS[view])
+                # Sent mail with only hidden recipients (Bcc) keeps its sender:
+                # the app shows an empty list as "No recipient yet".
+                if recipients or view == "drafts":
+                    summary.recipients = recipients
             summaries.append(summary)
         return Page(summaries, next_cursor)
 

@@ -444,6 +444,12 @@ class ViewsTest(Base):
         for summary in self.store.threads(ALEX, "inbox").items:
             self.assertIsNone(summary.recipients)
 
+    def test_sent_mail_with_only_hidden_recipients_keeps_its_sender(self):
+        self.add(make("party", "a", "r4@example.com", frm="alex@example.com",
+                      to="undisclosed-recipients:;"), folder="[Gmail]/Sent Mail")
+        [summary] = self.store.threads(ALEX, "sent").items
+        self.assertIsNone(summary.recipients)
+
     def test_has_mail_from(self):
         first = self.add(make("hello", "b", "h1@example.com", frm="news@shop.example"))
         self.assertFalse(self.store.has_mail_from(ALEX, "news@shop.example", first.id))
