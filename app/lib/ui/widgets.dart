@@ -109,6 +109,33 @@ VoidCallback safeUndo(BuildContext context, Future<Object?> Function() undo, {Vo
   };
 }
 
+/// What a screen shows until its first answer from home: a spinner, or when
+/// that [failed], a way to try again.
+class WaitingForHome extends StatelessWidget {
+  const WaitingForHome({super.key, required this.failed, required this.onRetry});
+  final bool failed;
+  final VoidCallback onRetry;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.mail;
+    if (!failed) return Center(child: CircularProgressIndicator(color: p.accent));
+    return Center(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(
+            "Can't reach home right now.",
+            style: TextStyle(color: p.soft, fontWeight: FontWeight.w700),
+          ),
+          const SizedBox(height: 8),
+          SoftButton(label: 'Try again', onPressed: onRetry),
+        ],
+      ),
+    );
+  }
+}
+
 /// Lets any screen send the person back to sign-in when the login expired.
 class SignInNeeded extends InheritedWidget {
   const SignInNeeded({super.key, required this.onSignInNeeded, required super.child});

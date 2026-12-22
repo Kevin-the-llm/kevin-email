@@ -64,6 +64,7 @@ class ThreadView extends StatefulWidget {
 
 class ThreadViewState extends State<ThreadView> {
   Thread? _thread;
+  bool _failed = false;
   KevinSummary? _sum;
   bool _sumLoading = false, _sumHidden = false, _sumBusy = false;
   List<String>? _replies;
@@ -82,6 +83,7 @@ class ThreadViewState extends State<ThreadView> {
     if (oldWidget.threadId != widget.threadId) {
       setState(() {
         _thread = null;
+        _failed = false;
         _sum = null;
         _replies = null;
         _showEarlier = false;
@@ -93,8 +95,13 @@ class ThreadViewState extends State<ThreadView> {
 
   Future<void> _load() async {
     final id = widget.threadId;
+    if (_failed) setState(() => _failed = false);
     final t = await guarded(context, () => widget.api.thread(id));
-    if (!mounted || t == null || id != widget.threadId) return;
+    if (!mounted || id != widget.threadId) return;
+    if (t == null) {
+      setState(() => _failed = true);
+      return;
+    }
     setState(() {
       _thread = t;
       _sum = t.summary;
@@ -179,7 +186,7 @@ class ThreadViewState extends State<ThreadView> {
   Widget build(BuildContext context) {
     final t = _thread;
     final p = context.mail;
-    if (t == null) return Center(child: CircularProgressIndicator(color: p.accent));
+    if (t == null) return _waiting();
     if (_phishing(t)) {
       return PhishingView(
         api: widget.api,
@@ -259,6 +266,23 @@ class ThreadViewState extends State<ThreadView> {
       ],
     );
   }
+
+  /// Before the thread is here. The phone has a back button from the start.
+  Widget _waiting() => Column(
+    children: [
+      if (!widget.wide)
+        SizedBox(
+          height: 52,
+          child: Align(
+            alignment: Alignment.centerLeft,
+            child: BackButton(onPressed: widget.onDone),
+          ),
+        ),
+      Expanded(
+        child: WaitingForHome(failed: _failed, onRetry: _load),
+      ),
+    ],
+  );
 
   double get _pad => widget.wide ? 0 : 12;
 
