@@ -32,6 +32,8 @@ class _Notes implements MailNotifier {
   @override
   Future<void> cancel(String threadId) async => cancelled.add(threadId);
   @override
+  Future<void> cancelAll() async {}
+  @override
   Future<bool> ask() async => true;
 }
 

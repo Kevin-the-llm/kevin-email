@@ -15,10 +15,14 @@ import 'package:kevinmail/platform/notifier.dart';
 import '../data/fake_home_http.dart';
 
 class _NeverAnswers implements MailNotifier {
+  int cancelledAll = 0;
+
   @override
   Future<bool> ask() => Completer<bool>().future; // the dialog is never answered
   @override
   Future<void> cancel(String threadId) async {}
+  @override
+  Future<void> cancelAll() async => cancelledAll++;
   @override
   Future<void> show({
     required String threadId,
@@ -82,6 +86,41 @@ void main() {
     expect(jsonEncode(store.values), isNot(contains('r1')));
     expect(android, containsAllInOrder(['backgroundOn', 'backgroundOff']),
         reason: 'the background service and its "on" setting go too');
+  });
+
+  test('signing out clears this phone, also away from home', () async {
+    final http = FakeHomeHttp();
+    final box = MemorySealedBox();
+    final store = MemorySecretStore();
+    final notifier = _NeverAnswers();
+    final home = Home.over(
+        http: http,
+        store: store,
+        box: box,
+        notifier: notifier,
+        kevinBase: 'https://kevin.example.com',
+        mailBase: 'https://post.example.com');
+    http.on('/.well-known/kevin', (_) => FakeHomeHttp.json(200, {'version': 1, 'mail': 'https://post.example.com'}));
+    http.on('/api/auth/login', (_) => FakeHomeHttp.json(200, {'token': 't1'}, cookies: {'refreshToken': 'r1'}));
+    http.on('/v1/threads', (_) => HomeResponse(200, File('../shared/api/examples/ThreadPage.json').readAsStringSync()));
+    final live = StreamController<List<int>>();
+    http.streamAnswers.add((_) => HomeStream(200, live.stream, () async => live.close()));
+    await home.signIn(address: 'kevin.example.com', email: 'a@b.c', password: 'pw');
+    await home.api!.threads(MailView.forYou);
+    expect(box.files, isNotEmpty);
+    final watchBefore = home.watch!;
+    android.clear();
+
+    http.down = true;
+    await home.signOut();
+
+    expect(home.signedIn.value, isFalse);
+    expect(box.files, isEmpty);
+    expect(store.values.containsKey('kevin.refresh'), isFalse);
+    expect(store.values.containsKey('kevin.signed_in'), isFalse);
+    expect(watchBefore.running, isFalse);
+    expect(notifier.cancelledAll, 1, reason: 'a notification shows words of a mail');
+    expect(android, contains('backgroundOff'));
   });
 
   test('the notification choice reaches the watch and stays on the phone', () async {

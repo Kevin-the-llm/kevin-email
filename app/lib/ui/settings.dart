@@ -1,5 +1,5 @@
 // Settings: mail accounts, Kevin's switches, the briefing time, the
-// "Secure" connection row, theme and Send debug logs.
+// "Secure" connection row, theme, Send debug logs and Sign out.
 import 'package:flutter/material.dart';
 
 import '../data/mail_api.dart';
@@ -9,8 +9,11 @@ import 'look.dart';
 import 'sign_in.dart';
 import 'widgets.dart';
 
+/// Ends the login on this device.
+typedef SignOut = Future<void> Function();
+
 class SettingsScreen extends StatelessWidget {
-  const SettingsScreen({super.key, required this.api, this.onSettings, this.onlyNeedsYou});
+  const SettingsScreen({super.key, required this.api, this.onSettings, this.onlyNeedsYou, this.onSignOut});
   final MailApi api;
 
   /// The phone's notification choice. Null on the web, which shows none.
@@ -19,6 +22,8 @@ class SettingsScreen extends StatelessWidget {
   /// The app re-themes when this fires.
   final ValueChanged<Settings>? onSettings;
 
+  /// Null in the demo, which has no login.
+  final SignOut? onSignOut;
 
   @override
   Widget build(BuildContext context) => Scaffold(
@@ -27,6 +32,7 @@ class SettingsScreen extends StatelessWidget {
         api: api,
         onSettings: onSettings,
         onlyNeedsYou: onlyNeedsYou,
+        onSignOut: onSignOut,
         onBack: () => Navigator.of(context).maybePop(),
       ),
     ),
@@ -34,11 +40,12 @@ class SettingsScreen extends StatelessWidget {
 }
 
 class SettingsView extends StatefulWidget {
-  const SettingsView({super.key, required this.api, this.onSettings, this.onBack, this.onlyNeedsYou});
+  const SettingsView({super.key, required this.api, this.onSettings, this.onBack, this.onlyNeedsYou, this.onSignOut});
   final MailApi api;
   final ValueNotifier<bool>? onlyNeedsYou;
   final ValueChanged<Settings>? onSettings;
   final VoidCallback? onBack;
+  final SignOut? onSignOut;
 
   @override
   State<SettingsView> createState() => _SettingsViewState();
@@ -48,7 +55,7 @@ class _SettingsViewState extends State<SettingsView> {
   Settings? _s;
   Me? _me;
   Connection? _conn;
-  bool _failed = false, _connFailed = false;
+  bool _failed = false, _connFailed = false, _signingOut = false;
 
   @override
   void initState() {
@@ -137,6 +144,27 @@ class _SettingsViewState extends State<SettingsView> {
     _load();
   }
 
+  /// Asks first. The screens go back to sign-in by themselves once it is done.
+  Future<void> _signOut() async {
+    final sure = await showDialog<bool>(
+      context: context,
+      builder: (c) => AlertDialog(
+        title: const Text('Sign out?'),
+        content: const Text(
+          "This device forgets your login and its copy of your mail. Nothing at home or at your mail provider is deleted.",
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Stay signed in')),
+          FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('Sign out')),
+        ],
+      ),
+    );
+    if (sure != true || !mounted) return;
+    setState(() => _signingOut = true);
+    await guarded(context, () => widget.onSignOut!());
+    if (mounted) setState(() => _signingOut = false);
+  }
+
   void _openDebugLog() {
     Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => DebugLogScreen(api: widget.api)));
   }
@@ -164,7 +192,7 @@ class _SettingsViewState extends State<SettingsView> {
         ),
         Expanded(
           child: s == null || _me == null
-              ? WaitingForHome(failed: _failed, onRetry: _load)
+              ? _waiting()
               : ListView(
                   padding: const EdgeInsets.only(bottom: 24),
                   children: [
@@ -258,12 +286,28 @@ class _SettingsViewState extends State<SettingsView> {
                         onTap: _openDebugLog,
                       ),
                     ]),
+                    if (widget.onSignOut != null) _group([_signOutRow()]),
                   ],
                 ),
         ),
       ],
     );
   }
+
+  /// Sign out is here too: it must work when home can't be reached. At the
+  /// top, because the message about home covers the bottom.
+  Widget _waiting() => Column(
+    children: [
+      if (_failed && widget.onSignOut != null) _group([_signOutRow()]),
+      Expanded(child: WaitingForHome(failed: _failed, onRetry: _load)),
+    ],
+  );
+
+  Widget _signOutRow() => _row(
+    title: _signingOut ? 'Signing out…' : 'Sign out',
+    titleColor: context.mail.danger,
+    onTap: _signingOut ? null : _signOut,
+  );
 
   Widget _group(List<Widget> rows) => MailCard(
     padding: EdgeInsets.zero,

@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:kevinmail/data/home_http.dart';
 import 'package:kevinmail/data/kevin_login.dart';
 import 'package:kevinmail/data/mail_api.dart';
 import 'package:kevinmail/data/secret_store.dart';
@@ -85,6 +86,25 @@ void main() {
     http.on('/kevin/api/auth/refresh', (_) => FakeHomeHttp.json(200, {'token': 't9'}));
     expect(await login.renew(), 't9');
     expect(await login.hasLogin(), isTrue);
+  });
+
+  test('on the web, sign-out needs the server to take the cookie away', () async {
+    http = FakeHomeHttp(platformCookies: true);
+    login = KevinLogin(http: http, authBase: 'https://mail.example.com/kevin', store: store);
+    http.on('/kevin/api/auth/login', (_) => FakeHomeHttp.json(200, loginOk));
+    http.on('/kevin/api/auth/logout', (_) => FakeHomeHttp.json(502, {}));
+    http.on('/kevin/api/auth/logout', (_) => FakeHomeHttp.json(200, {}));
+    await login.signIn('a@b.c', 'x');
+    await expectLater(login.signOut(), throwsA(isA<NotHome>()));
+    expect(await login.hasLogin(), isTrue);
+
+    http.down = true;
+    await expectLater(login.signOut(), throwsA(isA<NotHome>()));
+    expect(await login.hasLogin(), isTrue);
+
+    http.down = false;
+    await login.signOut();
+    expect(await login.hasLogin(), isFalse);
   });
 
   test('sign-out works away from home', () async {

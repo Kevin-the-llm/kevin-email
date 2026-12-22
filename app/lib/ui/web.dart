@@ -16,12 +16,13 @@ import 'widgets.dart';
 enum _Right { empty, thread, compose, settings }
 
 class WebLayout extends StatefulWidget {
-  const WebLayout({super.key, required this.api, this.onSettings, this.onlyNeedsYou});
+  const WebLayout({super.key, required this.api, this.onSettings, this.onlyNeedsYou, this.onSignOut});
   final MailApi api;
   final ValueChanged<Settings>? onSettings;
 
   /// Null on the web; set on an Android tablet.
   final ValueNotifier<bool>? onlyNeedsYou;
+  final SignOut? onSignOut;
 
 
   @override
@@ -351,7 +352,12 @@ class _WebLayoutState extends State<WebLayout> {
           alignment: Alignment.topCenter,
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 640),
-            child: SettingsView(api: widget.api, onSettings: widget.onSettings, onlyNeedsYou: widget.onlyNeedsYou),
+            child: SettingsView(
+              api: widget.api,
+              onSettings: widget.onSettings,
+              onlyNeedsYou: widget.onlyNeedsYou,
+              onSignOut: widget.onSignOut,
+            ),
           ),
         );
       case _Right.empty:

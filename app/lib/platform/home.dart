@@ -290,10 +290,12 @@ class Home {
     unawaited(notifier.ask().catchError((Object _) => false));
   }
 
-  /// Sign out: the login, the cache and the background connection go.
+  /// Sign out: the login, the cache, the notifications and the background
+  /// connection go. Throws NotHome on the web when home can't be reached.
   Future<void> signOut() async {
     await login?.signOut();
     await _endHere();
+    await notifier.cancelAll();
     logEvent('login.out');
   }
 

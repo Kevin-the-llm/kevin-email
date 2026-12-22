@@ -23,6 +23,9 @@ abstract class MailNotifier {
   });
   Future<void> cancel(String threadId);
 
+  /// Takes every notification down, also those from before a restart.
+  Future<void> cancelAll();
+
   /// Ask for the right to notify (Android 13 and newer). True if allowed.
   Future<bool> ask();
 }
@@ -55,6 +58,9 @@ class AndroidNotifier implements MailNotifier {
       platformChannel.invokeMethod<void>('cancelNotify', {'thread': threadId});
 
   @override
+  Future<void> cancelAll() => platformChannel.invokeMethod<void>('cancelAllNotify');
+
+  @override
   Future<bool> ask() async =>
       await platformChannel.invokeMethod<bool>('askNotify') ?? false;
 }
@@ -73,6 +79,8 @@ class NoNotifier implements MailNotifier {
   }) async {}
   @override
   Future<void> cancel(String threadId) async {}
+  @override
+  Future<void> cancelAll() async {}
   @override
   Future<bool> ask() async => false;
 }
