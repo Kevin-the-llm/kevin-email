@@ -44,6 +44,13 @@ class MainActivity : FlutterActivity() {
         MailEngine.bridge?.onPermissionResult(requestCode)
     }
 
+    @Deprecated("FlutterActivity has no newer way")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        val place = if (resultCode == RESULT_OK) data?.data else null
+        MailEngine.bridge?.onActivityResult(requestCode, place)
+    }
+
     private fun openFrom(intent: Intent?) {
         if (intent == null || !Notifier.fromUs(this, intent)) return
         val thread = intent.getStringExtra(Notifier.EXTRA_THREAD) ?: return

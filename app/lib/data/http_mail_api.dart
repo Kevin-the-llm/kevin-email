@@ -13,6 +13,7 @@
 //    [offline] says so.
 import 'dart:async';
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart';
 
@@ -119,13 +120,18 @@ class HttpMailApi implements MailApi {
       offline.value = false;
       return res.body;
     }
-    if (s == 401) throw const SignInAgain();
-    if (s == 503) throw _busyProblem(res.body, kevin: kevin);
-    if (s == 501) throw const NotBuiltYet();
-    if (s == 422 || s == 502 || s == 400 || s == 413) {
-      throw MailRefused(_errorWords(res.body) ?? 'That did not work.');
+    throw _problem(s, res.body, kevin: kevin);
+  }
+
+  /// What an answer that is not a 2xx means, from its status and body.
+  static Exception _problem(int status, String body, {bool kevin = false}) {
+    if (status == 401) return const SignInAgain();
+    if (status == 503) return _busyProblem(body, kevin: kevin);
+    if (status == 501) return const NotBuiltYet();
+    if (status == 422 || status == 502 || status == 400 || status == 413) {
+      return MailRefused(_errorWords(body) ?? 'That did not work.');
     }
-    throw MailError(s);
+    return MailError(status);
   }
 
   static const _loginCheckWords =
@@ -231,6 +237,44 @@ class HttpMailApi implements MailApi {
   @override
   Future<MailImage> messageImage(String messageId, int index) async =>
       MailImage.fromJson(_obj(await _call('GET', '/v1/messages/${_id(messageId)}/images/$index')));
+
+  @override
+  Future<Uint8List> attachment(String messageId, String attachmentId) async {
+    final url = _url('/v1/messages/${_id(messageId)}/attachments/${_id(attachmentId)}');
+    Future<HomeStream> ask(String token) => http.stream(url, headers: {'Authorization': 'Bearer $token'});
+
+    var token = await login.token();
+    var answer = await ask(token);
+    if (answer.status == 401) {
+      await answer.cancel();
+      login.tokenRefused(token);
+      token = await login.renew();
+      answer = await ask(token);
+    }
+    _count('${answer.status ~/ 100}xx');
+    if (answer.status == 200) return _allBytes(answer);
+    if (answer.status == 404) {
+      await answer.cancel();
+      throw const MailRefused('This file is no longer there.');
+    }
+    final errorBody = utf8.decode(await _allBytes(answer), allowMalformed: true);
+    throw _problem(answer.status, errorBody);
+  }
+
+  /// Reads [answer] to its end. A big file may take long, so only a silence
+  /// ends it.
+  static Future<Uint8List> _allBytes(HomeStream answer) async {
+    final bytes = BytesBuilder(copy: false);
+    try {
+      await for (final part in answer.body.timeout(const Duration(seconds: 30))) {
+        bytes.add(part);
+      }
+    } on TimeoutException {
+      await answer.cancel();
+      throw const NotHome();
+    }
+    return bytes.takeBytes();
+  }
 
   @override
   Future<void> setSenderImages(String messageId, {required bool always}) async {

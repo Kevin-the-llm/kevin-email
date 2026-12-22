@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 
 import '../data/mail_api.dart';
 import '../data/models.dart';
+import 'attachments.dart';
 import 'compose.dart';
 import 'look.dart';
 import 'message_body.dart';
@@ -611,23 +612,8 @@ class MessageCard extends StatelessWidget {
           ),
           const SizedBox(height: 10),
           _body(context),
-          for (final a in m.attachments)
-            Padding(
-              padding: const EdgeInsets.only(top: 10),
-              child: Row(
-                children: [
-                  Icon(Icons.description_outlined, size: 20, color: p.soft),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Text(
-                      a.filename,
-                      style: TextStyle(fontWeight: FontWeight.w700, color: p.ink),
-                    ),
-                  ),
-                  Text('${(a.size / 1024).ceil()} KB', style: TextStyle(fontSize: 12, color: p.soft)),
-                ],
-              ),
-            ),
+          for (final attachment in m.attachments)
+            AttachmentRow(key: ValueKey(attachment.id), api: api, messageId: m.id, attachment: attachment),
         ],
       ),
     );
