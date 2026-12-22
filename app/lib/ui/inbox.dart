@@ -338,7 +338,9 @@ class ThreadRow extends StatelessWidget {
     final p = context.mail;
     final t = thread;
     final phishing = isPhishing(t);
-    final who = t.participants.isEmpty ? const Address(email: '?') : t.participants.first;
+    final sender = t.participants.isEmpty ? const Address(email: '?') : t.participants.first;
+    final who = t.recipients?.firstOrNull ?? sender;
+    final name = _name(t.recipients) ?? sender.shown;
     final mark = phishing
         ? Pill(
             t.triage?.why.isNotEmpty == true ? t.triage!.why : 'Possible phishing, links are off',
@@ -368,7 +370,7 @@ class ThreadRow extends StatelessWidget {
                 children: [
                   Expanded(
                     child: Text(
-                      t.messageCount > 1 ? '${who.shown} (${t.messageCount})' : who.shown,
+                      t.messageCount > 1 ? '$name (${t.messageCount})' : name,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(fontWeight: bold, fontSize: 15, color: p.ink),
@@ -422,7 +424,7 @@ class ThreadRow extends StatelessWidget {
         child: Semantics(
           button: true,
           selected: selected,
-          label: '${t.unread ? 'Unread. ' : ''}${who.shown}. ${t.subject}',
+          label: '${t.unread ? 'Unread. ' : ''}$name. ${t.subject}',
           child: Padding(padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 9), child: body),
         ),
       ),
@@ -439,6 +441,13 @@ class ThreadRow extends StatelessWidget {
       );
     }
     return tile;
+  }
+
+  /// "To: Dana, Sam" for the person's own mail; null for mail they got.
+  static String? _name(List<Address>? recipients) {
+    if (recipients == null) return null;
+    if (recipients.isEmpty) return 'No recipient yet';
+    return 'To: ${recipients.map((person) => person.shown).join(', ')}';
   }
 
   Widget _swipeBg(BuildContext context, Alignment align) => Container(

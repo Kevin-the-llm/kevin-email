@@ -84,9 +84,13 @@ class ThreadSummary {
     this.hasAttachment = false,
     this.triage,
     this.quickAction,
+    this.recipients,
   });
   final String id, accountId, subject, snippet;
   final List<Address> participants;
+
+  /// Who the person's own mail goes to. Only set in Sent and Drafts.
+  final List<Address>? recipients;
   final DateTime lastDate;
   final bool unread, starred, hasAttachment;
   final int messageCount;
@@ -112,6 +116,7 @@ class ThreadSummary {
         quickAction: j['quick_action'] == null
             ? null
             : QuickAction.fromJson(j['quick_action'] as Map<String, dynamic>),
+        recipients: j['recipients'] == null ? null : _list(j['recipients'], Address.fromJson),
       );
 }
 

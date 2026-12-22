@@ -964,6 +964,12 @@ components:
         kevin: {$ref: "#/components/schemas/KevinMark"}
         triage: {$ref: "#/components/schemas/Triage"}
         quick_action: {$ref: "#/components/schemas/QuickAction"}
+        recipients:
+          type: array
+          description: >
+            Only in the sent and drafts views: who the newest sent message or
+            draft in the thread goes to. Empty for a draft with no recipient.
+          items: {$ref: "#/components/schemas/Address"}
 
     ThreadPage:
       type: object

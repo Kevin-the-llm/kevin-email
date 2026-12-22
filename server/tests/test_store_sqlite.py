@@ -426,6 +426,30 @@ class ViewsTest(Base):
         self.assertIn(spam.thread_id, ids("for_you"))
         self.assertEqual(ids("kevin_spam"), [])
 
+    def test_sent_and_drafts_say_who_the_mail_goes_to(self):
+        self.add(make("dinner", "a", "r1@example.com", date=self.day(1)))
+        self.add(make("dinner", "b", "r2@example.com", date=self.day(2), irt="r1@example.com",
+                      frm="alex@example.com", to="pat@example.com, kim@example.com"),
+                 folder="[Gmail]/Sent Mail")
+        draft = self.add(make("later", "c", "r3@example.com", date=self.day(3),
+                              frm="alex@example.com", to="lee@example.com"))
+        self.store.set_flags("a_j", draft.id, labels=["drafts"])
+
+        def recipients(view):
+            [summary] = self.store.threads(ALEX, view).items
+            return [person.email for person in summary.recipients]
+
+        self.assertEqual(recipients("sent"), ["pat@example.com", "kim@example.com"])
+        self.assertEqual(recipients("drafts"), ["lee@example.com"])
+        for summary in self.store.threads(ALEX, "inbox").items:
+            self.assertIsNone(summary.recipients)
+
+    def test_sent_mail_with_only_hidden_recipients_keeps_its_sender(self):
+        self.add(make("party", "a", "r4@example.com", frm="alex@example.com",
+                      to="undisclosed-recipients:;"), folder="[Gmail]/Sent Mail")
+        [summary] = self.store.threads(ALEX, "sent").items
+        self.assertIsNone(summary.recipients)
+
     def test_has_mail_from(self):
         first = self.add(make("hello", "b", "h1@example.com", frm="news@shop.example"))
         self.assertFalse(self.store.has_mail_from(ALEX, "news@shop.example", first.id))
