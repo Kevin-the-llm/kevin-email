@@ -5,6 +5,7 @@
 // The certificates are made for this test with the openssl command (no
 // private key is ever committed: the secrets scan would flag it). Where
 // openssl is missing the test is skipped.
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -34,6 +35,13 @@ Future<HttpServer> _serve(Directory dir, String name) async {
   final server = await HttpServer.bindSecure(InternetAddress.loopbackIPv4, 0, ctx);
   server.listen((r) {
     if (r.uri.path == '/slow') return; // takes the request, never answers
+    if (r.uri.path == '/length') {
+      // Content-Length as sent, or -1 for a body in chunks.
+      r.response
+        ..write(r.contentLength)
+        ..close();
+      return;
+    }
     if (r.uri.path == '/v1/events') {
       // An expired login: the live connection is refused with a body.
       r.response
@@ -95,6 +103,26 @@ void main() {
     } finally {
       await home.close(force: true);
       await other.close(force: true);
+    }
+  });
+
+  test('a body goes out with its length, not in chunks', () async {
+    if (!ready) {
+      markTestSkipped('openssl is not here');
+      return;
+    }
+    final http = IoHomeHttp(File('${dir.path}/home-ca.crt').readAsBytesSync());
+    final home = await _serve(dir, 'home');
+    final url = Uri.parse('https://127.0.0.1:${home.port}/length');
+    // Two bytes for the é: the length counts bytes, not letters.
+    const body = '{"name":"é"}';
+    try {
+      final withBody = await http.send('POST', url, body: body);
+      expect(withBody.body, '${utf8.encode(body).length}');
+      final withoutBody = await http.send('POST', url);
+      expect(withoutBody.body, '0');
+    } finally {
+      await home.close(force: true);
     }
   });
 
