@@ -13,6 +13,7 @@
 //    [offline] says so.
 import 'dart:async';
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart';
 
@@ -231,6 +232,42 @@ class HttpMailApi implements MailApi {
   @override
   Future<MailImage> messageImage(String messageId, int index) async =>
       MailImage.fromJson(_obj(await _call('GET', '/v1/messages/${_id(messageId)}/images/$index')));
+
+  @override
+  Future<Uint8List> attachment(String messageId, String attachmentId) async {
+    final url = _url('/v1/messages/${_id(messageId)}/attachments/${_id(attachmentId)}');
+    Future<HomeStream> ask(String token) => http.stream(url, headers: {'Authorization': 'Bearer $token'});
+
+    var token = await login.token();
+    var answer = await ask(token);
+    if (answer.status == 401) {
+      await answer.cancel();
+      login.tokenRefused(token);
+      token = await login.renew();
+      answer = await ask(token);
+    }
+    _count('${answer.status ~/ 100}xx');
+    if (answer.status == 200) return _allBytes(answer);
+    await answer.cancel();
+    if (answer.status == 401) throw const SignInAgain();
+    if (answer.status == 404) throw const MailRefused('This file is no longer there.');
+    throw MailError(answer.status);
+  }
+
+  /// Reads [answer] to its end. A big file may take long, so only a silence
+  /// ends it.
+  static Future<Uint8List> _allBytes(HomeStream answer) async {
+    final bytes = BytesBuilder(copy: false);
+    try {
+      await for (final part in answer.body.timeout(const Duration(seconds: 30))) {
+        bytes.add(part);
+      }
+    } on TimeoutException {
+      await answer.cancel();
+      throw const NotHome();
+    }
+    return bytes.takeBytes();
+  }
 
   @override
   Future<void> setSenderImages(String messageId, {required bool always}) async {

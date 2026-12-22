@@ -11,6 +11,7 @@ import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.PowerManager
+import android.provider.DocumentsContract
 import android.provider.Settings
 import android.util.Log
 import android.widget.Toast
@@ -29,6 +30,7 @@ class Bridge(private val context: Context, messenger: BinaryMessenger) :
     private val channel = MethodChannel(messenger, "io.github.kevin_the_llm.kevinmail/platform")
     private val vault = Vault(context)
     private val notifier = Notifier(context)
+    private val attachmentFiles = AttachmentFiles(context)
 
     /** The screen, while it is open. Needed only to ask for permission. */
     var activity: Activity? = null
@@ -43,8 +45,13 @@ class Bridge(private val context: Context, messenger: BinaryMessenger) :
     }
     private val waitingActions = mutableListOf<WaitingAction>()
 
+    /** A file waiting for the person to choose where it is saved. */
+    private class PendingSave(val bytes: ByteArray, val result: MethodChannel.Result)
+    private var pendingSave: PendingSave? = null
+
     init {
         channel.setMethodCallHandler(this)
+        io.execute { attachmentFiles.deleteOld() }
     }
 
     /** Run [job] off the main thread; vault work touches the disk. */
@@ -71,7 +78,7 @@ class Bridge(private val context: Context, messenger: BinaryMessenger) :
             "boxPut" -> off(result) {
                 vault.boxPut(call.argument<String>("name")!!, call.argument<ByteArray>("bytes")); null
             }
-            "boxClear" -> off(result) { vault.boxClear(); null }
+            "boxClear" -> off(result) { vault.boxClear(); attachmentFiles.deleteAll(); null }
             "notify" -> {
                 notifier.show(call.argument<String>("thread")!!,
                     call.argument<String>("title") ?: "", call.argument<String>("text") ?: "",
@@ -103,6 +110,8 @@ class Bridge(private val context: Context, messenger: BinaryMessenger) :
                 ServerCa.describe(context)
             }
             "report" -> result.success(report(call.argument<String>("address") ?: ""))
+            "openFile" -> openFile(call, result)
+            "saveFile" -> saveFile(call, result)
             "takeCrashNotes" -> off(result) { CrashNotes.take(context) }
             else -> result.notImplemented()
         }
@@ -235,6 +244,93 @@ class Bridge(private val context: Context, messenger: BinaryMessenger) :
         }
     }
 
+    /** Shows a file from a mail in another app. Answers a FileOutcome name. */
+    private fun openFile(call: MethodCall, result: MethodChannel.Result) {
+        val name = call.argument<String>("name")!!
+        val type = AttachmentFiles.typeFor(name, call.argument<String>("type")!!)
+        val bytes = call.argument<ByteArray>("bytes")!!
+        if (AttachmentFiles.isApp(name, type)) {
+            result.success("refused")
+            return
+        }
+        io.execute {
+            val file = try {
+                attachmentFiles.share(name, bytes)
+            } catch (e: Exception) {
+                Log.w(TAG, "sharing a file failed: " + e.javaClass.simpleName)
+                null
+            }
+            main.post { result.success(if (file == null) "failed" else view(file, type)) }
+        }
+    }
+
+    private fun view(file: Uri, type: String): String {
+        val screen = activity ?: return "failed"
+        val intent = Intent(Intent.ACTION_VIEW).setDataAndType(file, type)
+            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        return try {
+            screen.startActivity(intent)
+            "done"
+        } catch (e: ActivityNotFoundException) {
+            "noApp"
+        }
+    }
+
+    /** Asks where to save a file, with Android's own screen. */
+    private fun saveFile(call: MethodCall, result: MethodChannel.Result) {
+        val screen = activity
+        if (screen == null) {
+            result.success("failed")
+            return
+        }
+        val name = call.argument<String>("name")!!
+        val intent = Intent(Intent.ACTION_CREATE_DOCUMENT)
+            .addCategory(Intent.CATEGORY_OPENABLE)
+            .setType(AttachmentFiles.typeFor(name, call.argument<String>("type")!!))
+            .putExtra(Intent.EXTRA_TITLE, AttachmentFiles.safeName(name))
+        pendingSave?.result?.success("cancelled")
+        pendingSave = PendingSave(call.argument<ByteArray>("bytes")!!, result)
+        try {
+            screen.startActivityForResult(intent, SAVE_FILE)
+        } catch (e: ActivityNotFoundException) {
+            pendingSave = null
+            result.success("failed")
+        }
+    }
+
+    /** The person chose [place] for the file, or null: they went back. */
+    fun onActivityResult(requestCode: Int, place: Uri?) {
+        if (requestCode != SAVE_FILE) return
+        val save = pendingSave
+        pendingSave = null
+        if (place == null) {
+            save?.result?.success("cancelled")
+            return
+        }
+        io.execute {
+            val saved = save != null && write(place, save.bytes)
+            // Android has made an empty file already. Don't leave that behind.
+            if (!saved) deleteDocument(place)
+            main.post { save?.result?.success(if (saved) "done" else "failed") }
+        }
+    }
+
+    private fun write(place: Uri, bytes: ByteArray): Boolean = try {
+        context.contentResolver.openOutputStream(place, "wt")!!.use { it.write(bytes) }
+        true
+    } catch (e: Exception) {
+        Log.w(TAG, "saving a file failed: " + e.javaClass.simpleName)
+        false
+    }
+
+    private fun deleteDocument(place: Uri) {
+        try {
+            DocumentsContract.deleteDocument(context.contentResolver, place)
+        } catch (e: Exception) {
+            Log.w(TAG, "deleting an empty file failed: " + e.javaClass.simpleName)
+        }
+    }
+
     private fun device(): Map<String, Any?> {
         val power = context.getSystemService(Context.POWER_SERVICE) as PowerManager
         val info = context.packageManager.getPackageInfo(context.packageName, 0)
@@ -252,5 +348,6 @@ class Bridge(private val context: Context, messenger: BinaryMessenger) :
     companion object {
         private const val TAG = "KevinMail"
         private const val ASK_NOTIFY = 41
+        private const val SAVE_FILE = 42
     }
 }

@@ -53,6 +53,9 @@ abstract class MailApi {
   /// (lib/ui/mail_html.dart).
   Future<MailImage> messageImage(String messageId, int index);
 
+  /// One file that came with a message.
+  Future<Uint8List> attachment(String messageId, String attachmentId);
+
   /// Always (or no longer) show pictures from this message's sender.
   /// Throws [MailRefused] for spam or a sender the mail server didn't prove.
   Future<void> setSenderImages(String messageId, {required bool always});

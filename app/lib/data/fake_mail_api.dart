@@ -7,6 +7,7 @@
 // verdicts change what the views return, so the screens can be tried end to
 // end. Nothing is ever really sent.
 import 'dart:async';
+import 'dart:convert';
 import 'dart:typed_data';
 
 import 'mail_api.dart';
@@ -388,6 +389,12 @@ class FakeMailApi implements MailApi {
     _check();
     imagesAsked.add('$messageId/$index');
     return const MailImage(contentType: 'image/png', base64Data: _pixel);
+  }
+
+  @override
+  Future<Uint8List> attachment(String messageId, String attachmentId) async {
+    _check();
+    return utf8.encode('The file $attachmentId of $messageId');
   }
 
   @override
