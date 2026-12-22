@@ -117,8 +117,17 @@ class AccountSync:
         self.session = None
 
     def stop(self) -> None:
+        """End the loop from another thread. run() closes the session itself:
+        a polite logout here would wait for a server that is busy with IDLE."""
         self._stop.set()
-        self._close()
+        session = self.session
+        if session is None:
+            return
+        interrupt = getattr(session, "interrupt", None)
+        if interrupt is None:                        # a session without a socket
+            self._close()
+            return
+        interrupt()
 
     @property
     def stopped(self) -> bool:

@@ -124,6 +124,7 @@ class ImapServer:
         self.login_reply: str | None = None   # e.g. "NO [UNAVAILABLE] try later"
         self.drop_on_login = False            # hang up mid-login
         self.idle_burst = False               # send "+ idling" and EXISTS together
+        self.idling = threading.Event()       # a client has started IDLE
         self.bodies_served = 0
         self.searches = 0
         self.condstore = True
@@ -505,6 +506,7 @@ class Conn:
                 seen += 1
             else:
                 self.out("+ idling")
+        self.s.idling.set()
         while True:
             ready, _, _ = select.select([self.sock], [], [], 0.05)
             if ready or self.sock.pending():

@@ -127,6 +127,20 @@ class GmailLoop(Harness):
         self.assertEqual(self.hooked, [])
 
 
+class Stopping(Harness):
+    def test_stop_does_not_wait_for_a_server_in_idle(self):
+        """Removing an account stops its loop while the app waits for the answer."""
+        self.loop.renew = 60
+        thread = threading.Thread(target=self.loop.run, daemon=True)
+        thread.start()
+        self.assertTrue(self.srv.idling.wait(10), "the loop never reached IDLE")
+        started = time.monotonic()
+        self.loop.stop()
+        thread.join(timeout=5)
+        self.assertFalse(thread.is_alive(), "the loop still runs")
+        self.assertLess(time.monotonic() - started, 5)
+
+
 class Changes(Harness):
     """Read, star and label changes made in another client reach the store."""
 
