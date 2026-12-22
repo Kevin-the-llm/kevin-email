@@ -63,17 +63,33 @@ class _ComposeScreenState extends State<ComposeScreen> {
   // Kept in State so a rebuild never throws away what was typed.
   final key = GlobalKey<ComposeEditorState>();
 
+  bool _closing = false, _left = false;
+
   MailApi get api => widget.api;
   ComposeSeed get seed => widget.seed;
+
+  /// Saves the draft and closes, once, however often Close is tapped.
+  Future<void> _close() async {
+    if (_closing) return;
+    _closing = true;
+    final mayClose = await key.currentState?.saveIfDirty() ?? true;
+    _closing = false;
+    if (mayClose) _leave();
+  }
+
+  /// A second pop would close the Inbox too, and leave a black screen.
+  void _leave() {
+    if (_left || !mounted) return;
+    _left = true;
+    Navigator.of(context).pop();
+  }
 
   @override
   Widget build(BuildContext context) {
     return PopScope(
       canPop: false,
-      onPopInvokedWithResult: (didPop, _) async {
-        if (didPop) return;
-        final mayClose = await key.currentState?.saveIfDirty() ?? true;
-        if (mayClose && context.mounted) Navigator.of(context).pop();
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) _close();
       },
       child: Scaffold(
         body: SafeArea(
@@ -82,7 +98,7 @@ class _ComposeScreenState extends State<ComposeScreen> {
             api: api,
             seed: seed,
             onClose: () => Navigator.of(context).maybePop(),
-            onSent: () => Navigator.of(context).pop(),
+            onSent: _leave,
           ),
         ),
       ),

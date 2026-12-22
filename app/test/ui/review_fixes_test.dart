@@ -17,6 +17,15 @@ import 'package:kevinmail/ui/thread.dart';
 
 import 'helpers.dart';
 
+/// Home answers a second after the draft was sent to it.
+class _SlowToSave extends FakeMailApi {
+  @override
+  Future<Draft> saveDraft(Outgoing outgoing, {String? draftId}) async {
+    await Future<void>.delayed(const Duration(seconds: 1));
+    return super.saveDraft(outgoing, draftId: draftId);
+  }
+}
+
 /// Home can't be reached for sending, saving a draft or asking.
 class _Offline extends FakeMailApi {
   @override
@@ -87,6 +96,16 @@ void main() {
     await tester.tap(find.byTooltip('Close draft'));
     await tester.pumpAndSettle();
     expect(api.drafts.values.single.outgoing.to.single.email, 'sam@example.com');
+  });
+
+  testWidgets('tapping Close twice closes only Compose', (tester) async {
+    await pushScreen(tester, ComposeScreen(api: _SlowToSave(), seed: const ComposeSeed(to: [FakeMailApi.dana])));
+    await tester.enterText(find.byWidgetPredicate((w) => w is TextField && w.minLines == 8), 'Long message');
+    await tester.tap(find.byTooltip('Close draft'));
+    await tester.tap(find.byTooltip('Close draft'));
+    await tester.pump(const Duration(seconds: 2));
+    await tester.pumpAndSettle();
+    expect(find.text('go'), findsOneWidget);
   });
 
   testWidgets('closing Compose with no one to send to saves the draft', (tester) async {
