@@ -77,6 +77,32 @@ void main() {
     expect(send.onPressed, isNotNull);
   });
 
+  testWidgets('Send stops at a mistyped address instead of leaving that person out', (tester) async {
+    final api = FakeMailApi();
+    await pushScreen(tester, ComposeScreen(api: api));
+    final to = find.widgetWithText(TextField, 'Add someone');
+    await tester.enterText(to, 'dana@example.com, samexample.com');
+    await tester.enterText(find.byWidgetPredicate((w) => w is TextField && w.minLines == 8), 'Hi both');
+    await tester.tap(find.text('Send'));
+    await tester.pumpAndSettle();
+    expect(api.sent, isEmpty);
+    expect(find.text('"samexample.com" is not a full email address.'), findsOneWidget);
+
+    await tester.enterText(find.widgetWithText(TextField, 'samexample.com'), 'sam@example.com');
+    await tester.tap(find.text('Send'));
+    await tester.pumpAndSettle();
+    expect(api.sent.single.to.map((a) => a.email), ['dana@example.com', 'sam@example.com']);
+  });
+
+  test('typed recipients: names, separators and what is not an address', () {
+    final typed = TypedRecipients.read('Dana Whitfield <dana@example.com>; sam@example.com kim@ @x bob');
+    expect(typed.addresses.map((a) => (a.name, a.email)), [
+      ('Dana Whitfield', 'dana@example.com'),
+      ('', 'sam@example.com'),
+    ]);
+    expect(typed.wrong, ['kim@', '@x', 'bob']);
+  });
+
   testWidgets('closing Compose saves a typed address that is not a chip yet', (tester) async {
     final api = FakeMailApi();
     await pushScreen(tester, ComposeScreen(api: api));
