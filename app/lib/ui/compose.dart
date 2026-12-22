@@ -250,18 +250,23 @@ class ComposeEditorState extends State<ComposeEditor> {
     return true;
   }
 
-  void _addTyped() {
-    final raw = _toInput.text.trim();
-    if (raw.isEmpty) return;
-    final parts = raw.split(RegExp(r'[,;\s]+')).where((s) => s.contains('@'));
+  /// Turns what is typed under To into recipients. What is not an email
+  /// address stays in the box, with a message. Returns false when some is left.
+  bool _addTyped() {
+    if (_toInput.text.trim().isEmpty) return true;
+    final typed = TypedRecipients.read(_toInput.text);
+    final wrong = typed.wrong.join(', ');
     setState(() {
-      _to = [..._to, for (final e in parts) Address(email: e)];
-      _toInput.clear();
+      _to = [..._to, ...typed.addresses];
+      _toInput.text = wrong;
     });
+    if (wrong.isEmpty) return true;
+    say(context, '"$wrong" is not a full email address.');
+    return false;
   }
 
   Future<void> _send() async {
-    _addTyped();
+    if (!_addTyped()) return;
     if (_to.isEmpty) {
       say(context, 'Add who it goes to first.');
       return;
@@ -782,6 +787,59 @@ class ComposeEditorState extends State<ComposeEditor> {
         ],
       ),
     );
+  }
+}
+
+/// What someone typed under To: the email addresses in it, and the rest.
+class TypedRecipients {
+  const TypedRecipients(this.addresses, this.wrong);
+  final List<Address> addresses;
+  final List<String> wrong;
+
+  // The same rule as the server's (server/kevinmail/api/validate.py).
+  static final _email = RegExp(r'^[^\s@<>,;"]+@[^\s@<>,;"]+$');
+
+  // "Dana Whitfield <dana@example.com>", as other mail apps copy it.
+  static final _named = RegExp(r'^([^<>]*)<([^<>]*)>$');
+
+  factory TypedRecipients.read(String text) {
+    final addresses = <Address>[];
+    final wrong = <String>[];
+    for (final part in _parts(text)) {
+      final named = _named.firstMatch(part.trim());
+      if (named != null && _email.hasMatch(named.group(2)!.trim())) {
+        final name = named.group(1)!.replaceAll('"', '').trim();
+        addresses.add(Address(name: name, email: named.group(2)!.trim()));
+        continue;
+      }
+      for (final word in part.split(RegExp(r'\s+'))) {
+        if (word.isEmpty) continue;
+        if (_email.hasMatch(word)) {
+          addresses.add(Address(email: word));
+        } else {
+          wrong.add(word);
+        }
+      }
+    }
+    return TypedRecipients(addresses, wrong);
+  }
+
+  /// Splits at commas, semicolons and line ends, but not inside quotes:
+  /// Outlook copies "Whitfield, Dana" <dana@example.com>.
+  static List<String> _parts(String text) {
+    final parts = <String>[];
+    var part = '';
+    var inQuotes = false;
+    for (final character in text.split('')) {
+      if (character == '"') inQuotes = !inQuotes;
+      if (!inQuotes && const {',', ';', '\n'}.contains(character)) {
+        parts.add(part);
+        part = '';
+      } else {
+        part += character;
+      }
+    }
+    return [...parts, part];
   }
 }
 
