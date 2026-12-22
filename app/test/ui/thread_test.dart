@@ -36,6 +36,27 @@ void main() {
     expect(find.text("Show Kevin's summary"), findsOneWidget);
   });
 
+  testWidgets('an earlier message opens in full and closes again', (tester) async {
+    await openCabin(tester);
+    await tester.tap(find.text('5 earlier messages'));
+    await tester.pumpAndSettle();
+    final words = find.widgetWithText(SelectableText, 'Earlier message 1 about the cabin.');
+    int? linesShown() => tester.widget<SelectableText>(words).maxLines;
+    expect(linesShown(), 3);
+
+    await tester.tap(words);
+    await tester.pumpAndSettle();
+    expect(linesShown(), isNull);
+
+    await tester.tap(find.byTooltip('Show less').first);
+    await tester.pumpAndSettle();
+    expect(linesShown(), 3);
+
+    await tester.tap(find.byTooltip('Show the whole message').first);
+    await tester.pumpAndSettle();
+    expect(linesShown(), isNull);
+  });
+
   testWidgets('opening marks the thread read', (tester) async {
     final api = await openCabin(tester);
     final t = (await api.threads(MailView.all)).threads.firstWhere((t) => t.id == 't_cabin');
