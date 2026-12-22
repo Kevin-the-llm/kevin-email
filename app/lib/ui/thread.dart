@@ -68,6 +68,9 @@ class ThreadViewState extends State<ThreadView> {
   bool _sumLoading = false, _sumHidden = false, _sumBusy = false;
   List<String>? _replies;
   bool _showEarlier = false;
+
+  /// The earlier messages that are open in full, by id.
+  final _opened = <String>{};
   final _inlineKey = GlobalKey<ComposeEditorState>();
 
   @override
@@ -231,7 +234,14 @@ class ThreadViewState extends State<ThreadView> {
         for (final m in earlier)
           Padding(
             padding: EdgeInsets.fromLTRB(_pad, 8, _pad, 0),
-            child: MessageCard(message: m, collapsed: true),
+            child: MessageCard(
+              message: m,
+              api: widget.api,
+              collapsed: !_opened.contains(m.id),
+              onToggle: () => setState(() {
+                if (!_opened.remove(m.id)) _opened.add(m.id);
+              }),
+            ),
           ),
       Padding(
         padding: EdgeInsets.fromLTRB(_pad, 8, _pad, 0),
@@ -519,10 +529,20 @@ class ThreadViewState extends State<ThreadView> {
 /// One message: who sent it, to whom, when, and the body. With [api] and
 /// HTML, the body keeps the sender's layout (MessageBody); otherwise text.
 class MessageCard extends StatelessWidget {
-  const MessageCard({super.key, required this.message, this.api, this.onReply, this.collapsed = false});
+  const MessageCard({
+    super.key,
+    required this.message,
+    this.api,
+    this.onReply,
+    this.onToggle,
+    this.collapsed = false,
+  });
   final Message message;
   final MailApi? api;
   final VoidCallback? onReply;
+
+  /// Opens or closes an earlier message. Null when it is always open.
+  final VoidCallback? onToggle;
   final bool collapsed;
 
   @override
@@ -556,6 +576,12 @@ class MessageCard extends StatelessWidget {
                 ),
               ),
               if (onReply != null) IconButton(tooltip: 'Reply', onPressed: onReply, icon: const Icon(Icons.reply)),
+              if (onToggle != null)
+                IconButton(
+                  tooltip: collapsed ? 'Show the whole message' : 'Show less',
+                  onPressed: onToggle,
+                  icon: Icon(collapsed ? Icons.expand_more : Icons.expand_less),
+                ),
             ],
           ),
           const SizedBox(height: 10),
@@ -591,6 +617,7 @@ class MessageCard extends StatelessWidget {
     return SelectableText(
       message.bodyText,
       maxLines: collapsed ? 3 : null,
+      onTap: collapsed ? onToggle : null,
       style: TextStyle(fontSize: 15, height: 1.5, color: context.mail.ink),
     );
   }
