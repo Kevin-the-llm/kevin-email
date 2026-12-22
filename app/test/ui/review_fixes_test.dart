@@ -17,6 +17,12 @@ import 'package:kevinmail/ui/thread.dart';
 
 import 'helpers.dart';
 
+/// The login ran out while the person was writing.
+class _SignedOutOnSave extends FakeMailApi {
+  @override
+  Future<Draft> saveDraft(Outgoing outgoing, {String? draftId}) async => throw const SignInAgain();
+}
+
 /// Home answers a second after the draft was sent to it.
 class _SlowToSave extends FakeMailApi {
   @override
@@ -96,6 +102,17 @@ void main() {
     await tester.tap(find.byTooltip('Close draft'));
     await tester.pumpAndSettle();
     expect(api.drafts.values.single.outgoing.to.single.email, 'sam@example.com');
+  });
+
+  testWidgets('closing Compose when the login is gone shows only the sign-in screen', (tester) async {
+    await pumpApp(tester, api: _SignedOutOnSave());
+    await tester.tap(find.text('Compose'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byWidgetPredicate((w) => w is TextField && w.minLines == 8), 'Long message');
+    await tester.tap(find.byTooltip('Close draft'));
+    await tester.pumpAndSettle();
+    expect(find.text('Draft not saved'), findsNothing);
+    expect(find.text('Sign in'), findsWidgets);
   });
 
   testWidgets('tapping Close twice closes only Compose', (tester) async {

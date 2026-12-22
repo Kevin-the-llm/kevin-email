@@ -63,7 +63,7 @@ class _ComposeScreenState extends State<ComposeScreen> {
   // Kept in State so a rebuild never throws away what was typed.
   final key = GlobalKey<ComposeEditorState>();
 
-  bool _closing = false, _left = false;
+  bool _closing = false;
 
   MailApi get api => widget.api;
   ComposeSeed get seed => widget.seed;
@@ -77,10 +77,10 @@ class _ComposeScreenState extends State<ComposeScreen> {
     if (mayClose) _leave();
   }
 
-  /// A second pop would close the Inbox too, and leave a black screen.
+  /// Closes this screen if it is still open. A second pop would close the
+  /// Inbox too, and leave a black screen.
   void _leave() {
-    if (_left || !mounted) return;
-    _left = true;
+    if (!mounted || ModalRoute.of(context)?.isCurrent != true) return;
     Navigator.of(context).pop();
   }
 
@@ -212,10 +212,19 @@ class ComposeEditorState extends State<ComposeEditor> {
     final empty = _draftId == null && _body.text.trim().isEmpty && _subject.text.trim() == widget.seed.subject.trim();
     if (!_dirty || empty) return true;
     Draft? saved;
+    var signedOut = false;
     if (_accountId != null) {
-      saved = await guarded(context, () => widget.api.saveDraft(_outgoing(), draftId: _draftId));
+      saved = await guarded(context, () async {
+        try {
+          return await widget.api.saveDraft(_outgoing(), draftId: _draftId);
+        } on SignInAgain {
+          signedOut = true;
+          rethrow;
+        }
+      });
     }
-    if (!mounted) return true;
+    // The sign-in screen has taken over: there is nothing left to ask.
+    if (!mounted || signedOut) return true;
     if (saved == null) return _askToDiscard();
     _draftId = saved.id;
     _dirty = false;
