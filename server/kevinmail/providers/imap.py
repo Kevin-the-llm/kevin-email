@@ -706,6 +706,16 @@ class ImapSession:
     def noop(self) -> None:
         self._ok(*self.M.noop(), "checking the connection")
 
+    def interrupt(self) -> None:
+        """Cut the connection now, from any thread, without saying goodbye.
+        Whatever waits on it, such as idle(), fails at once."""
+        try:
+            # Not M.sock.shutdown: that drops TLS first, and a write by the
+            # other thread could then go out unencrypted.
+            socket.socket.shutdown(self.M.sock, socket.SHUT_RDWR)
+        except OSError:                              # already closed
+            pass
+
     def close(self) -> None:
         try:
             self.M.logout()
