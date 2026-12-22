@@ -66,10 +66,11 @@ class _MailHtmlViewState extends State<MailHtmlView> {
       if (call.method != 'height' || !mounted) return;
       final height = (call.arguments as num).toDouble();
       if (height <= 0) return;
-      // Not the end yet: a later, right height may follow. If none comes,
-      // the height wait shows the plain text.
+      // Before any right height, a too-tall one may be a bad early measure:
+      // wait for a better one. After one, the page really grew past drawing.
       if (_tooTall(height)) {
         logEvent('mail_view.too_tall', {'height': height.round()});
+        if (_heightKnown) setState(() => _showPlainText = true);
         return;
       }
       _heightKnown = true;
