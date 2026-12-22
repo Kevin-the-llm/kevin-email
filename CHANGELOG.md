@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.7.3](https://github.com/Kevin-the-llm/kevin-email/compare/v0.7.2...v0.7.3) (2026-12-22)
+
+
+### Bug Fixes
+
+* close the Archived message by itself after 10 seconds ([5b41e4f](https://github.com/Kevin-the-llm/kevin-email/commit/5b41e4fd502b8f048a3f0a7eb4b2e81d4da16fb1))
+* the Archived message closes by itself after 10 seconds ([#36](https://github.com/Kevin-the-llm/kevin-email/issues/36)) ([5b41e4f](https://github.com/Kevin-the-llm/kevin-email/commit/5b41e4fd502b8f048a3f0a7eb4b2e81d4da16fb1))
+
 ## 0.7.2 (2026-12-21)
 
 * Tall emails show in full on Android, with their pictures
