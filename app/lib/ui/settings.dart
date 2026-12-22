@@ -48,7 +48,7 @@ class _SettingsViewState extends State<SettingsView> {
   Settings? _s;
   Me? _me;
   Connection? _conn;
-  bool _connFailed = false;
+  bool _failed = false, _connFailed = false;
 
   @override
   void initState() {
@@ -57,6 +57,7 @@ class _SettingsViewState extends State<SettingsView> {
   }
 
   Future<void> _load() async {
+    if (_failed) setState(() => _failed = false);
     final s = await guarded(context, () => widget.api.settings());
     if (!mounted) return;
     final me = await guarded(context, () => widget.api.me());
@@ -64,6 +65,7 @@ class _SettingsViewState extends State<SettingsView> {
     setState(() {
       _s = s ?? _s;
       _me = me ?? _me;
+      _failed = _s == null || _me == null;
     });
     try {
       final c = await widget.api.connection();
@@ -161,8 +163,8 @@ class _SettingsViewState extends State<SettingsView> {
           ),
         ),
         Expanded(
-          child: s == null
-              ? Center(child: CircularProgressIndicator(color: p.accent))
+          child: s == null || _me == null
+              ? WaitingForHome(failed: _failed, onRetry: _load)
               : ListView(
                   padding: const EdgeInsets.only(bottom: 24),
                   children: [

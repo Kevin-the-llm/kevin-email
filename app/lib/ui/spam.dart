@@ -43,11 +43,19 @@ class SpamView extends StatefulWidget {
 
 class _SpamViewState extends State<SpamView> {
   List<ThreadSummary>? _threads;
+  bool _failed = false;
 
   @override
   void initState() {
     super.initState();
-    _load();
+    _firstLoad();
+  }
+
+  /// Loads the list when there is none yet, and remembers if that failed.
+  Future<void> _firstLoad() async {
+    if (_failed) setState(() => _failed = false);
+    await _load();
+    if (mounted && _threads == null) setState(() => _failed = true);
   }
 
   Future<void> _load() async {
@@ -142,7 +150,7 @@ class _SpamViewState extends State<SpamView> {
         ),
         Expanded(
           child: threads == null
-              ? Center(child: CircularProgressIndicator(color: p.accent))
+              ? WaitingForHome(failed: _failed, onRetry: _firstLoad)
               : RefreshIndicator(
                   onRefresh: _load,
                   child: ListView(
