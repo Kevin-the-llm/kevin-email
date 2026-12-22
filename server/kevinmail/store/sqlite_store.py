@@ -51,6 +51,8 @@ MIN_SQLITE = (3, 43, 0)      # FTS5 contentless_delete
 _SEVERITY = {Verdict.PHISHING: 2, Verdict.SPAM: 1}
 _HOSTILE = (Verdict.SPAM.value, Verdict.PHISHING.value)
 _PRIORITY_RANK = {Priority.NEEDS_YOU.value: 0, Priority.CAN_WAIT.value: 1}
+# The views of the person's own mail: a row there is about who it goes to.
+_OWN_MAIL_VIEWS = {"sent": schema.SENT, "drafts": schema.DRAFTS}
 _UNTRIAGED_RANK = 1      # untriaged sorts with can_wait: "needs you" first, the rest by date
 _CANARY = b"kevinmail store key check"
 _MESSAGE_ID = re.compile(r"<([^<>]+)>")
@@ -764,7 +766,23 @@ class SqliteStore:
             if ranked:
                 keys = [last["prank"], last["last_date"], last["id"]]
             next_cursor = self._encode_cursor(tag, keys)
-        return Page([self._summary(row) for row in rows], next_cursor)
+        summaries = []
+        for row in rows:
+            summary = self._summary(row)
+            if view in _OWN_MAIL_VIEWS:
+                summary.recipients = self._recipients(owner_id, row["id"], _OWN_MAIL_VIEWS[view])
+            summaries.append(summary)
+        return Page(summaries, next_cursor)
+
+    def _recipients(self, owner_id: str, thread_id: str, role: int) -> list[Address]:
+        """Who the newest message with this role (sent or draft) goes to."""
+        row = self._row("SELECT * FROM messages WHERE owner_id=? AND thread_id=? "
+                        "AND roles & ? AND roles & ? = 0 ORDER BY date DESC, rowid DESC LIMIT 1",
+                        (owner_id, thread_id, role, schema.DEAD))
+        if row is None:
+            return []
+        message = self._message_from_row(row)
+        return [*message.to, *message.cc]
 
     def _view_condition(self, owner_id, view, account_id, folder_id):
         """SQL condition (on threads t) and its args for one view."""

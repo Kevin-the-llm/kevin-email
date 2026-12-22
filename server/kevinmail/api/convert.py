@@ -69,6 +69,8 @@ def summary(s: ThreadSummary) -> dict:
         if s.quick_action.url:
             qa["url"] = s.quick_action.url
         out["quick_action"] = qa
+    if s.recipients is not None:
+        out["recipients"] = [address(a) for a in s.recipients]
     return out
 
 

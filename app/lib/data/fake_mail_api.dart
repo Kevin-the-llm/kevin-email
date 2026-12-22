@@ -316,6 +316,7 @@ class FakeMailApi implements MailApi {
         hasAttachment: t.hasAttachment,
         triage: t.triage,
         quickAction: t.quickAction,
+        recipients: t.recipients,
       );
 
   @override
@@ -521,7 +522,8 @@ class FakeMailApi implements MailApi {
     id: id,
     accountId: o.accountId,
     subject: o.subject,
-    participants: o.to.isEmpty ? const [me_] : o.to,
+    participants: const [me_],
+    recipients: o.to,
     snippet: o.bodyText.split('\n').firstWhere((l) => l.trim().isNotEmpty, orElse: () => ''),
     lastDate: at,
     unread: false,
