@@ -65,9 +65,10 @@ class _WebLayoutState extends State<WebLayout> {
   var _composeKey = GlobalKey<ComposeEditorState>();
 
   /// Saves whatever is being written in the right pane, then changes it.
+  /// The pane stays when saving failed and the person keeps writing.
   Future<void> _leave(VoidCallback change) async {
-    await _composeKey.currentState?.saveIfDirty();
-    await _threadKey.currentState?.saveDraft();
+    if (await _composeKey.currentState?.saveIfDirty() == false) return;
+    if (await _threadKey.currentState?.saveDraft() == false) return;
     if (mounted) setState(change);
   }
 

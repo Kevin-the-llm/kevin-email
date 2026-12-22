@@ -1072,7 +1072,7 @@ components:
       required: [account_id, to, subject, body_text]
       properties:
         account_id: {type: string}
-        to: {type: array, minItems: 1, items: {$ref: "#/components/schemas/Address"}}
+        to: {type: array, description: "At least one to send. A draft may have none yet.", items: {$ref: "#/components/schemas/Address"}}
         cc: {type: array, items: {$ref: "#/components/schemas/Address"}}
         bcc: {type: array, items: {$ref: "#/components/schemas/Address"}}
         subject: {type: string}

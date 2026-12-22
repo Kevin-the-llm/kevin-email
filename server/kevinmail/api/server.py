@@ -585,8 +585,8 @@ class Api(http.server.BaseHTTPRequestHandler):
             raise Reply(413, "too large") from None
         self._json(201, up)
 
-    def _outgoing(self) -> Outgoing:
-        o = validate.outgoing(self._read_json())
+    def _outgoing(self, is_draft: bool = False) -> Outgoing:
+        o = validate.outgoing(self._read_json(), is_draft)
         self._own_account(o.account_id)
         for uid in o.uploads:
             if self.parts.uploads.get(self.owner.id, uid) is None:
@@ -619,13 +619,13 @@ class Api(http.server.BaseHTTPRequestHandler):
                           "saved_at": convert.when(_now())})
 
     def h_save_draft(self):
-        o = self._outgoing()
+        o = self._outgoing(is_draft=True)
         o.draft_id = None
         draft_id = self.parts.mailbox.save_draft(self.owner.id, o)
         self._draft(201, draft_id, o)
 
     def h_replace_draft(self, draftId):
-        o = self._outgoing()
+        o = self._outgoing(is_draft=True)
         o.draft_id = draftId
         new_id = self.parts.mailbox.save_draft(self.owner.id, o, draftId)
         self._draft(200, new_id, o)
