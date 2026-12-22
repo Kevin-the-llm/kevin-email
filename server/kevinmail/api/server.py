@@ -649,9 +649,9 @@ class Api(http.server.BaseHTTPRequestHandler):
         self._json(200, {"message_id": message_id, "thread_id": thread_id})
 
     def h_search(self):
-        q = self._q("q")
-        if not q or len(q) > 500:
-            raise validate.Bad("q is required, up to 500 characters")
+        q = self._q("q") or ""
+        if len(q) > 500:
+            raise validate.Bad("q is up to 500 characters")
         filters = {}
         account = self._q("account")
         if account is not None:
@@ -672,6 +672,8 @@ class Api(http.server.BaseHTTPRequestHandler):
             if ha not in ("true", "false"):
                 raise validate.Bad("has_attachment must be true or false")
             filters["has_attachment"] = ha == "true"
+        if not q.strip() and not filters:
+            raise validate.Bad("search needs words in q, or a filter")
         try:
             page = self.parts.store.search(self.owner.id, q, filters,
                                            cursor=self._cursor(), limit=self._limit())

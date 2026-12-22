@@ -352,8 +352,16 @@ class SearchTest(ApiCase, unittest.TestCase):
         self.assertEqual(self.call("GET", "/v1/search?q=x&cursor=zz")[0], 400)
         self.assertEqual(self.call("GET", "/v1/threads?view=all&cursor=zz")[0], 400)
 
+    def test_a_filter_needs_no_words(self):
+        for query in ("has_attachment=true", "q=&label=Trips", "from=dana%40example.com",
+                      "after=2026-01-01"):
+            with self.subTest(query=query):
+                code, body, _, _ = self.call("GET", "/v1/search?" + query)
+                self.assertEqual(code, 200)
+                check(self, "/v1/search", "GET", 200, body)
+
     def test_bad_search(self):
-        for q in ("", "q=", "q=x&after=yesterday", "q=x&has_attachment=maybe",
+        for q in ("", "q=", "q=%20", "q=x&after=yesterday", "q=x&has_attachment=maybe",
                   "q=" + "x" * 501, "q=x&account=a_dana"):
             with self.subTest(q=q[:40]):
                 self.assertEqual(self.call("GET", "/v1/search?" + q)[0], 400)
