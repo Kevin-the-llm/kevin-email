@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kevinmail/data/fake_mail_api.dart';
 import 'package:kevinmail/data/mail_api.dart';
+import 'package:kevinmail/ui/inbox.dart';
 
 import 'helpers.dart';
 
@@ -92,6 +93,21 @@ void main() {
     await tester.tap(find.text('Undo'));
     await tester.pumpAndSettle();
     expect((await api.threads(MailView.forYou)).threads.any((t) => t.id == 't_cabin'), isTrue);
+  });
+
+  testWidgets('the Archived message closes by itself after 10 seconds, also over the next mail', (tester) async {
+    await openCabin(tester);
+    await tester.tap(find.byTooltip('Archive'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byType(ThreadRow).first);
+    await tester.pumpAndSettle();
+    expect(find.byTooltip('Archive'), findsOneWidget);
+
+    await tester.pump(const Duration(seconds: 8));
+    expect(find.byType(SnackBar), findsOneWidget);
+    await tester.pump(const Duration(seconds: 2));
+    await tester.pumpAndSettle();
+    expect(find.byType(SnackBar), findsNothing);
   });
 
   testWidgets('an archived thread offers Move to Inbox instead of Archive', (tester) async {
