@@ -116,7 +116,17 @@ A person's mail used to be kept under the part of their address before the
 ## Images and releases
 
 `scripts/build-images.sh VERSION` builds `kevin-mail` and `kevin-mail-web`.
-To release, change `VERSION` on main. The release workflow then tests,
+
+Releases are automatic. PR titles are Conventional Commits, and release-please
+keeps a release PR open that bumps `VERSION` and writes `CHANGELOG.md`
+from them:
+
+- `fix: ...` and `feat: ...` go in the changelog, and F-Droid shows them as
+  "What's new". Write them for the people who use the app.
+- `ci:`, `chore:`, `docs:`, `test:` and `refactor:` stay out of the changelog
+  and make no release.
+
+When that PR merges, the release workflow tests,
 publishes `ghcr.io/kevin-the-llm/kevin-mail:<version>` and
 `kevin-mail-web:<version>`, and creates the GitHub release `v<version>` with
 a signed APK on it, and a signed app bundle (`.aab`) for Google Play.

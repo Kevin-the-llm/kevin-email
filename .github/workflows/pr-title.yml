@@ -1,0 +1,14 @@
+# The PR title becomes the commit on main. release-please reads it to pick the
+# next version and to write CHANGELOG.md, which F-Droid shows as "What's new".
+name: PR title
+
+on:
+  pull_request:
+    types: [opened, edited, synchronize, reopened]
+
+permissions: {}
+
+jobs:
+  pr-title:
+    permissions: {}
+    uses: kevin-the-llm/.github/.github/workflows/pr-title.yml@main
