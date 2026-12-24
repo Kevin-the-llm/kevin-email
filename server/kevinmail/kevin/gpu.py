@@ -113,11 +113,19 @@ class GpuQueue:
         finally:
             job.done.set()
 
+    def _background_should_wait(self) -> bool:
+        """False when the check itself breaks: it must not end the only worker."""
+        try:
+            return self.shared_gpu.background_should_wait()
+        except Exception as e:  # noqa: BLE001 -- any error means: do the work
+            log("kevin_shared_gpu_error", error=type(e).__name__)
+            return False
+
     def _wait_for_shared_gpu(self):
         """Return when the next job may run: at once for a tap."""
         if self.shared_gpu is None:
             return
-        while not self._waiting[TAP] and not self._stopped and self.shared_gpu.background_should_wait():
+        while not self._waiting[TAP] and not self._stopped and self._background_should_wait():
             with self._cv:
                 # A new tap wakes this up; new mail does too, and only asks again.
                 if not self._waiting[TAP] and not self._stopped:

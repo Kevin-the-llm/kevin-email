@@ -3,6 +3,7 @@
 
 Run: python3 -m unittest discover -s server/tests
 """
+import http.client
 import io
 import os
 import sys
@@ -34,6 +35,10 @@ class ModelIsLoaded(unittest.TestCase):
         self.assertTrue(model_is_loaded("http://o", refuse))
         self.assertTrue(model_is_loaded("http://o", ollama_says(b"<html>")))
 
+        def cut_off(_url, timeout):
+            raise http.client.IncompleteRead(b"")
+        self.assertTrue(model_is_loaded("http://o", cut_off))
+
 
 class Waiting(unittest.TestCase):
 
@@ -45,6 +50,15 @@ class Waiting(unittest.TestCase):
         self.assertTrue(shared.background_should_wait())
         now[0] = shared_gpu.MAX_WAIT_S
         self.assertFalse(shared.background_should_wait())
+
+    def test_a_check_that_breaks_does_not_stop_the_worker(self):
+        def break_down(_url):
+            raise RuntimeError("unexpected")
+        queue = GpuQueue(threads=1, shared_gpu=SharedGpu("http://o", is_loaded=break_down))
+        self.addCleanup(queue.stop)
+        screened = threading.Event()
+        queue.submit(screened.set)
+        self.assertTrue(screened.wait(5))
 
     def test_background_waits_and_a_tap_does_not(self):
         loaded = threading.Event()
