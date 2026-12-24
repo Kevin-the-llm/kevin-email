@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.9.0](https://github.com/Kevin-the-llm/kevin-email/compare/v0.8.1...v0.9.0) (2026-12-24)
+
+
+### Features
+
+* checks of new mail can wait while another program has the graphics card ([#63](https://github.com/Kevin-the-llm/kevin-email/issues/63)) ([cb9ae1b](https://github.com/Kevin-the-llm/kevin-email/commit/cb9ae1bd299dd1d3cffb7bf1d0775c6614f22350))
+
 ## [0.8.1](https://github.com/Kevin-the-llm/kevin-email/compare/v0.8.0...v0.8.1) (2026-12-22)
 
 
