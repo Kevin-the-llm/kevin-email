@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.10.0](https://github.com/Kevin-the-llm/kevin-email/compare/v0.9.0...v0.10.0) (2026-12-24)
+
+
+### Features
+
+* the log says when a check of new mail ends ([#65](https://github.com/Kevin-the-llm/kevin-email/issues/65)) ([6d0814b](https://github.com/Kevin-the-llm/kevin-email/commit/6d0814b2ac6babe1404b30296b2fe6b13b43e8b7))
+
 ## [0.9.0](https://github.com/Kevin-the-llm/kevin-email/compare/v0.8.1...v0.9.0) (2026-12-24)
 
 
