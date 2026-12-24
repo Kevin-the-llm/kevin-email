@@ -4,6 +4,7 @@ Kevin usually runs on one graphics card that the household's chat shares. On-tap
 person waiting on Sum up or Proofread) goes ahead of background work
 (screening and sorting new mail), and only one mail job asks Kevin at a time.
 A running job is not stopped for a tap; jobs are a few seconds each.
+With shared_gpu, background work also waits while another program has the GPU.
 
   run(fn)     on-tap: waits for its turn and the answer. KevinBusy if too
               many taps already wait, or it took longer than timeout_s.
@@ -23,8 +24,10 @@ from typing import Callable
 from ..interfaces import KevinBusy
 from ..logjson import log
 from .meter import Meter, NullMeter
+from .shared_gpu import SharedGpu
 
 TAP, BACKGROUND = 0, 1
+SHARED_GPU_CHECK_S = 10
 
 
 class _Job:
@@ -39,10 +42,12 @@ class _Job:
 
 class GpuQueue:
     def __init__(self, threads: int = 1, max_taps_waiting: int = 4,
-                 max_background: int = 2000, meter: Meter | None = None):
+                 max_background: int = 2000, meter: Meter | None = None,
+                 shared_gpu: SharedGpu | None = None):
         self.max_taps = max_taps_waiting
         self.max_background = max_background
         self.meter = meter or NullMeter()
+        self.shared_gpu = shared_gpu
         self._heap: list = []
         self._seq = itertools.count()
         self._cv = threading.Condition()
@@ -108,13 +113,35 @@ class GpuQueue:
         finally:
             job.done.set()
 
+    def _background_should_wait(self) -> bool:
+        """False when the check itself breaks: it must not end the only worker."""
+        try:
+            return self.shared_gpu.background_should_wait()
+        except Exception as e:  # noqa: BLE001 -- any error means: do the work
+            log("kevin_shared_gpu_error", error=type(e).__name__)
+            return False
+
+    def _wait_for_shared_gpu(self):
+        """Return when the next job may run: at once for a tap."""
+        if self.shared_gpu is None:
+            return
+        while not self._waiting[TAP] and not self._stopped and self._background_should_wait():
+            with self._cv:
+                # A new tap wakes this up; new mail does too, and only asks again.
+                if not self._waiting[TAP] and not self._stopped:
+                    self._cv.wait(SHARED_GPU_CHECK_S)
+
     def _work(self):
         while True:
             with self._cv:
                 while not self._heap and not self._stopped:
                     self._cv.wait()
+            self._wait_for_shared_gpu()
+            with self._cv:
                 if self._stopped:
                     return
+                if not self._heap:
+                    continue
                 job = self._pop()
             self._execute(job)
 

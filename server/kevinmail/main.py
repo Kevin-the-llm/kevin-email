@@ -21,6 +21,7 @@ Settings, all from the environment:
   KEVINMAIL_DEBUG_DIR    where the app's debug reports are kept (default
                          debug-reports next to the store's file)
   KEVINMAIL_LIBRECHAT_URL, _EMAIL, _PASSWORD  Kevin's service login
+  KEVINMAIL_OLLAMA_URL    optional; new mail's checks wait while it has no model loaded
   KEVINMAIL_SENDER_LOGOS off = no brand logos in notifications (default on;
                          the service then asks DNS and mark authorities)
   KEVINMAIL_FAKES        1 = run on fakes (never in production)
