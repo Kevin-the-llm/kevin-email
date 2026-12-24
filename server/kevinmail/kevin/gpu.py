@@ -19,6 +19,7 @@ from __future__ import annotations
 import heapq
 import itertools
 import threading
+import time
 from typing import Callable
 
 from ..interfaces import KevinBusy
@@ -104,6 +105,7 @@ class GpuQueue:
     def _execute(self, job):
         if job.cancelled:
             return
+        started = time.monotonic()
         try:
             job.result = job.fn()
         except BaseException as e:  # noqa: BLE001 -- handed to the caller, or logged
@@ -112,6 +114,10 @@ class GpuQueue:
                 log("kevin_background_error", feature=job.feature, error=type(e).__name__)
         finally:
             job.done.set()
+            if job.kind == BACKGROUND:
+                # Tells a program that shares the GPU that nobody waited for this.
+                log("kevin_background_done", feature=job.feature,
+                    seconds=round(time.monotonic() - started, 1))
 
     def _background_should_wait(self) -> bool:
         """False when the check itself breaks: it must not end the only worker."""

@@ -13,6 +13,7 @@ import threading
 import time
 import unittest
 import urllib.error
+from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
@@ -166,6 +167,15 @@ class Gpu(unittest.TestCase):
         finally:
             q.stop()
         self.assertIn("kevinmail_kevin_queue_depth", {c[1] for c in meter.calls})
+
+    def test_the_log_tells_background_work_from_a_tap(self):
+        q = GpuQueue(threads=0)
+        q.submit(lambda: None, feature="screen")
+        with mock.patch("kevinmail.kevin.gpu.log") as log:
+            q.run(lambda: None, feature="summary")
+            log.assert_not_called()
+            q.run_pending()
+        log.assert_called_once_with("kevin_background_done", feature="screen", seconds=mock.ANY)
 
     def test_full_lines(self):
         q = GpuQueue(threads=0, max_background=1)
