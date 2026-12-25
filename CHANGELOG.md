@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.10.3](https://github.com/Kevin-the-llm/kevin-email/compare/v0.10.2...v0.10.3) (2026-12-25)
+
+
+### Bug Fixes
+
+* give mail already stored its pictures back ([#71](https://github.com/Kevin-the-llm/kevin-email/issues/71)) ([4cc8487](https://github.com/Kevin-the-llm/kevin-email/commit/4cc8487ff7dbf62da547e47725809c34fc8f47f3))
+
 ## [0.10.2](https://github.com/Kevin-the-llm/kevin-email/compare/v0.10.1...v0.10.2) (2026-12-25)
 
 
