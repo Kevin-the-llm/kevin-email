@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.10.1](https://github.com/Kevin-the-llm/kevin-email/compare/v0.10.0...v0.10.1) (2026-12-25)
+
+
+### Bug Fixes
+
+* stop wide HTML mail from growing too tall to show on Android ([#67](https://github.com/Kevin-the-llm/kevin-email/issues/67)) ([e2c10ee](https://github.com/Kevin-the-llm/kevin-email/commit/e2c10eeb310cacefbeb77c8f8ad16e49f5b5da2f))
+
 ## [0.10.0](https://github.com/Kevin-the-llm/kevin-email/compare/v0.9.0...v0.10.0) (2026-12-24)
 
 
