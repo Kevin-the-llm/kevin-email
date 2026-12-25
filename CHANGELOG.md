@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.10.2](https://github.com/Kevin-the-llm/kevin-email/compare/v0.10.1...v0.10.2) (2026-12-25)
+
+
+### Bug Fixes
+
+* keep pictures the mail cleaner was throwing away ([#69](https://github.com/Kevin-the-llm/kevin-email/issues/69)) ([68a21aa](https://github.com/Kevin-the-llm/kevin-email/commit/68a21aa1bf883dc918c128fd5425367ac71de593))
+
 ## [0.10.1](https://github.com/Kevin-the-llm/kevin-email/compare/v0.10.0...v0.10.1) (2026-12-25)
 
 
