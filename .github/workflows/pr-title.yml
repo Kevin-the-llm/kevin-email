@@ -11,4 +11,4 @@ permissions: {}
 jobs:
   pr-title:
     permissions: {}
-    uses: kevin-the-llm/.github/.github/workflows/pr-title.yml@main
+    uses: kevin-the-llm/.github/.github/workflows/pr-title.yml@afb5337afc3303a759ec6aa64353bb5e571bf954 # main
