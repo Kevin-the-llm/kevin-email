@@ -1117,6 +1117,53 @@ class SqliteStore:
             db.execute("INSERT OR REPLACE INTO settings VALUES (?,?)",
                        (owner_id, json.dumps(dc.asdict(settings))))
 
+    def reclean_html(self, cleaner_version: int, clean) -> int:
+        """Clean every stored message's HTML again from its original mail,
+        once per cleaner_version. clean(rfc822) gives (HTML, remote picture
+        count). Only the HTML and count change: Kevin's text and marks stay.
+        Returns how many messages changed."""
+        if self._cleaner_version() >= cleaner_version:
+            return 0
+        changed = 0
+        for row in self._rows("SELECT rowid FROM messages ORDER BY rowid"):
+            if self._reclean_one(row["rowid"], clean):
+                changed += 1
+        with self._transaction() as db:
+            db.execute("INSERT OR REPLACE INTO meta VALUES ('cleaner_version', ?)",
+                       (str(cleaner_version).encode(),))
+        return changed
+
+    def _cleaner_version(self) -> int:
+        """The cleaner version stored HTML was last made with. 1 before any."""
+        row = self._row("SELECT v FROM meta WHERE k='cleaner_version'")
+        if row is None:
+            return 1
+        return int(bytes(row["v"]).decode())
+
+    def _reclean_one(self, rowid: int, clean) -> bool:
+        """Clean one message's HTML again. One short transaction each, so
+        sync can write between them. True if it changed."""
+        with self._transaction() as db:
+            row = db.execute("SELECT owner_id, id, body, raw FROM messages WHERE rowid=?",
+                             (rowid,)).fetchone()
+            if row is None:
+                return False                    # deleted meanwhile
+            owner_id, message_id = row["owner_id"], row["id"]
+            body_where = self._message_where(owner_id, message_id, "body")
+            body = codec.message(self._open(row["body"], body_where))
+            raw_where = self._message_where(owner_id, message_id, "raw")
+            rfc822 = zlib.decompress(self.keys.open(row["raw"], raw_where))
+            try:
+                body_html, remote_images = clean(rfc822)
+            except Exception:  # noqa: BLE001 -- broken mail keeps the HTML it has
+                return False
+            if body_html == body.body_html and remote_images == body.remote_images:
+                return False
+            body = dc.replace(body, body_html=body_html, remote_images=remote_images)
+            db.execute("UPDATE messages SET body=? WHERE rowid=?",
+                       (self._seal(body, body_where), rowid))
+            return True
+
     def stats(self) -> dict:
         """For kevinmail_store_bytes and kevinmail_index_lag_messages.
         Indexing happens in the same transaction as storing, so lag is 0."""

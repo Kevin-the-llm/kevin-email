@@ -323,6 +323,26 @@ def sanitize(html_text: str, cid_to_attachment: dict[str, str] | None = None):
 
 # ---- parts ----------------------------------------------------------------
 
+# Bump when sanitize() keeps more of a mail than before, so stored mail is
+# cleaned again from its original (SqliteStore.reclean_html). 2: pictures.
+CLEANER_VERSION = 2
+
+
+def clean_html(rfc822: bytes) -> tuple[str | None, int]:
+    """(safe HTML or None, remote picture count) of a raw message, made the
+    way _parse makes them."""
+    msg = _load(rfc822)
+    cids = {}
+    for attachment, _, content_id in attachment_parts(msg):
+        if content_id:
+            cids[content_id] = attachment.id
+    html_part, _ = _body_parts(msg)
+    if html_part is None:
+        return None, 0
+    body_html, _, remote_images = sanitize(_text_of(html_part), cids)
+    return body_html, remote_images
+
+
 def _text_of(part) -> str:
     try:
         return part.get_content()

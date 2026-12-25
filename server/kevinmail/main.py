@@ -52,6 +52,7 @@ from .providers.imap import ImapProvider
 from .store.crypto import Keyring
 from .store.owner_move import move_owners
 from .store.sqlite_store import SqliteStore
+from .sync import parser
 from .sync.loop import SyncManager
 from .sync.mailbox import ImapMailbox
 
@@ -198,6 +199,9 @@ def build_real_service(env) -> Service:
     if moved is not None:
         log("owners_moved", **moved)
     store = SqliteStore(store_path, store_keys)
+    # In the background: a big mailbox takes a while, and sync can run meanwhile.
+    threading.Thread(target=reclean_stored_html, args=(store,), name="reclean-html",
+                     daemon=True).start()
     bus = MemoryEventBus()
     uploads = Uploads()
     mailbox = ImapMailbox(store, provider_for=provider_for, bus=bus,
@@ -213,6 +217,17 @@ def build_real_service(env) -> Service:
     service = Service(parts, collectors=[store.stats], sync=sync)
     service.closers = [new_mail.gpu.stop, mailbox.close, store.close]
     return service
+
+
+def reclean_stored_html(store: SqliteStore) -> None:
+    """Clean stored mail's HTML again when the cleaner keeps more than it
+    did (CLEANER_VERSION), so old mail gets its pictures back too."""
+    try:
+        changed = store.reclean_html(parser.CLEANER_VERSION, parser.clean_html)
+    except Exception as error:  # noqa: BLE001 -- the server runs on without it
+        log("html_reclean_failed", error=type(error).__name__)
+        return
+    log("html_recleaned", version=parser.CLEANER_VERSION, changed=changed)
 
 
 def build_sender_logos(env) -> SenderLogos | None:
