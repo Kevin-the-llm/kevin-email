@@ -228,13 +228,13 @@ class CleanHtml(unittest.TestCase):
         raw = html_mail('<td style="font-size:0"><img src="https://shop.example.org/a.png"></td>'
                         '<p>Hi</p>', plain="Hi")
         parsed = parse(raw)
-        self.assertEqual(P.clean_html(raw), (parsed.body_html, parsed.remote_images))
+        self.assertEqual(P.clean_html(raw), (parsed.body_html, parsed.links, parsed.remote_images))
 
     def test_plain_mail_has_no_html(self):
         m = EmailMessage()
         m["From"] = "a@example.com"
         m.set_content("Just text")
-        self.assertEqual(P.clean_html(m.as_bytes()), (None, 0))
+        self.assertEqual(P.clean_html(m.as_bytes()), (None, [], 0))
 
 
 class InlinePictureIds(unittest.TestCase):

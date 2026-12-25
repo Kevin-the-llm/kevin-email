@@ -328,9 +328,9 @@ def sanitize(html_text: str, cid_to_attachment: dict[str, str] | None = None):
 CLEANER_VERSION = 2
 
 
-def clean_html(rfc822: bytes) -> tuple[str | None, int]:
-    """(safe HTML or None, remote picture count) of a raw message, made the
-    way _parse makes them."""
+def clean_html(rfc822: bytes) -> tuple[str | None, list[Link], int]:
+    """(safe HTML or None, its links, remote picture count) of a raw
+    message, made the way _parse makes them."""
     msg = _load(rfc822)
     cids = {}
     for attachment, _, content_id in attachment_parts(msg):
@@ -338,9 +338,8 @@ def clean_html(rfc822: bytes) -> tuple[str | None, int]:
             cids[content_id] = attachment.id
     html_part, _ = _body_parts(msg)
     if html_part is None:
-        return None, 0
-    body_html, _, remote_images = sanitize(_text_of(html_part), cids)
-    return body_html, remote_images
+        return None, [], 0
+    return sanitize(_text_of(html_part), cids)
 
 
 def _text_of(part) -> str:

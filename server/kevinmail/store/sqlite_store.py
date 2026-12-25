@@ -1119,8 +1119,9 @@ class SqliteStore:
 
     def reclean_html(self, cleaner_version: int, clean) -> int:
         """Clean every stored message's HTML again from its original mail,
-        once per cleaner_version. clean(rfc822) gives (HTML, remote picture
-        count). Only the HTML and count change: Kevin's text and marks stay.
+        once per cleaner_version. clean(rfc822) gives (HTML, its links,
+        remote picture count). Only those change: Kevin's text and marks stay.
+        Plain-text mail is left alone.
         Returns how many messages changed."""
         if self._cleaner_version() >= cleaner_version:
             return 0
@@ -1154,12 +1155,14 @@ class SqliteStore:
             raw_where = self._message_where(owner_id, message_id, "raw")
             rfc822 = zlib.decompress(self.keys.open(row["raw"], raw_where))
             try:
-                body_html, remote_images = clean(rfc822)
+                body_html, links, remote_images = clean(rfc822)
             except Exception:  # noqa: BLE001 -- broken mail keeps the HTML it has
                 return False
-            if body_html == body.body_html and remote_images == body.remote_images:
+            if body_html is None or body_html == body.body_html:
                 return False
-            body = dc.replace(body, body_html=body_html, remote_images=remote_images)
+            # The links come from the same HTML, so they always change with it.
+            body = dc.replace(body, body_html=body_html, links=links,
+                              remote_images=remote_images)
             db.execute("UPDATE messages SET body=? WHERE rowid=?",
                        (self._seal(body, body_where), rowid))
             return True
