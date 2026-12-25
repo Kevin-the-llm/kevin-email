@@ -111,10 +111,11 @@ class _MailHtmlViewState extends State<MailHtmlView> {
   }
 
   /// Where Flutter shows the WebView. No gesture recognizers, so a drag over
-  /// the mail scrolls the thread and a tap does nothing.
+  /// the mail scrolls the thread and a tap does nothing. AndroidViewSurface,
+  /// not the plain one: it sets up how touches reach the view.
   Widget _surface(BuildContext context, PlatformViewController controller) {
-    return PlatformViewSurface(
-      controller: controller,
+    return AndroidViewSurface(
+      controller: controller as AndroidViewController,
       gestureRecognizers: const <Factory<OneSequenceGestureRecognizer>>{},
       hitTestBehavior: PlatformViewHitTestBehavior.opaque,
     );

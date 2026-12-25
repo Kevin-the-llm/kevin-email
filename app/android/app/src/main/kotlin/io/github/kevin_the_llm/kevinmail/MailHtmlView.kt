@@ -56,6 +56,10 @@ class MailHtmlView(
         settings.setGeolocationEnabled(false)
         settings.setSupportMultipleWindows(false)
         settings.setSupportZoom(false)
+        // Use the page's viewport, which never zooms out (mail_html.dart):
+        // a zoomed-out page is taller than the view and the view grows forever.
+        settings.useWideViewPort = true
+        settings.loadWithOverviewMode = false
     }
 
     /** Tells Dart the page height when it changed. contentHeight is in CSS

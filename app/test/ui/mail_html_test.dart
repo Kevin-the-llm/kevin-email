@@ -71,4 +71,10 @@ void main() {
     expect(withoutViewportHeights(withHeight),
         '<div style="font-family: &quot;Segoe UI&quot;, Arial">x</div>');
   });
+
+  test('the page never zooms out and nothing in it is wider than the page', () {
+    final page = mailPage('<div style="min-width: 600px">wide</div>');
+    expect(page, contains('minimum-scale=1'));
+    expect(page, contains('*{min-width:0 !important;max-width:100% !important;}'));
+  });
 }
