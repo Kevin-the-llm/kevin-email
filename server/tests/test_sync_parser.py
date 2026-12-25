@@ -223,6 +223,20 @@ class Attachments(unittest.TestCase):
         self.assertEqual([a.id for a in m.attachments], [a.id for a in parse(data).attachments])
 
 
+class CleanHtml(unittest.TestCase):
+    def test_cleaning_again_gives_what_parsing_gave(self):
+        raw = html_mail('<td style="font-size:0"><img src="https://shop.example.org/a.png"></td>'
+                        '<p>Hi</p>', plain="Hi")
+        parsed = parse(raw)
+        self.assertEqual(P.clean_html(raw), (parsed.body_html, parsed.links, parsed.remote_images))
+
+    def test_plain_mail_has_no_html(self):
+        m = EmailMessage()
+        m["From"] = "a@example.com"
+        m.set_content("Just text")
+        self.assertEqual(P.clean_html(m.as_bytes()), (None, [], 0))
+
+
 class InlinePictureIds(unittest.TestCase):
     def test_url_encoded_cid_finds_its_attachment(self):
         html, _, _ = P.sanitize('<img src="cid:logo%40shop.example.org">',

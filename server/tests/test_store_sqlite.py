@@ -7,6 +7,7 @@ Run: python3 -m unittest discover -s server/tests
 import dataclasses as dc
 import datetime as dt
 import email
+import email.message
 import email.policy
 import email.utils
 import inspect
@@ -27,6 +28,7 @@ from kevinmail.models import (  # noqa: E402
 )
 from kevinmail.store import BadCursor, Keyring, SqliteStore, StoreKeyError, snippet  # noqa: E402
 from kevinmail.store.snapshot import snapshot_file  # noqa: E402
+from kevinmail.sync import parser  # noqa: E402
 
 MAIL = os.path.join(ROOT, "..", "shared", "fixtures", "mail")
 KEY = bytes(range(32))
@@ -778,6 +780,51 @@ class ThreadIdStabilityTest(Base):
         m = self.add(raw)
         rawmsg, msg = parse(raw, self.store, "a_j", folder="Archive", uid=99, mid=m.id)
         self.assertEqual(msg.thread_id, m.thread_id)
+
+
+class RecleanHtmlTest(Base):
+    def html_raw(self):
+        mail = email.message.EmailMessage()
+        mail["From"] = "Shop <news@shop.example.org>"
+        mail["To"] = "jordan@example.com"
+        mail["Subject"] = "Sale"
+        mail["Date"] = "Mon, 21 Dec 2026 06:00:00 +0000"
+        mail["Message-ID"] = "<sale@shop.example.org>"
+        mail.set_content("Sale on now")
+        mail.add_alternative('<td style="font-size:0"><a href="https://shop.example.org/sale">'
+                             '<img src="https://shop.example.org/hero.png"></a></td>', subtype="html")
+        return mail.as_bytes()
+
+    def test_stored_html_is_cleaned_again_once(self):
+        old = self.add(self.html_raw())
+        before = self.store.message(ALEX, old.id)
+        self.assertIsNone(before.body_html)          # as an older cleaner left it
+
+        self.assertEqual(self.store.reclean_html(2, parser.clean_html), 1)
+        after = self.store.message(ALEX, old.id)
+        self.assertIn("hero.png", after.body_html)
+        self.assertEqual(after.remote_images, 1)
+        # The link around the picture is in the link list too, as fresh mail has it.
+        self.assertEqual([link.href for link in after.links], ["https://shop.example.org/sale"])
+        self.assertEqual(after.body_text, before.body_text)
+        # Done for this version: a second start changes nothing.
+        self.assertEqual(self.store.reclean_html(2, parser.clean_html), 0)
+
+    def test_plain_text_mail_is_left_alone(self):
+        message = self.add(b"From: a@example.com\r\nTo: b@example.com\r\nSubject: Hi\r\n"
+                           b"Date: Mon, 21 Dec 2026 06:00:00 +0000\r\n\r\nSee https://x.example.org\r\n")
+        before = self.store.message(ALEX, message.id)
+        self.assertEqual(self.store.reclean_html(2, parser.clean_html), 0)
+        self.assertEqual(self.store.message(ALEX, message.id), before)
+
+    def test_a_message_the_cleaner_fails_on_keeps_its_html(self):
+        message = self.add(self.html_raw())
+
+        def broken(rfc822):
+            raise ValueError("bad mail")
+
+        self.assertEqual(self.store.reclean_html(2, broken), 0)
+        self.assertIsNone(self.store.message(ALEX, message.id).body_html)
 
 
 class SettingsTest(Base):
