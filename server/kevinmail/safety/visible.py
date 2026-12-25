@@ -185,6 +185,18 @@ def merged_style(attrs, sheet=None):
     return st
 
 
+# The only tags a browser paints a bgcolor attribute on. On a div it does
+# nothing, so white text there is still white on white.
+BGCOLOR_TAGS = {"body", "table", "thead", "tbody", "tfoot", "tr", "td", "th"}
+
+
+def bgcolor_of(tag, attrs):
+    """The bgcolor attribute a browser would paint, lower-cased, or None."""
+    if tag not in BGCOLOR_TAGS:
+        return None
+    return (attrs.get("bgcolor") or "").lower() or None
+
+
 def hidden_reason(tag, attrs, inherited_bg, sheet=None):
     """Why this element would not be seen, or None. `attrs` is a dict."""
     if tag in _NEVER_SHOWN:
@@ -223,8 +235,7 @@ def hidden_reason(tag, attrs, inherited_bg, sheet=None):
     color = st.get("color")
     # An element's own bgcolor counts too: white text on a bgcolor="#d00"
     # button is plainly seen.
-    own_bgcolor = (attrs.get("bgcolor") or "").lower() or None
-    bg = st.get("background-color") or st.get("background") or own_bgcolor or inherited_bg
+    bg = st.get("background-color") or st.get("background") or bgcolor_of(tag, attrs) or inherited_bg
     if color in ("transparent",):
         return "transparent text"
     if color and bg and (color == bg or _close(color, bg)):
@@ -283,7 +294,7 @@ class _Visible(HTMLParser):
         if tag in _VOID:
             return
         st = merged_style(a, self.sheet)
-        bg = st.get("background-color") or st.get("background") or (a.get("bgcolor") or "").lower() or None
+        bg = st.get("background-color") or st.get("background") or bgcolor_of(tag, a)
         why = _safe_reason(tag, a, self._bg(), self.sheet)
         sometimes = False
         if why is None:

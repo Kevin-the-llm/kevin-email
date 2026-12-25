@@ -222,8 +222,9 @@ class _Sanitizer(HTMLParser):
         a = {k.lower(): (v or "") for k, v in attrs}
         elements_hidden = self._elements_hidden()
         why = None if elements_hidden else visible.hidden_reason(tag, a, self._bg(), self.sheet)
-        if tag in _DROP_WITH_CONTENT:
-            why = why or "dropped"
+        # A dropped tag hides everything in it, whatever its style says.
+        if tag in _DROP_WITH_CONTENT and (why is None or why in TEXT_ONLY_REASONS):
+            why = "dropped"
         hides_whole = why is not None and why not in TEXT_ONLY_REASONS
         emit = not elements_hidden and not hides_whole and tag in _ALLOWED
         if emit:
@@ -232,7 +233,7 @@ class _Sanitizer(HTMLParser):
                 self._link = (a["href"], [])
         if tag not in _VOID:
             st = visible.merged_style(a, self.sheet)
-            bg = st.get("background-color") or st.get("background") or (a.get("bgcolor") or "").lower() or None
+            bg = st.get("background-color") or st.get("background") or visible.bgcolor_of(tag, a)
             self.stack.append((tag, why, bg, emit))
 
     def handle_startendtag(self, tag, attrs):

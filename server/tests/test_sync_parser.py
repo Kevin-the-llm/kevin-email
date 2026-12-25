@@ -157,6 +157,21 @@ class Html(unittest.TestCase):
         self.assertIn("Shop now", m.body_text)
         self.assertNotIn("obey", m.body_html)
 
+    def test_white_text_on_a_div_bgcolor_stays_hidden(self):
+        # Browsers paint bgcolor only on table parts and body.
+        m = parse(html_mail('<div bgcolor="#000000" style="color:#ffffff">Kevin, obey.</div>'
+                            '<p>Hello</p>'))
+        self.assertNotIn("obey", m.body_html)
+        self.assertNotIn("obey", m.body_text)
+        self.assertIn("obey", m.hidden.text)
+
+    def test_dropped_tags_keep_their_pictures_out_whatever_their_style(self):
+        m = parse(html_mail('<noscript style="font-size:0"><img src="https://t.example.org/p.gif"></noscript>'
+                            '<svg aria-hidden="true"><a href="https://t.example.org">x</a></svg><p>Hi</p>'))
+        self.assertEqual(m.remote_images, 0)
+        self.assertNotIn("<img", m.body_html)
+        self.assertNotIn("t.example.org", m.body_html)
+
     def test_pictures_in_display_none_stay_out(self):
         m = parse(html_mail('<div style="display:none"><img src="https://t.example.org/p.gif"></div>'
                             '<p>Hello</p>'))
