@@ -150,19 +150,26 @@ bool _usesViewportHeight(String declaration) {
   return false;
 }
 
+/// The phone never zooms the page out. A mail wider than the phone made it
+/// zoom out, which made the page taller than the view, so the view grew,
+/// and grew again, until it was too tall to draw.
+const mailPageViewport =
+    'width=device-width, initial-scale=1, minimum-scale=1, maximum-scale=1, user-scalable=no';
+
 /// The whole page for the mail view: [bodyHtml] inside a document with the
-/// mail CSP, a phone-width viewport, and styles that keep wide mail inside.
+/// mail CSP, a phone-width viewport, and styles that keep wide mail inside:
+/// nothing may be wider than the page, whatever width the mail asks for.
 String mailPage(String bodyHtml) {
   final body = withoutViewportHeights(bodyHtml);
   return '<!DOCTYPE html><html><head><meta charset="utf-8">'
       '<meta http-equiv="Content-Security-Policy" content="$mailPagePolicy">'
-      '<meta name="viewport" content="width=device-width, initial-scale=1">'
+      '<meta name="viewport" content="$mailPageViewport">'
       '<style>'
       'html,body{margin:0;padding:0;height:auto;background:#fff;color:#222;}'
       'body{font-family:sans-serif;font-size:15px;line-height:1.45;'
       'overflow-wrap:anywhere;padding:4px 2px;}'
-      'img{max-width:100%;height:auto;}'
-      'table{max-width:100%;}'
+      '*{min-width:0 !important;max-width:100% !important;}'
+      'img{height:auto;}'
       'a{color:#17616B;}'
       '</style></head><body>$body</body></html>';
 }
