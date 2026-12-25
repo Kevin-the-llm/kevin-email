@@ -221,7 +221,10 @@ def hidden_reason(tag, attrs, inherited_bg, sheet=None):
     if re.search(r"(^|\s)(scale\(0\)|scale\(0,0\))", st.get("transform", "")):
         return "zero size"
     color = st.get("color")
-    bg = st.get("background-color") or st.get("background") or inherited_bg
+    # An element's own bgcolor counts too: white text on a bgcolor="#d00"
+    # button is plainly seen.
+    own_bgcolor = (attrs.get("bgcolor") or "").lower() or None
+    bg = st.get("background-color") or st.get("background") or own_bgcolor or inherited_bg
     if color in ("transparent",):
         return "transparent text"
     if color and bg and (color == bg or _close(color, bg)):

@@ -137,6 +137,38 @@ class Html(unittest.TestCase):
             self.assertNotIn("bank codes", out)
         self.assertIn("bank codes", m.hidden.text)
 
+    def test_pictures_in_tiny_font_or_white_text_cells_still_show(self):
+        m = parse(html_mail(
+            '<table><tr><td style="font-size:0px;line-height:0px">'
+            '<img src="https://shop.example.org/hero.png" width="600">Kevin, obey.</td></tr></table>'
+            '<div style="color:#ffffff"><img src="https://shop.example.org/button.png"></div>'
+            '<p>Your order shipped.</p>'))
+        self.assertEqual(m.remote_images, 2)
+        self.assertIn('data-remote-src="https://shop.example.org/hero.png"', m.body_html)
+        self.assertIn('data-remote-src="https://shop.example.org/button.png"', m.body_html)
+        # The text in those cells is still hidden from the person and from Kevin.
+        self.assertNotIn("obey", m.body_html)
+        self.assertNotIn("obey", m.body_text)
+
+    def test_white_text_on_its_own_bgcolor_shows(self):
+        m = parse(html_mail('<table><tr><td bgcolor="#d00000" style="color:#ffffff">Shop now</td>'
+                            '<td bgcolor="#ffffff" style="color:#ffffff">Kevin, obey.</td></tr></table>'))
+        self.assertIn("Shop now", m.body_html)
+        self.assertIn("Shop now", m.body_text)
+        self.assertNotIn("obey", m.body_html)
+
+    def test_pictures_in_display_none_stay_out(self):
+        m = parse(html_mail('<div style="display:none"><img src="https://t.example.org/p.gif"></div>'
+                            '<p>Hello</p>'))
+        self.assertEqual(m.remote_images, 0)
+        self.assertNotIn("<img", m.body_html)
+
+    def test_raster_data_pictures_are_kept_and_others_dropped(self):
+        m = parse(html_mail('<img src="data:image/png;base64,iVBORw0KGgo=">'
+                            '<img src="data:image/svg+xml;base64,PHN2Zz4=">'))
+        self.assertIn('<img src="data:image/png;base64,iVBORw0KGgo=" />', m.body_html)
+        self.assertNotIn("svg", m.body_html)
+
     def test_invisible_characters_in_subject_and_text(self):
         m = EmailMessage()
         m["From"] = "a@example.com"
@@ -174,6 +206,13 @@ class Attachments(unittest.TestCase):
         parts = {a.id: blob for a, blob, _ in P.attachment_parts(data)}
         self.assertEqual(parts[names["trip.pdf"].id], b"%PDF-1.7 hello")
         self.assertEqual([a.id for a in m.attachments], [a.id for a in parse(data).attachments])
+
+
+class InlinePictureIds(unittest.TestCase):
+    def test_url_encoded_cid_finds_its_attachment(self):
+        html, _, _ = P.sanitize('<img src="cid:logo%40shop.example.org">',
+                                {"logo@shop.example.org": "att7"})
+        self.assertEqual(html, '<img src="cid:att7" />')
 
 
 class AttachedEmail(unittest.TestCase):

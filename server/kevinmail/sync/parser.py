@@ -38,7 +38,7 @@ import os
 import re
 from email.message import EmailMessage
 from html.parser import HTMLParser
-from urllib.parse import urlsplit
+from urllib.parse import unquote, urlsplit
 
 from ..models import KEVIN_SPAM_LABEL, Address, Attachment, HiddenText, Link, Message, RawMessage
 from ..safety import visible
@@ -49,6 +49,10 @@ ROLE_LABEL = {"inbox": "inbox", "sent": "sent", "drafts": "drafts", "trash": "tr
               "spam": "spam", "kevin_spam": KEVIN_SPAM_LABEL, "archive": None,
               "starred": None}
 
+# Reasons that hide only text. Mail puts pictures in cells with font-size:0
+# (to close gaps) or white text, and those pictures are plainly seen.
+TEXT_ONLY_REASONS = {"tiny font", "transparent text", "text color = background",
+                     "white text", "aria-hidden"}
 _DROP_WITH_CONTENT = {"script", "style", "head", "title", "template", "object",
                       "iframe", "embed", "svg", "math", "form", "noscript", "frameset",
                       "frame", "applet", "audio", "video", "canvas", "select", "textarea",
@@ -70,6 +74,9 @@ _STYLE_PROPS = re.compile(
     r"|border(-(top|right|bottom|left))?(-(width|style|color))?|border-radius"
     r"|width|max-width|min-width|height|vertical-align|white-space|list-style-type)$")
 _STYLE_BAD = re.compile(r"url\s*\(|expression|javascript:|@import|\\|behavior|-moz-binding", re.I)
+# A picture the mail carries in its own HTML. Raster types only, as the
+# image proxy: an SVG can carry script.
+_INLINE_PICTURE = re.compile(r"data:image/(png|jpeg|gif|webp);base64,[A-Za-z0-9+/]+={0,2}")
 _DOMAIN = re.compile(r"(?:[a-z][a-z0-9+.-]*://)?((?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+"
                      r"(?:[a-z]{2,63}|xn--[a-z0-9-]+))\b", re.I)
 _URL = re.compile(r"\bhttps?://[^\s<>\"')\]]+", re.I)
@@ -194,7 +201,16 @@ class _Sanitizer(HTMLParser):
         self._link: tuple[str, list[str]] | None = None
 
     def _hidden(self) -> bool:
+        """True inside anything hidden: its text is not shown."""
         return any(h for _, h, _, _ in self.stack)
+
+    def _elements_hidden(self) -> bool:
+        """True inside something hidden whole. Inside text that is only hard
+        to read (a tiny font, white on white), pictures still show."""
+        for _, why, _, _ in self.stack:
+            if why and why not in TEXT_ONLY_REASONS:
+                return True
+        return False
 
     def _bg(self):
         for _, _, bg, _ in reversed(self.stack):
@@ -204,11 +220,12 @@ class _Sanitizer(HTMLParser):
 
     def handle_starttag(self, tag, attrs):
         a = {k.lower(): (v or "") for k, v in attrs}
-        hidden_now = self._hidden()
-        why = None if hidden_now else visible.hidden_reason(tag, a, self._bg(), self.sheet)
+        elements_hidden = self._elements_hidden()
+        why = None if elements_hidden else visible.hidden_reason(tag, a, self._bg(), self.sheet)
         if tag in _DROP_WITH_CONTENT:
             why = why or "dropped"
-        emit = not hidden_now and not why and tag in _ALLOWED
+        hides_whole = why is not None and why not in TEXT_ONLY_REASONS
+        emit = not elements_hidden and not hides_whole and tag in _ALLOWED
         if emit:
             self.out.append(self._open(tag, a))
             if tag == "a" and a.get("href"):
@@ -240,14 +257,25 @@ class _Sanitizer(HTMLParser):
         if tag == "img":
             src = a.get("src", "").strip()
             if src.lower().startswith("cid:"):
-                att = self.cids.get(src[4:].strip("<>"))
+                att = self._inline_attachment(src[4:])
                 if att:
                     keep.append(("src", "cid:" + att))
             elif src.lower().startswith(("http://", "https://", "//")):
                 self.remote_images += 1
                 keep.append(("data-remote-src", src))
+            elif _INLINE_PICTURE.fullmatch(src):
+                keep.append(("src", src))
         attrs = "".join(' %s="%s"' % (k, html.escape(v, quote=True)) for k, v in keep)
         return "<%s%s%s>" % (tag, attrs, " /" if tag in _VOID else "")
+
+    def _inline_attachment(self, content_id: str) -> str | None:
+        """The attachment a cid: picture shows. A cid: URL is URL-encoded
+        (RFC 2392), so cid:logo%40shop.com names <logo@shop.com>."""
+        content_id = content_id.strip("<>")
+        attachment = self.cids.get(content_id)
+        if attachment:
+            return attachment
+        return self.cids.get(unquote(content_id))
 
     def handle_endtag(self, tag):
         for i in range(len(self.stack) - 1, -1, -1):
