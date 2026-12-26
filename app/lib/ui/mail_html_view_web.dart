@@ -48,8 +48,19 @@ class _MailHtmlViewState extends State<MailHtmlView> {
   void _measure(web.HTMLIFrameElement frame) {
     final page = frame.contentDocument?.documentElement;
     if (page == null || !mounted) return;
+    _shrinkToFit(frame);
     final height = page.scrollHeight.toDouble();
     if (height > 0 && height != _height) setState(() => _height = height);
+  }
+
+  /// Shrinks a page that is still wider than its frame, so nothing is cut off.
+  void _shrinkToFit(web.HTMLIFrameElement frame) {
+    final page = frame.contentDocument?.documentElement;
+    final body = frame.contentDocument?.body;
+    if (page == null || body == null) return;
+    if (page.clientWidth <= 0 || page.scrollWidth <= page.clientWidth) return;
+    final zoom = page.clientWidth / page.scrollWidth;
+    body.style.setProperty('zoom', zoom.toStringAsFixed(3));
   }
 
   /// The address of the link at [position] in the page, or null.

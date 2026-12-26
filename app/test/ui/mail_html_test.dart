@@ -72,6 +72,47 @@ void main() {
         '<div style="font-family: &quot;Segoe UI&quot;, Arial">x</div>');
   });
 
+  test('a fixed-width table in a padded cell is capped at the screen', () {
+    const orderMail = '<table width="100%"><tr><td style="padding: 0 80px">'
+        '<table width="600" align="center"><tr><td>Thanks, Sam</td></tr></table>'
+        '</td></tr></table>';
+    expect(
+        withWidthsCapped(orderMail),
+        '<table width="100%"><tr><td style="padding: 0 min(80px, 10vw)">'
+        '<table width="600" align="center" style="width: min(600px, 100vw)">'
+        '<tr><td>Thanks, Sam</td></tr></table>'
+        '</td></tr></table>');
+    expect(mailPage(orderMail), contains('min(600px, 100vw)'));
+  });
+
+  test('a wide style is capped and the rest of it kept', () {
+    const body = '<div style="font-family: &quot;Segoe UI&quot;; width: 640px; color: red">x</div>'
+        '<table width="600" style="width: 580px"><tr><td>y</td></tr></table>';
+    final html = withWidthsCapped(body);
+    expect(html, contains('font-family: &quot;Segoe UI&quot;; width: min(640px, 100vw); color: red'));
+    expect(html, contains('<table width="600" style="width: min(580px, 100vw)">'));
+  });
+
+  test('widths and spaces that fit a phone are left alone', () {
+    const body = '<table width="300"><tr><td width="600" style="padding: 20px 30px">x</td></tr></table>'
+        '<div style="width: 50%; margin: 0 -40px; max-width: 600px">y</div>'
+        '<p>Write style="width: 900px" to make it wide</p>';
+    expect(withWidthsCapped(body), body);
+  });
+
+  test('a very long word may break anywhere, and nothing else changes', () {
+    final code = 'abc123' * 50;
+    expect(withLongWordsBreakable('<td>Code: $code</td>'),
+        '<td>Code: <span style="overflow-wrap: anywhere">$code</span></td>');
+    const ordinary = '<img data-remote-src="https://news.example.com/a-long-picture-name.png" />'
+        '<td>Total \$1,234.00</td>';
+    expect(withLongWordsBreakable(ordinary), ordinary);
+  });
+
+  test('the shrinking view can find the body tag', () {
+    expect('<body>'.allMatches(mailPage('<p>Hi</p>')).length, 1);
+  });
+
   test('the page never zooms out and nothing in it is wider than the page', () {
     final page = mailPage('<div style="min-width: 600px">wide</div>');
     expect(page, contains('minimum-scale=1'));
