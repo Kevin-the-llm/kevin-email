@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.14.3](https://github.com/Kevin-the-llm/kevin-email/compare/v0.14.2...v0.14.3) (2026-12-26)
+
+
+### Bug Fixes
+
+* log which step is slow when connecting to Gmail ([#94](https://github.com/Kevin-the-llm/kevin-email/issues/94)) ([7df03c9](https://github.com/Kevin-the-llm/kevin-email/commit/7df03c9808d495f539fa938c1fd782cda1af5987))
+
 ## [0.14.2](https://github.com/Kevin-the-llm/kevin-email/compare/v0.14.1...v0.14.2) (2026-12-26)
 
 
