@@ -30,6 +30,7 @@ class KevinLogin implements Login {
     required this.http,
     required this.authBase,
     required this.store,
+    this.now = DateTime.now,
   });
 
   final HomeHttp http;
@@ -38,6 +39,9 @@ class KevinLogin implements Login {
   /// "https://mail.example.com/kevin" (same origin) on the web.
   final String authBase;
   final SecretStore store;
+
+  /// The time. Tests move it.
+  final DateTime Function() now;
 
   static const _cookieKey = 'kevin.refresh';
   static const _signedInKey = 'kevin.signed_in';
@@ -48,6 +52,10 @@ class KevinLogin implements Login {
   static const _longestGoodbye = Duration(seconds: 10);
 
   String? _token;
+
+  /// When [_token] came. It lasts 15 minutes by default.
+  DateTime _tokenTime = DateTime.fromMillisecondsSinceEpoch(0);
+
   Future<String>? _renewing;
 
   /// Bumps on every sign-in and sign-out, so the app can react.
@@ -122,6 +130,7 @@ class KevinLogin implements Login {
       throw SignInFailed('Sign-in did not work (code ${res.status}).');
     }
     _token = json['token'] as String;
+    _tokenTime = now();
     await store.write(_loginIdKey, null);
     await _keep(res);
     await store.write(_signedInKey, '1');
@@ -149,6 +158,7 @@ class KevinLogin implements Login {
     final json = _json(res.body);
     if (res.status == 200 && json is Map && json['token'] is String) {
       _token = json['token'] as String;
+      _tokenTime = now();
       await _keep(res);
       await store.write(_signedInKey, '1');
       return _token!;
@@ -165,6 +175,13 @@ class KevinLogin implements Login {
   @override
   void tokenRefused(String token) {
     if (_token == token) _token = null;
+  }
+
+  /// Another app was refused [refusedToken], which it got earlier. This app's
+  /// token can have expired since then too, so only a new one is kept.
+  void dropOldToken(String refusedToken) {
+    final age = now().difference(_tokenTime);
+    if (_token == refusedToken || age > const Duration(minutes: 1)) _token = null;
   }
 
   @override

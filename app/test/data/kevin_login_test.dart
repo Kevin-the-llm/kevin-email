@@ -26,6 +26,26 @@ void main() {
     expect(await login.token(), 't1');
   });
 
+  test('a token that another app was refused also ends an old token here', () async {
+    var time = DateTime(2026);
+    login = KevinLogin(
+      http: http,
+      authBase: 'https://kevin.example.com',
+      store: store,
+      now: () => time,
+    );
+    http.on('/api/auth/login', (_) => FakeHomeHttp.json(200, loginOk, cookies: {'refreshToken': 'r1'}));
+    http.on('/api/auth/refresh', (_) => FakeHomeHttp.json(200, {'token': 'second-token'}));
+    await login.signIn('a@b.c', 'pw');
+
+    login.dropOldToken('older-token');
+    expect(await login.token(), 't1');
+
+    time = time.add(const Duration(minutes: 20));
+    login.dropOldToken('older-token');
+    expect(await login.token(), 'second-token');
+  });
+
   test('sign-in errors are words to show', () async {
     for (final (status, body, words) in [
       (401, <String, dynamic>{}, 'Wrong email or password.'),
