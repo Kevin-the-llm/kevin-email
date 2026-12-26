@@ -31,6 +31,7 @@ from typing import Callable
 
 from .. import interfaces as i
 from ..logjson import hid, log
+from ..memory import InboxDown, SharedLogin
 from ..models import (
     Account, AccountStatus, Event, KevinMark, KEVIN_SPAM_LABEL, Outgoing, Owner,
     ProviderKind, Verdict,
@@ -83,6 +84,8 @@ class Parts:
     sender_logos: object | None = None
     # debug_reports.DebugReports, or None when the service keeps no reports.
     debug_reports: object | None = None
+    # memory.feed.MemoryFeed, or None on a home server without Kevin's inbox.
+    memory: object | None = None
 
 
 class Reply(Exception):
@@ -124,6 +127,8 @@ ROUTES: list[tuple[str, str, str]] = [
     ("GET", "/v1/briefing", "briefing"),
     ("POST", "/v1/debug-reports", "send_debug_report"),
     ("GET", "/v1/debug-reports", "debug_reports"),
+    ("GET", "/v1/kevin/memory", "get_memory"),
+    ("PUT", "/v1/kevin/memory", "put_memory"),
     ("GET", "/v1/settings", "get_settings"),
     ("PUT", "/v1/settings", "put_settings"),
     ("GET", "/v1/events", "events"),
@@ -493,6 +498,9 @@ class Api(http.server.BaseHTTPRequestHandler):
             new = KevinMark(verdict, "You marked it.", list(old.signals))
             self._move(m.account_id, m.thread_id, "kevin_spam", KEVIN_SPAM_LABEL)
         store.set_mark(messageId, new)
+        if self.parts.memory is not None:
+            # The old signals: a person's word does not make an order to an AI harmless.
+            self.parts.memory.judged(owner, messageId, new.verdict, old.signals)
         self.parts.registry.inc("kevinmail_verdict_overruled_total",
                                 from_verdict=old.verdict.value, to_verdict=wanted)
         log("verdict_set", message=hid(messageId), was=old.verdict.value, now=wanted)
@@ -765,6 +773,30 @@ class Api(http.server.BaseHTTPRequestHandler):
         if self.parts.debug_reports is None:
             raise Reply(501, "This server keeps no debug reports.")
         return self.parts.debug_reports
+
+    def h_get_memory(self):
+        memory = self.parts.memory
+        if memory is None:
+            return self._json(200, {"available": False, "on": False})
+        try:
+            is_on = memory.is_on(self.owner.id)
+        except InboxDown:
+            raise i.KevinBusy() from None
+        return self._json(200, {"available": True, "on": is_on})
+
+    def h_put_memory(self):
+        wanted = validate.boolean(validate.obj(self._read_json()), "on")
+        memory = self.parts.memory
+        if memory is None:
+            raise Reply(404, "This server has no memory for Kevin.")
+        try:
+            is_on = memory.switch(self.owner.id, wanted)
+        except SharedLogin:
+            raise Reply(403, "Several people use this login, so Kevin keeps nothing for it.") from None
+        except InboxDown:
+            raise i.KevinBusy() from None
+        log("memory_switched", owner=hid(self.owner.id), on=is_on)
+        self._json(200, {"available": True, "on": is_on})
 
     def h_get_settings(self):
         self._json(200, convert.settings(self.parts.store.settings(self.owner.id)))

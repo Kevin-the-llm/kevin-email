@@ -15,7 +15,9 @@ never waits on Kevin. The job:
      The one automatic move; never a delete; "Not spam" undoes it.
      PHISHING stays where it is; the app shows it with links and pictures
      off. Kevin himself never moves anything: this code does, on his word.
-  5. Triage (needs you / can wait) for mail that is neither spam nor
+  5. Mail that Kevin read and found good goes on the list for his memory
+     (memory/feed.py). With background reading off nothing does.
+  6. Triage (needs you / can wait) for mail that is neither spam nor
      phishing, when background reading is on.
 
 Each step's result is stored and announced (mark.updated, thread.updated)
@@ -29,6 +31,7 @@ from typing import Callable
 
 from ..interfaces import EventBus, KevinBusy, Mailbox, NewMessageHook, Safety, Store
 from ..logjson import hid, log
+from ..memory.feed import MemoryFeed
 from ..models import (KEVIN_SPAM_LABEL, Event, KevinMark, Message, Priority, SafetyReport, Signal,
                       Triage, Verdict)
 from ..safety import rules
@@ -83,11 +86,13 @@ class NewMail:
 
     def __init__(self, store: Store, safety: Safety, kevin, mailbox: Mailbox,
                  gpu: GpuQueue, events: EventBus | None = None, meter: Meter | None = None,
-                 later: Callable[[float, Callable[[], None]], None] = _later):
+                 later: Callable[[float, Callable[[], None]], None] = _later,
+                 memory: MemoryFeed | None = None):
         self.store, self.safety, self.kevin, self.mailbox = store, safety, kevin, mailbox
         self.gpu, self.events = gpu, events
         self.meter = meter or NullMeter()
         self.later = later
+        self.memory = memory
 
     @property
     def hook(self) -> NewMessageHook:
@@ -123,6 +128,7 @@ class NewMail:
             mark = KevinMark(Verdict.OK)
             self._set_mark(owner_id, message, mark)
             if settings.background_reading:
+                self._remember(owner_id, message, KevinMark(Verdict.OK, "", list(report.signals)))
                 self._set_triage(owner_id, message, Triage(Priority.CAN_WAIT, "You wrote last"))
             return mark
 
@@ -140,6 +146,9 @@ class NewMail:
             mark = KevinMark(Verdict.OK, "", list(report.signals))
         else:
             mark = self.kevin.screen(owner_id, message, report, settings.spam_level)
+        # Kevin's own verdict counts here: spam that a relaxed level lets
+        # through to the person is still nothing to remember.
+        self._remember(owner_id, message, mark)
         mark = spam_allowed_by_level(settings.spam_level, mark)
         self._set_mark(owner_id, message, mark)
         self.meter.inc("kevinmail_spam_verdict_total", verdict=mark.verdict.value)
@@ -151,6 +160,10 @@ class NewMail:
         return mark
 
     # ---- steps -------------------------------------------------------------------
+
+    def _remember(self, owner_id, message, mark):
+        if self.memory is not None:
+            self.memory.judged(owner_id, message.id, mark.verdict, mark.signals)
 
     @staticmethod
     def kevin_free_phishing(report) -> KevinMark:

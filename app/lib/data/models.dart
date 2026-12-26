@@ -336,6 +336,18 @@ class Connection {
       );
 }
 
+/// Whether Kevin remembers things from the person's mail.
+class KevinMemory {
+  const KevinMemory({required this.isAvailable, required this.isOn});
+
+  /// False for a home server that can't do it. Then there is no switch.
+  final bool isAvailable;
+  final bool isOn;
+
+  factory KevinMemory.fromJson(Map<String, dynamic> json) =>
+      KevinMemory(isAvailable: json['available'] as bool, isOn: json['on'] as bool);
+}
+
 /// One server-sent event. Ids and marks only; the app refetches what changed.
 class MailEvent {
   const MailEvent({required this.id, required this.type, required this.at, this.accountId, this.threadId, this.messageId, this.mark});

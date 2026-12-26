@@ -113,6 +113,19 @@ class Base(unittest.TestCase):
         return msg
 
 
+class MemoryQueueTest(Base):
+    def test_the_newest_change_counts_and_survives_a_restart(self):
+        self.store.queue_for_memory(ALEX, "m1", "new")
+        self.store.queue_for_memory(SAM, "m2", "new")
+        self.store.queue_for_memory(ALEX, "m1", "deleted")
+        self.store.close()
+        self.store = SqliteStore(self.path, Keyring(KEY))
+        self.assertEqual(self.store.memory_queue(), [(SAM, "m2", "new"), (ALEX, "m1", "deleted")])
+        self.store.leave_memory_queue("m1", "new")
+        self.store.leave_memory_queue("m2", "new")
+        self.assertEqual(self.store.memory_queue(), [(ALEX, "m1", "deleted")])
+
+
 class ContractTest(Base):
     def test_has_every_store_method_with_the_same_names(self):
         for name, fn in vars(interfaces.Store).items():

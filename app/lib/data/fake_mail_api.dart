@@ -53,6 +53,9 @@ class FakeMailApi implements MailApi {
       providerTlsGroup: 'X25519MLKEM768',
     ),
   ];
+  /// The demo has no home server, so no memory either. Tests change this.
+  KevinMemory memory = const KevinMemory(isAvailable: false, isOn: false);
+
   Settings _settings = const Settings(
     backgroundReading: true,
     spamLevel: 'normal',
@@ -503,6 +506,18 @@ class FakeMailApi implements MailApi {
   Future<Settings> saveSettings(Settings settings) async {
     _check();
     return _settings = settings;
+  }
+
+  @override
+  Future<KevinMemory> kevinMemory() async {
+    _check();
+    return memory;
+  }
+
+  @override
+  Future<KevinMemory> changeKevinMemory({required bool isOn}) async {
+    _check();
+    return memory = KevinMemory(isAvailable: true, isOn: isOn);
   }
 
   @override

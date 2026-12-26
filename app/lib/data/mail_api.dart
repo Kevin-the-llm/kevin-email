@@ -71,6 +71,13 @@ abstract class MailApi {
   Future<Settings> saveSettings(Settings settings);
   Future<Connection> connection();
 
+  /// Whether Kevin remembers things from the person's mail.
+  Future<KevinMemory> kevinMemory();
+
+  /// Turns that on or off, and gives how it is now. Throws [MailRefused] for a
+  /// login that several people share.
+  Future<KevinMemory> changeKevinMemory({required bool isOn});
+
   /// Who is signed in, and their mail accounts (GET /v1/me).
   Future<Me> me();
 

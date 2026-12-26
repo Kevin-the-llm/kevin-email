@@ -128,7 +128,7 @@ class HttpMailApi implements MailApi {
     if (status == 401) return const SignInAgain();
     if (status == 503) return _busyProblem(body, kevin: kevin);
     if (status == 501) return const NotBuiltYet();
-    if (status == 422 || status == 502 || status == 400 || status == 413) {
+    if (status == 422 || status == 502 || status == 400 || status == 403 || status == 413) {
       return MailRefused(_errorWords(body) ?? 'That did not work.');
     }
     return MailError(status);
@@ -376,6 +376,14 @@ class HttpMailApi implements MailApi {
   @override
   Future<Connection> connection() async =>
       Connection.fromJson(_obj(await _call('GET', '/v1/connection')));
+
+  @override
+  Future<KevinMemory> kevinMemory() async =>
+      KevinMemory.fromJson(_obj(await _call('GET', '/v1/kevin/memory', kevin: true)));
+
+  @override
+  Future<KevinMemory> changeKevinMemory({required bool isOn}) async =>
+      KevinMemory.fromJson(_obj(await _call('PUT', '/v1/kevin/memory', body: {'on': isOn}, kevin: true)));
 
   @override
   Future<Me> me() async => Me.fromJson(_obj(await _call('GET', '/v1/me')));

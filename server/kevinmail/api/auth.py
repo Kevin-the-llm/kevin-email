@@ -41,7 +41,12 @@ CLUSTER_SUFFIXES = (".svc", ".svc.cluster.local")
 
 
 def check_chat_url(url: str) -> None:
-    """The person's chat token goes to this URL, so it must be https. The one
+    """The person's chat token goes to this URL."""
+    check_service_url(url, "KEVINMAIL_CHAT_URL")
+
+
+def check_service_url(url: str, setting: str) -> None:
+    """A login or mail goes to this URL, so it must be https. The one
     exception is a Service name inside the cluster (http://librechat.x.svc...),
     which never leaves the home server; say so explicitly by using that name."""
     parts = urllib.parse.urlsplit(url)
@@ -50,8 +55,8 @@ def check_chat_url(url: str) -> None:
         return
     if parts.scheme == "http" and host.endswith(CLUSTER_SUFFIXES):
         return
-    raise ValueError("KEVINMAIL_CHAT_URL must be https:// (or http:// to a "
-                     "*.svc.cluster.local Service name)")
+    raise ValueError("%s must be https:// (or http:// to a "
+                     "*.svc.cluster.local Service name)" % setting)
 
 
 class NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -59,6 +64,15 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
 
     def redirect_request(self, *args, **kwargs):
         return None
+
+
+def open_without_redirects(ca_file: str | None = None):
+    """A function like urlopen, over TLS 1.3, that never follows a redirect:
+    urllib would send a login or mail on to wherever the answer points."""
+    context = ssl.create_default_context(cafile=ca_file)
+    context.minimum_version = ssl.TLSVersion.TLSv1_3
+    direct = urllib.request.build_opener(urllib.request.HTTPSHandler(context=context), NoRedirect)
+    return direct.open
 
 
 class AuthUnavailable(Exception):
@@ -111,18 +125,8 @@ class LibreChatAuth:
                  opener=None, clock=time.monotonic, ca_file: str | None = None):
         check_chat_url(chat_url)
         if opener is None:
-            ctx = ssl.create_default_context(cafile=ca_file) if ca_file else \
-                ssl.create_default_context()
-            ctx.minimum_version = ssl.TLSVersion.TLSv1_3
-
             # check_chat_url above allows only https, or http to a cluster Service.
-            # No redirects: urllib would send the person's token on to
-            # wherever the answer points.
-            direct = urllib.request.build_opener(
-                urllib.request.HTTPSHandler(context=ctx), NoRedirect)
-
-            def opener(req, timeout):
-                return direct.open(req, timeout=timeout)  # nosemgrep: python.lang.security.audit.dynamic-urllib-use-detected.dynamic-urllib-use-detected
+            opener = open_without_redirects(ca_file)
         self.chat_url = chat_url.rstrip("/")
         self.owners = owners
         self.timeout = timeout

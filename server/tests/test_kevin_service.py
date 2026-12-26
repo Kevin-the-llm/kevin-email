@@ -190,6 +190,26 @@ class NewMessages(Base):
         self.assertEqual(self.store._triage[m.thread_id].priority, Priority.NEEDS_YOU)
         self.mailbox.apply.assert_not_called()
 
+    def remembered(self, message, answer=None, **settings):
+        """What the hook told the memory feed about one message."""
+        if answer is not None:
+            self.setKevin(answer)
+        self.new.memory = mock.Mock()
+        self.store.save_settings(OWNER, Settings(**settings))
+        self.deliver(message)
+        return [call.args[2] for call in self.new.memory.judged.call_args_list]
+
+    def test_good_mail_goes_to_the_memory(self):
+        self.assertEqual(self.remembered(evalmail.load_eml("plain.eml")), [Verdict.OK])
+
+    def test_spam_that_the_level_lets_through_is_not_remembered(self):
+        said = self.remembered(evalmail.load_eml("plain.eml"), answers(screen="SPAM\nWHY: selling"),
+                               spam_level="off")
+        self.assertEqual(said, [Verdict.SPAM])
+
+    def test_nothing_is_remembered_without_background_reading(self):
+        self.assertEqual(self.remembered(evalmail.load_eml("plain.eml"), background_reading=False), [])
+
     def test_known_vouched_sender_skips_the_spam_question(self):
         m = evalmail.load_eml("plain.eml")
         self.store.trust_sender(OWNER, m.from_.email)

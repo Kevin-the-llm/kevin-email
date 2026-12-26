@@ -209,6 +209,20 @@ void main() {
     expect(find.text('Over VPN. Post-quantum encryption is on.'), findsOneWidget);
   });
 
+  testWidgets("settings: Kevin's memory is off until the person turns it on", (tester) async {
+    final api = FakeMailApi()..memory = const KevinMemory(isAvailable: true, isOn: false);
+    await pumpScreen(tester, SettingsScreen(api: api));
+    await tester.tap(find.text("Kevin's memory"));
+    await tester.pumpAndSettle();
+    expect(api.memory.isOn, isTrue);
+  });
+
+  testWidgets("settings: no memory switch when home can't do it", (tester) async {
+    await pumpScreen(tester, SettingsScreen(api: FakeMailApi()));
+    expect(find.text('Spam filter'), findsOneWidget);
+    expect(find.text("Kevin's memory"), findsNothing);
+  });
+
   testWidgets('settings: the phone "only needs me" switch, absent on the web', (tester) async {
     final onlyNeedsYou = ValueNotifier<bool>(false);
     await pumpScreen(tester, SettingsScreen(api: FakeMailApi(), onlyNeedsYou: onlyNeedsYou));

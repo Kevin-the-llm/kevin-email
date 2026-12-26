@@ -46,6 +46,7 @@ class FakeStore:
         self._trusted: set[tuple[str, str]] = set()
         self._image_senders: set[tuple[str, str]] = set()
         self._settings: dict[str, Settings] = {}
+        self._memory_queue: dict[str, tuple[str, str]] = {}
 
     # accounts
     def add_account(self, account, password):
@@ -285,6 +286,20 @@ class FakeStore:
 
     def save_settings(self, owner_id, settings):
         self._settings[owner_id] = settings
+
+    # what still has to go to Kevin's inbox
+    def queue_for_memory(self, owner_id, message_id, change):
+        self._memory_queue.pop(message_id, None)
+        self._memory_queue[message_id] = (owner_id, change)
+
+    def memory_queue(self):
+        return [(owner_id, message_id, change)
+                for message_id, (owner_id, change) in self._memory_queue.items()]
+
+    def leave_memory_queue(self, message_id, change):
+        waiting = self._memory_queue.get(message_id)
+        if waiting is not None and waiting[1] == change:
+            del self._memory_queue[message_id]
 
 
 class FakeSession:

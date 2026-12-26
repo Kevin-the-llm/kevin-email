@@ -75,6 +75,7 @@ Every setting is an environment variable.
 | `KEVINMAIL_STORE_KEY` | The store's encryption key. Make one with `python -m kevinmail.store.crypto` |
 | `KEVINMAIL_LIBRECHAT_URL`, `KEVINMAIL_LIBRECHAT_EMAIL`, `KEVINMAIL_LIBRECHAT_PASSWORD` | Kevin's own LibreChat login for the service. It needs the tool-less `mail-helper` entry only |
 | `KEVINMAIL_OLLAMA_URL` | Optional. For a graphics card that Kevin shares with another program, when Ollama keeps Kevin's model loaded (`OLLAMA_KEEP_ALIVE=-1`): while Ollama has no model in memory, checks of new mail wait, at most 15 minutes. Taps never wait |
+| `KEVINMAIL_INBOX_URL`, `KEVINMAIL_INBOX_SECRET` | Optional: Kevin's inbox (a part of kevin-server) and the secret Kevin's services share. With it, each person can turn on **Kevin's memory** in Settings, and Kevin makes memories and reminders of their new mail. It is off until they do |
 | `KEVINMAIL_CA_FILE` | Optional: a CA file for LibreChat, if its certificate is not public |
 | `KEVINMAIL_TZ` | Your time zone, default `TZ`, then UTC |
 | `KEVINMAIL_VPN_NETS` | Your VPN's client networks, so Settings can say how a phone connected |
