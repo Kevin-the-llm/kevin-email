@@ -6,7 +6,9 @@ import email.policy
 import os
 import sys
 import tempfile
+import time
 import unittest
+from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path[:0] = [os.path.dirname(HERE), HERE]
@@ -15,11 +17,12 @@ from imapd_for_tests import ImapServer, fixture  # noqa: E402
 from kevinmail.fakes import FakeEventBus, FakeStore, fake_account  # noqa: E402
 from kevinmail.interfaces import LoginFailed, Mailbox, NotFound  # noqa: E402
 from kevinmail.models import KEVIN_SPAM_LABEL, Address, Outgoing  # noqa: E402
+from kevinmail.providers import imap  # noqa: E402
 from kevinmail.providers.guard import LoginGuard  # noqa: E402
 from kevinmail.providers.imap import ImapProvider  # noqa: E402
 from kevinmail.store.crypto import Keyring  # noqa: E402
 from kevinmail.store.sqlite_store import SqliteStore  # noqa: E402
-from kevinmail.sync import compose  # noqa: E402
+from kevinmail.sync import compose, mailbox  # noqa: E402
 from kevinmail.sync.loop import AccountSync  # noqa: E402
 from kevinmail.sync.mailbox import ImapMailbox  # noqa: E402
 from kevinmail.sync.telemetry import Metrics  # noqa: E402
@@ -141,6 +144,33 @@ class GmailActions(Harness):
         s.M.shutdown()                                           # the server went away
         self.mb.apply(OWNER, self.tid, "star")
         self.assertIn("\\Flagged", self.msg.flags)
+
+    def archive_on_a_silent_connection(self, unused_for: int) -> float:
+        """Archive when the kept connection, unused for unused_for seconds,
+        no longer answers. Returns the seconds it took."""
+        now = 0.0
+        self.mb.clock = lambda: now
+        self.mb.apply(OWNER, self.tid, "read")
+        old_session, _ = self.mb._sessions[self.acc.id]
+        now += unused_for
+        self.srv.silent_on = {"NOOP", "LOGOUT"}
+        started = time.monotonic()
+        self.mb.apply(OWNER, self.tid, "archive")
+        took = time.monotonic() - started
+        self.assertNotIn("\\Inbox", self.msg.labels)
+        self.assertEqual(old_session.M.sock.fileno(), -1)        # hung up, not leaked
+        return took
+
+    def test_an_old_connection_does_not_hold_up_a_tap(self):
+        with mock.patch.object(imap, "GOODBYE_TIMEOUT", 0.2):
+            took = self.archive_on_a_silent_connection(mailbox.IDLE_CLOSE + 1)
+        self.assertLess(took, 5)
+
+    def test_a_check_that_gets_no_answer_does_not_hold_up_a_tap(self):
+        with mock.patch.object(imap, "GOODBYE_TIMEOUT", 0.2), \
+                mock.patch.object(imap, "CHECK_TIMEOUT", 0.2):
+            took = self.archive_on_a_silent_connection(mailbox.IDLE_CHECK + 1)
+        self.assertLess(took, 5)
 
 
 class GmailActionsWithTheRealStore(Harness):
