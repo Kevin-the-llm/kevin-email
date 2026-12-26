@@ -5,7 +5,8 @@ What Kevin Email protects, from whom, and what it can't protect.
 ## What we protect
 
 - The words, addresses and attachments of the household's mail.
-- Mail account passwords (for Gmail, app passwords).
+- Mail account passwords (for Gmail, app passwords or the lasting key from
+  Google's sign-in).
 - The ability to send mail as a person.
 
 ## Who we worry about
@@ -23,6 +24,7 @@ What Kevin Email protects, from whom, and what it can't protect.
 | Another person in the household | Read someone else's mail | Every store query is scoped to the signed-in person; another person's id is "not found" |
 | A stolen phone | Read the cached mail | Cache encrypted with a key in Android Keystore; the Kevin login can be revoked in LibreChat |
 | Another app on the phone | Ask for the login, or pose as a Kevin app and lend a false one | Both sides check that the other is a known Kevin app signed with the same key. What is lent is a token that lasts 15 minutes by default; only the Kevin app gets the renewal key too, for its pictures |
+| Someone who sees the code the phone gets from Google | Open the mailbox with it | It works once, for a few minutes, and only together with the server's own secret. Neither it nor the lasting key is logged or returned. The person can end the lasting key at Google |
 | A stolen backup disk | Read the mail copy | Bodies and passwords encrypted with AES-256-GCM; the key lives in a Kubernetes Secret, not in the backup |
 
 ## What the server can see
@@ -49,4 +51,5 @@ Revocation is not checked: a revoked mark keeps its logo until it expires.
 - Mail to and from outside people travels as normal email: TLS between mail
   servers at best, and not post-quantum.
 - Your mail provider sees all of your mail.
-- Anyone who can read the cluster's Secrets can read the store key.
+- Anyone who can read the cluster's Secrets can read the store key, and the
+  server's secret at Google if it has one.

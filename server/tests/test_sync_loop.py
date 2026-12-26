@@ -362,6 +362,31 @@ class Manager(unittest.TestCase):
         m.stop()
         self.assertEqual(m.loops, {})
 
+    def test_restart_replaces_one_loop_only(self):
+        store = FakeStore()
+        store.add_account(fake_account(account_id="a1"), "p")
+        store.add_account(fake_account(account_id="a2"), "p")
+
+        class Stub:
+            def __init__(self, aid):
+                self._stop = threading.Event()
+
+            def run(self):
+                self._stop.wait()
+
+            def stop(self):
+                self._stop.set()
+
+        manager = L.SyncManager(store, factory=Stub)
+        self.addCleanup(manager.stop)
+        manager.ensure()
+        first_loop, _ = manager.loops["a1"]
+        other_loop, _ = manager.loops["a2"]
+        manager.restart("a1")
+        self.assertTrue(first_loop._stop.is_set())
+        self.assertIsNot(manager.loops["a1"][0], first_loop)
+        self.assertIs(manager.loops["a2"][0], other_loop)
+
 
 if __name__ == "__main__":
     unittest.main()

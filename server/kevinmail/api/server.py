@@ -35,6 +35,7 @@ from ..models import (
     Account, AccountStatus, Event, KevinMark, KEVIN_SPAM_LABEL, Outgoing, Owner,
     ProviderKind, Verdict,
 )
+from ..providers.google import GoogleKey, GoogleSignIn
 from . import convert, images, validate
 from .auth import AuthUnavailable
 from .hosts import PrivateHost, UnknownHost, check_mail_host
@@ -64,6 +65,9 @@ class Parts:
     # starts or stops it.
     on_account_added: Callable[[Account], None] = lambda a: None
     on_account_removed: Callable[[Account], None] = lambda a: None
+    # Told when an account's secret changed, so sync signs in with the new one.
+    on_account_switched: Callable[[Account], None] = lambda a: None
+    google: GoogleSignIn | None = None        # None: app passwords only
     # Mail servers whose Authentication-Results we believe (sender_verified).
     authserv_ids: frozenset = convert.DEFAULT_AUTHSERV
     # Private mail hosts a person may add (a test mail server); everything else
@@ -101,6 +105,8 @@ ROUTES: list[tuple[str, str, str]] = [
     ("GET", "/v1/accounts", "list_accounts"),
     ("POST", "/v1/accounts", "add_account"),
     ("DELETE", "/v1/accounts/{accountId}", "remove_account"),
+    ("GET", "/v1/google/sign-in", "google_sign_in"),
+    ("POST", "/v1/google/sign-in", "add_google_account"),
     ("GET", "/v1/accounts/{accountId}/folders", "folders"),
     ("GET", "/v1/threads", "threads"),
     ("GET", "/v1/threads/{threadId}", "thread"),
@@ -359,17 +365,71 @@ class Api(http.server.BaseHTTPRequestHandler):
                                        "servers can be added" % h) from None
                 except UnknownHost:
                     raise Reply(422, "Couldn't find the mail server %s." % h) from None
+        self._test_login(account, b["password"])
+        self._save_new_account(account, b["password"])
+
+    def _test_login(self, account: Account, secret: str) -> None:
+        """422 with safe words when the mail server refuses the login."""
         try:
-            self.parts.mailbox.test_login(account, b["password"])
+            self.parts.mailbox.test_login(account, secret)
         except i.ProviderError as e:
             log("account_login_refused", account=account.id, error=type(e).__name__)
             raise Reply(422, _said(e) or "The mail server refused the login.") from None
-        store.add_account(account, b["password"])
+
+    def _save_new_account(self, account: Account, secret: str) -> None:
+        """Store a tested account, start its sync and answer 201."""
+        self.parts.store.add_account(account, secret)
         log("account_added", account=account.id, kind=account.kind.value)
         self.parts.on_account_added(account)
         self._publish("account.status", account_id=account.id,
                       account_status=AccountStatus.SYNCING)
         self._json(201, convert.account(account))
+
+    def h_google_sign_in(self):
+        google = self.parts.google
+        self._json(200, {"client_id": google.client_id if google else None})
+
+    def h_add_google_account(self):
+        b = validate.google_code(self._read_json())
+        if self.parts.google is None:
+            raise validate.Bad("this server is not set up for Google's sign-in")
+        try:
+            key = self.parts.google.exchange(b["code"])
+        except i.ProviderError as e:
+            raise Reply(422, _said(e) or "Google refused the sign-in.") from None
+        existing = self._account_with_address(key.email)
+        if existing is not None:
+            self._switch_to_google(existing, key)
+            return
+        account = Account(
+            id="a_" + secrets.token_hex(6), owner_id=self.owner.id, kind=ProviderKind.GMAIL,
+            email=key.email, display_name=b["display_name"] or key.email, username=key.email,
+            status=AccountStatus.SYNCING, **validate.GMAIL)
+        self._test_login(account, key.secret)
+        self._save_new_account(account, key.secret)
+
+    def _account_with_address(self, address: str) -> Account | None:
+        """The person's account for this mailbox, however its address is written."""
+        wanted = convert.same_mailbox_key(address)
+        for account in self.parts.store.accounts(self.owner.id):
+            if convert.same_mailbox_key(account.email) == wanted:
+                return account
+        return None
+
+    def _switch_to_google(self, account: Account, key: GoogleKey) -> None:
+        """Replace an account's app password with Google's key and answer 200.
+        Nothing changes unless the new key can sign in."""
+        if account.kind != ProviderKind.GMAIL:
+            raise validate.Bad("that address is already added as another kind of account")
+        switched = dc.replace(account, username=key.email, status=AccountStatus.SYNCING)
+        self._test_login(switched, key.secret)
+        self.parts.store.set_password(self.owner.id, account.id, key.secret)
+        self.parts.store.update_account(switched)
+        log("account_switched_to_google", account=account.id)
+        self.parts.on_account_switched(switched)
+        self._publish("account.status", account_id=account.id,
+                      account_status=AccountStatus.SYNCING)
+        self._json(200, convert.account(switched))
 
     def h_remove_account(self, accountId):
         account = self.parts.store.account(self.owner.id, accountId)

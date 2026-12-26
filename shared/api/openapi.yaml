@@ -112,6 +112,65 @@ paths:
         "503": {$ref: "#/components/responses/LoginCheckDown"}
         "404": {$ref: "#/components/responses/NotFound"}
 
+  /v1/google/sign-in:
+    get:
+      summary: Whether a Gmail account can be added with Google's own sign-in.
+      responses:
+        "200":
+          description: What the phone needs to ask Google.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/GoogleSignIn"}
+        "401": {$ref: "#/components/responses/SignIn"}
+        "503": {$ref: "#/components/responses/LoginCheckDown"}
+    post:
+      summary: Add a Gmail account with Google's sign-in, in place of an app password.
+      description: >
+        The phone asks Google for a one-time code, for the client_id above and the
+        scopes openid, email and https://mail.google.com/. The service swaps the
+        code at Google for a lasting key and learns the address from Google, not
+        from the app. The key is stored encrypted like a password. Neither it nor
+        the code is ever returned or logged.
+
+        When the person already has a Gmail account with this address, that
+        account changes to Google's sign-in. It keeps its id, its name and all of
+        its mail, and its app password is forgotten. The old way stays when
+        anything goes wrong.
+
+        A code works once. After an error the app asks Google for a new one.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/GoogleSignInCode"}
+      responses:
+        "200":
+          description: An account that was there signs in with Google now.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Account"}
+        "201":
+          description: Added. Sync starts in the background.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Account"}
+        "400":
+          description: >
+            The request is not valid, or this server has no client_id. The message
+            is safe to show.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
+        "401": {$ref: "#/components/responses/SignIn"}
+        "503": {$ref: "#/components/responses/LoginCheckDown"}
+        "422":
+          description: >
+            Google refused the code or the mailbox, did not give a lasting key, or
+            could not be reached.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
+
   /v1/accounts/{accountId}/folders:
     parameters:
       - {$ref: "#/components/parameters/AccountId"}
@@ -878,6 +937,27 @@ components:
         imap_port: {type: integer, enum: [993], default: 993}
         smtp_host: {type: string, description: Ignored for gmail.}
         smtp_port: {type: integer, enum: [465, 587], default: 465}
+
+    GoogleSignIn:
+      type: object
+      required: [client_id]
+      properties:
+        client_id:
+          type: string
+          nullable: true
+          description: >
+            The server's own client at Google. It is not a secret. Null when the
+            server has none; the app then offers the app password only.
+
+    GoogleSignInCode:
+      type: object
+      required: [code]
+      properties:
+        code: {type: string, format: password, maxLength: 2000, description: From Google's sign-in on the phone. Write-only.}
+        display_name:
+          type: string
+          maxLength: 100
+          description: For a new account. Its address when left out.
 
     Folder:
       type: object

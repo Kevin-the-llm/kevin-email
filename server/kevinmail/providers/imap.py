@@ -36,6 +36,7 @@ from ..logjson import hid, log
 from ..models import KEVIN_SPAM_LABEL, Account, Folder, RawMessage, SyncState
 from ..sync.telemetry import SINK
 from . import hosts, tls
+from .google import GoogleLogin, GoogleSignIn, is_google_secret
 from .guard import GUARD, LoginGuard
 
 # RFC 2177: re-issue IDLE before 29 minutes. Gmail drops the connection at ~29.
@@ -731,8 +732,10 @@ class ImapProvider:
     def __init__(self, kind: str = "imap", gmail: bool | None = None,
                  ssl_context: ssl.SSLContext | None = None,
                  guard: LoginGuard = GUARD, metrics=SINK,
-                 allow_hosts: set[str] | None = None, any_port: bool = False):
+                 allow_hosts: set[str] | None = None, any_port: bool = False,
+                 google: GoogleSignIn | None = None):
         self.kind = kind
+        self.google = google                     # None: app passwords only
         self.allow_hosts = allow_hosts           # None: KEVINMAIL_HOST_ALLOWLIST
         self.any_port = any_port                 # unit tests only
         self.gmail = (kind == "gmail") if gmail is None else gmail
@@ -751,10 +754,35 @@ class ImapProvider:
         if tls.is_post_quantum(group):
             self.metrics.inc("kevinmail_pq_connections_total", {"leg": leg})
 
+    def _google_login(self, account: Account, secret: str) -> GoogleLogin | None:
+        """Google's sign-in for this account, or None for a password. Asks
+        Google for an access token when there is no current one."""
+        if not self.gmail or not is_google_secret(secret):
+            return None
+        self.guard.check(account.id, secret)
+        try:
+            return GoogleLogin(self.google, secret)
+        except LoginFailed:
+            self.guard.refused(account.id, secret)
+            self.metrics.inc("kevinmail_imap_login_total", {"account": account.id, "result": "refused"})
+            log("google_sign_in_ended", account=account.id, user=hid(account.username))
+            raise
+
+    @staticmethod
+    def _log_in_with_google(M: imaplib.IMAP4, account: Account, google_login: GoogleLogin) -> None:
+        """AUTHENTICATE XOAUTH2. A refusal comes as a second challenge, which
+        needs an empty answer before Google says NO."""
+        def answer(challenge: bytes) -> bytes:
+            if challenge:
+                return b""
+            return google_login.xoauth2(account.username).encode()
+        M.authenticate("XOAUTH2", answer)
+
     def connect(self, account: Account, password: str) -> ImapSession:
         self.guard.check(account.id, password)
         addr = hosts.checked_address(account.imap_host, account.imap_port,
                                      hosts.IMAP_PORTS, self.allow_hosts, self.any_port)
+        google_login = self._google_login(account, password)
         ctx = self._ctx()
         try:
             M = _IMAP4_SSL(account.imap_host, account.imap_port, addr,
@@ -769,7 +797,10 @@ class ImapProvider:
             M.shutdown()
             raise
         try:
-            M.login(account.username, password.replace(" ", "") if self.gmail else password)
+            if google_login is not None:
+                self._log_in_with_google(M, account, google_login)
+            else:
+                M.login(account.username, password.replace(" ", "") if self.gmail else password)
         except imaplib.IMAP4.abort as e:          # EOF or garbage mid-login: a network problem
             M.shutdown()
             self.metrics.inc("kevinmail_imap_login_total", {"account": account.id, "result": "error"})
@@ -782,6 +813,10 @@ class ImapProvider:
                 self.metrics.inc("kevinmail_imap_login_total", {"account": account.id, "result": "error"})
                 log("imap_login_unavailable", account=account.id)
                 raise ProviderError("The mail server can't sign in right now.") from e
+            if google_login is not None and not google_login.refused_for_good():
+                self.metrics.inc("kevinmail_imap_login_total", {"account": account.id, "result": "error"})
+                log("imap_access_token_ended", account=account.id)
+                raise ProviderError("Google's sign-in needs a new start. Try again.") from e
             self.guard.refused(account.id, password)
             self.metrics.inc("kevinmail_imap_login_total", {"account": account.id, "result": "refused"})
             log("imap_login_refused", account=account.id, user=hid(account.username))
@@ -806,4 +841,5 @@ class ImapProvider:
                                      hosts.SMTP_PORTS, self.allow_hosts, self.any_port)
         send(account, password, rfc822, recipients, ctx=self._ctx(), addr=addr,
              guard=self.guard, gmail=self.gmail,
+             google_login=self._google_login(account, password),
              on_group=lambda g: self._record_group(account, "smtp", g))

@@ -80,10 +80,33 @@ Every setting is an environment variable.
 | `KEVINMAIL_VPN_NETS` | Your VPN's client networks, so Settings can say how a phone connected |
 | `KEVINMAIL_TRUSTED_AUTHSERV` | Mail servers whose `Authentication-Results` are believed, besides Gmail's |
 | `KEVINMAIL_HOST_ALLOWLIST` | Private mail hosts a person may add. Empty in production |
+| `KEVINMAIL_GOOGLE_CLIENT_ID`, `KEVINMAIL_GOOGLE_CLIENT_SECRET` | Optional: this server's own client at Google, so Gmail can be added with Google's sign-in. Set both or none. See below |
 | `KEVINMAIL_LOG_KEY` | Optional: the key that hides addresses in the logs |
 | `KEVINMAIL_DB` | The store's file, default `/data/kevinmail.db` |
 | `KEVINMAIL_DEBUG_DIR` | Where debug reports from the app are kept, default `debug-reports` next to the store's file |
 | `KEVINMAIL_PORT`, `KEVINMAIL_METRICS_PORT` | The API (8080) and Prometheus `/metrics` (9100). `/metrics` has no login and names account ids: never publish 9100, and put 8080 behind your ingress (the kevin-deploy chart does both) |
+
+## Sign in with Google
+
+Gmail works with an app password and needs no setup. To use Google's own
+sign-in instead, the server needs a client of its own at Google:
+
+1. In [Google Cloud](https://console.cloud.google.com/), make a project and
+   turn on the **Gmail API**.
+2. Under **Google Auth Platform**, choose **External** users, add the scope
+   `https://mail.google.com/`, and press **Publish app**. Google ends every
+   sign-in after 7 days while the app is still in testing.
+3. Make a client of the type **Web application**. It needs no addresses. Give
+   its ID and secret to the server as `KEVINMAIL_GOOGLE_CLIENT_ID` and
+   `KEVINMAIL_GOOGLE_CLIENT_SECRET`. Keep the secret in a Kubernetes Secret.
+4. In the same project, make a client of the type **Android** for the app,
+   with its package name and the SHA-1 of its signing certificate.
+
+Google shows a warning that it has not checked the app, and lets at most 100
+people use it. That is fine for a household.
+
+An account that is there already switches to Google's sign-in and keeps its
+mail. The person can then delete its app password at Google.
 
 ## Debug reports
 

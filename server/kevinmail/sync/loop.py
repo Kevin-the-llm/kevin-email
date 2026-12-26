@@ -427,6 +427,14 @@ class SyncManager:
                 self.loops[aid] = (loop, t)
                 t.start()
 
+    def restart(self, account_id: str) -> None:
+        """Start an account's loop anew, so it signs in with a changed secret now."""
+        with self._lock:
+            loop, _thread = self.loops.pop(account_id, (None, None))
+            if loop is not None:
+                loop.stop()
+        self.ensure()
+
     def stop(self) -> None:
         with self._lock:
             for loop, _ in self.loops.values():
