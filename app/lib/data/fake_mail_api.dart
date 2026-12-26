@@ -34,6 +34,12 @@ class FakeMailApi implements MailApi {
 
   /// What [messageImage] was asked for, as "messageId/index". Tests read it.
   final imagesAsked = <String>[];
+
+  /// The server's client at Google. The demo has none.
+  String? googleClient;
+
+  /// The codes from Google that home was given. Tests read it.
+  final googleCodes = <String>[];
   final drafts = <String, Draft>{};
 
   final _events = StreamController<MailEvent>.broadcast();
@@ -530,6 +536,20 @@ class FakeMailApi implements MailApi {
     );
     _accounts.add(a);
     return a;
+  }
+
+  @override
+  Future<String?> googleClientId() async {
+    _check();
+    return googleClient;
+  }
+
+  @override
+  Future<Account> addGoogleAccount(String code, {String? displayName}) async {
+    _check();
+    if (code.isEmpty) throw const MailRefused('Google did not accept that sign-in. Try again.');
+    googleCodes.add(code);
+    return _accounts.first;
   }
 
   @override

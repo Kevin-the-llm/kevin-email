@@ -76,6 +76,15 @@ abstract class MailApi {
 
   /// Throws [MailRefused] when the provider refuses the login.
   Future<Account> addAccount(AccountCreate account);
+
+  /// The server's client at Google, or null when it has none and Gmail needs
+  /// an app password.
+  Future<String?> googleClientId();
+
+  /// Adds the Gmail account that [code] from Google's sign-in is for. One that is
+  /// there already keeps its mail and signs in with Google from now on. Throws
+  /// [MailRefused] when Google refuses.
+  Future<Account> addGoogleAccount(String code, {String? displayName});
   Future<void> removeAccount(String accountId);
 
   /// Saves to the account's Drafts folder; pass [draftId] to replace one.

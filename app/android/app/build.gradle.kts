@@ -64,4 +64,6 @@ tasks.register("checkLockedLibraries") {
 dependencies {
     // Notifications, the same on every Android version.
     implementation("androidx.core:core-ktx:1.13.1")
+    // Google's sign-in, to add a Gmail account (GoogleSignIn.kt).
+    implementation("com.google.android.gms:play-services-auth:21.6.0")
 }

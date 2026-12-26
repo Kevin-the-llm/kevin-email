@@ -8,6 +8,8 @@ import '../data/kevin_login.dart';
 import '../data/mail_api.dart';
 import '../data/models.dart';
 import '../data/server_cas.dart';
+import '../platform/app_log.dart';
+import '../platform/google_sign_in.dart';
 import 'look.dart';
 import 'widgets.dart';
 
@@ -324,6 +326,28 @@ class _AddAccountScreenState extends State<AddAccountScreen> {
   bool _busy = false;
   String? _error;
 
+  /// Whether [_error] is about Google's sign-in, so it shows beside that button.
+  bool _errorIsGoogles = false;
+
+  /// The server's client at Google, or null while Google's sign-in can't be used.
+  String? _googleClientId;
+
+  @override
+  void initState() {
+    super.initState();
+    if (googleSignIn.isOffered) _findGoogleClient();
+  }
+
+  /// Without an answer the screen offers the app password only.
+  Future<void> _findGoogleClient() async {
+    try {
+      final clientId = await widget.api.googleClientId();
+      if (mounted) setState(() => _googleClientId = clientId);
+    } on Exception {
+      logEvent('google.no_client');
+    }
+  }
+
   @override
   void dispose() {
     for (final c in [_email, _name, _password, _imapHost, _imapPort, _smtpHost, _smtpPort]) {
@@ -333,6 +357,7 @@ class _AddAccountScreenState extends State<AddAccountScreen> {
   }
 
   Future<void> _add() async {
+    _errorIsGoogles = false;
     final email = _email.text.trim();
     if (!email.contains('@') || _password.text.isEmpty) {
       setState(() => _error = 'Type the email address and its app password.');
@@ -342,10 +367,6 @@ class _AddAccountScreenState extends State<AddAccountScreen> {
       setState(() => _error = 'Type the IMAP and SMTP servers. Your provider lists them in its help pages.');
       return;
     }
-    setState(() {
-      _busy = true;
-      _error = null;
-    });
     final create = AccountCreate(
       kind: _kind,
       email: email,
@@ -357,11 +378,35 @@ class _AddAccountScreenState extends State<AddAccountScreen> {
       smtpHost: _kind == ProviderKind.imap ? _smtpHost.text.trim() : null,
       smtpPort: int.tryParse(_smtpPort.text) ?? 465,
     );
+    await _closeWith(() => widget.api.addAccount(create));
+  }
+
+  Future<void> _signInWithGoogle() async {
+    _errorIsGoogles = true;
+    await _closeWith(() async {
+      final code = await googleSignIn.askForCode(_googleClientId!);
+      if (code == null) return null;
+      final name = _name.text.trim();
+      return widget.api.addGoogleAccount(code, displayName: name.isEmpty ? null : name);
+    });
+  }
+
+  /// Closes the screen with the account that [add] gives, or shows why it failed.
+  /// Null means that the person changed their mind.
+  Future<void> _closeWith(Future<Account?> Function() add) async {
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
     try {
-      final a = await widget.api.addAccount(create);
-      if (mounted) Navigator.of(context).pop(a);
+      final account = await add();
+      if (mounted && account != null) Navigator.of(context).pop(account);
     } on MailRefused catch (e) {
       if (mounted) setState(() => _error = e.message);
+    } on GoogleSignInFailed {
+      if (mounted) {
+        setState(() => _error = "Google's sign-in didn't work on this phone. Try again, or use an app password.");
+      }
     } on SignInAgain {
       if (mounted) SignInNeeded.of(context)?.call();
     } catch (_) {
@@ -370,6 +415,40 @@ class _AddAccountScreenState extends State<AddAccountScreen> {
       if (mounted) setState(() => _busy = false);
     }
   }
+
+  /// Why the last try failed, or nothing.
+  List<Widget> _errorWords(MailPalette p) {
+    final error = _error;
+    if (error == null) return const [];
+    return [
+      const SizedBox(height: 12),
+      Text(
+        error,
+        style: TextStyle(color: p.dangerInk, fontWeight: FontWeight.w700),
+      ),
+    ];
+  }
+
+  /// Google's sign-in, above the form for an app password.
+  List<Widget> _googleChoice(MailPalette p) => [
+    AccentButton(
+      label: 'Sign in with Google',
+      height: 52,
+      onPressed: _busy ? null : _signInWithGoogle,
+    ),
+    if (_errorIsGoogles) ..._errorWords(p),
+    const SizedBox(height: 8),
+    Text(
+      'Kevin Email never sees your Google password. An account that is here already keeps its mail.',
+      style: TextStyle(fontSize: 13, height: 1.4, color: p.soft),
+    ),
+    const SizedBox(height: 24),
+    Text(
+      'Or use an app password',
+      style: TextStyle(fontWeight: FontWeight.w800, color: p.ink),
+    ),
+    const SizedBox(height: 12),
+  ];
 
   @override
   Widget build(BuildContext context) {
@@ -390,6 +469,7 @@ class _AddAccountScreenState extends State<AddAccountScreen> {
               onSelectionChanged: (v) => setState(() => _kind = v.first),
             ),
             const SizedBox(height: 16),
+            if (_kind == ProviderKind.gmail && _googleClientId != null) ..._googleChoice(p),
             LabeledField(
               label: 'Email address',
               controller: _email,
@@ -443,13 +523,7 @@ class _AddAccountScreenState extends State<AddAccountScreen> {
                 style: TextStyle(fontSize: 13, height: 1.4, color: p.chipInk, fontWeight: FontWeight.w600),
               ),
             ),
-            if (_error != null) ...[
-              const SizedBox(height: 12),
-              Text(
-                _error!,
-                style: TextStyle(color: p.dangerInk, fontWeight: FontWeight.w700),
-              ),
-            ],
+            if (!_errorIsGoogles) ..._errorWords(p),
             const SizedBox(height: 20),
             AccentButton(
               label: _busy ? 'Checking the login…' : 'Add account',

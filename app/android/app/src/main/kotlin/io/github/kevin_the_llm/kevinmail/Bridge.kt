@@ -31,6 +31,7 @@ class Bridge(private val context: Context, messenger: BinaryMessenger) :
     private val vault = Vault(context)
     private val notifier = Notifier(context)
     private val attachmentFiles = AttachmentFiles(context)
+    val googleSignIn = GoogleSignIn(context)
 
     /** The screen, while it is open. Needed only to ask for permission. */
     var activity: Activity? = null
@@ -113,6 +114,7 @@ class Bridge(private val context: Context, messenger: BinaryMessenger) :
             "report" -> result.success(report(call.argument<String>("address") ?: ""))
             "openFile" -> openFile(call, result)
             "saveFile" -> saveFile(call, result)
+            "askGoogleForCode" -> askGoogleForCode(call, result)
             "takeCrashNotes" -> off(result) { CrashNotes.take(context) }
             else -> result.notImplemented()
         }
@@ -275,6 +277,24 @@ class Bridge(private val context: Context, messenger: BinaryMessenger) :
         } catch (e: ActivityNotFoundException) {
             "noApp"
         }
+    }
+
+    /** Answers a one-time code from Google, or null when the person said no. */
+    private fun askGoogleForCode(call: MethodCall, result: MethodChannel.Result) {
+        val screen = activity
+        if (screen == null) {
+            result.success(null)
+            return
+        }
+        googleSignIn.askForCode(screen, call.argument<String>("clientId")!!, object : GoogleSignIn.Listener {
+            override fun onCode(code: String?) = result.success(code)
+
+            override fun onFailure(error: Exception) {
+                val errorName = error.javaClass.simpleName
+                Log.w(TAG, "Google's sign-in failed: $errorName")
+                result.error("platform", errorName, null)
+            }
+        })
     }
 
     /** Asks where to save a file, with Android's own screen. */
