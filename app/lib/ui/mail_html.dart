@@ -228,6 +228,21 @@ String _withLengthsCapped(String declaration, int leftAlone, String cap) {
   });
 }
 
+/// A whole tag, or a run of text with no space in it that is too long for a
+/// narrow column: a pasted address or a code, never a price.
+final _tagOrLongWord = RegExp(r'<[^>]*>|[^<\s]{25,}');
+
+/// [bodyHtml] with each very long word allowed to break anywhere. A cell is
+/// as wide as its longest word, so one long code would widen the whole page,
+/// and the views would shrink the mail until nobody could read it.
+String withLongWordsBreakable(String bodyHtml) {
+  return bodyHtml.replaceAllMapped(_tagOrLongWord, (match) {
+    final tagOrWord = match.group(0)!;
+    if (tagOrWord.startsWith('<')) return tagOrWord;
+    return '<span style="overflow-wrap: anywhere">$tagOrWord</span>';
+  });
+}
+
 /// The phone never zooms the page out. A mail wider than the phone made it
 /// zoom out, which made the page taller than the view, so the view grew,
 /// and grew again, until it was too tall to draw.
@@ -237,9 +252,10 @@ const mailPageViewport =
 /// The whole page for the mail view: [bodyHtml] inside a document with the
 /// mail CSP, a phone-width viewport, and styles that keep wide mail inside.
 /// The views shrink what is still too wide, such as a row that can't wrap.
-/// MailHtmlView.kt finds the bare "<body>" tag to do that, so keep it bare.
+/// MailHtmlView.kt finds the bare `<body>` tag to do that, so keep it bare.
 String mailPage(String bodyHtml) {
-  final body = withWidthsCapped(withoutViewportHeights(bodyHtml));
+  final fitted = withWidthsCapped(withoutViewportHeights(bodyHtml));
+  final body = withLongWordsBreakable(fitted);
   return '<!DOCTYPE html><html><head><meta charset="utf-8">'
       '<meta http-equiv="Content-Security-Policy" content="$mailPagePolicy">'
       '<meta name="viewport" content="$mailPageViewport">'
@@ -249,8 +265,8 @@ String mailPage(String bodyHtml) {
       'overflow-wrap:break-word;padding:4px 2px;}'
       '*{min-width:0 !important;max-width:100% !important;}'
       'img{height:auto;}'
-      // Only links break anywhere: in a narrow cell it would split a price
-      // over three lines.
+      // Only links and very long words break anywhere: in a narrow cell it
+      // would split a price over three lines.
       'a{color:#17616B;overflow-wrap:anywhere;}'
       // On a phone, padding counts inside a box's width, not on top of it.
       '@media (max-width:600px){*{box-sizing:border-box !important;}}'

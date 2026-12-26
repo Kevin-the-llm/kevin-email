@@ -100,6 +100,15 @@ void main() {
     expect(withWidthsCapped(body), body);
   });
 
+  test('a very long word may break anywhere, and nothing else changes', () {
+    final code = 'abc123' * 50;
+    expect(withLongWordsBreakable('<td>Code: $code</td>'),
+        '<td>Code: <span style="overflow-wrap: anywhere">$code</span></td>');
+    const ordinary = '<img data-remote-src="https://news.example.com/a-long-picture-name.png" />'
+        '<td>Total \$1,234.00</td>';
+    expect(withLongWordsBreakable(ordinary), ordinary);
+  });
+
   test('the shrinking view can find the body tag', () {
     expect('<body>'.allMatches(mailPage('<p>Hi</p>')).length, 1);
   });
