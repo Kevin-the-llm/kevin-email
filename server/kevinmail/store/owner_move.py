@@ -18,7 +18,7 @@ from .crypto import Keyring
 from .rekey import rekey
 from .sqlite_store import SqliteStore
 
-OWNER_TABLES = ("accounts", "contacts", "image_senders", "settings")
+OWNER_TABLES = ("accounts", "contacts", "image_senders", "settings", "memory_queue")
 KEPT_SUFFIX = ".before-owner-move"
 NEW_SUFFIX = ".owner-move"
 

@@ -207,9 +207,15 @@ class InboxTest(unittest.TestCase):
 
     def test_an_item_it_refuses_is_dropped_and_other_errors_are_tried_again(self):
         with mock.patch("kevinmail.memory.inbox.log"):
-            self.inbox(400).send(OWNER, {})
-        with self.assertRaises(InboxDown):
-            self.inbox(500).send(OWNER, {})
+            for status in (400, 404, 413):
+                self.inbox(status).send(OWNER, {})
+        for status in (429, 500, 503):
+            with self.subTest(status=status), self.assertRaises(InboxDown):
+                self.inbox(status).send(OWNER, {})
+
+    def test_an_odd_answer_to_an_item_still_counts_as_sent(self):
+        self.inbox(200, b"no json").send(OWNER, {})
+        self.inbox(204, b"").send(OWNER, {})
 
     def test_switch(self):
         self.assertTrue(self.inbox(200, b'{"email": true}').switch(OWNER, True))
