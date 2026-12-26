@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.12.0](https://github.com/Kevin-the-llm/kevin-email/compare/v0.11.0...v0.12.0) (2026-12-26)
+
+
+### Features
+
+* let Gmail accounts use Google's sign-in on the server ([#76](https://github.com/Kevin-the-llm/kevin-email/issues/76)) ([c73b288](https://github.com/Kevin-the-llm/kevin-email/commit/c73b288395b896fcaaec8ecbd37638508d703eb9))
+
 ## [0.11.0](https://github.com/Kevin-the-llm/kevin-email/compare/v0.10.3...v0.11.0) (2026-12-26)
 
 
