@@ -22,22 +22,29 @@ import java.io.ByteArrayInputStream
  * gets its address and asks the person. It also tells Dart the page's height,
  * so the thread scrolls as one list: after every draw where it changed,
  * because the page is often not laid out yet when it finishes loading
- * (contentHeight is still 0 then).
+ * (contentHeight is still 0 then). A page wider than the view is loaded once
+ * more, shrunk to fit, before any height is told.
  */
 class MailHtmlView(
-    context: Context, viewId: Int, messenger: BinaryMessenger, html: String,
+    context: Context, viewId: Int, messenger: BinaryMessenger, private val html: String,
 ) : PlatformView {
 
     private val channel = MethodChannel(messenger, "$VIEW_TYPE/$viewId")
     private val webView = MeasuredWebView(context)
     private var disposed = false
     private var reportedHeight = 0
+    private var shrunk = false
+    private var widthSettled = false
 
     init {
         lockDown(webView.settings)
         webView.isVerticalScrollBarEnabled = false
         webView.webViewClient = LockedClient()
-        webView.loadDataWithBaseURL(null, html, "text/html", "utf-8", null)
+        load(html)
+    }
+
+    private fun load(page: String) {
+        webView.loadDataWithBaseURL(null, page, "text/html", "utf-8", null)
     }
 
     override fun getView(): View = webView
@@ -63,10 +70,36 @@ class MailHtmlView(
         settings.loadWithOverviewMode = false
     }
 
+    /** Shrinks the page if it is wider than the view, then lets its height be
+     * told. Not before: a WebView's page is never shorter than the view, so a
+     * height from before the shrink would leave blank space below the mail. */
+    private fun settleWidth() {
+        if (disposed || widthSettled) return
+        if (!hasItsRealWidth() || webView.contentHeight <= 0) {
+            webView.postDelayed({ settleWidth() }, LAYOUT_SETTLE_MS)
+            return
+        }
+        val pageWidth = webView.pageWidth()
+        if (!shrunk && pageWidth > webView.width) {
+            shrunk = true
+            load(shrunkPage(webView.width.toFloat() / pageWidth))
+            return
+        }
+        widthSettled = true
+        reportHeight()
+    }
+
+    /** The page with its body scaled by [zoom]. CSS zoom, not the WebView's:
+     * the WebView's makes the page taller than the view, so the view grows
+     * forever. */
+    private fun shrunkPage(zoom: Float): String {
+        return html.replaceFirst("<body>", "<body style=\"zoom: $zoom\">")
+    }
+
     /** Tells Dart the page height when it changed. contentHeight is in CSS
      * pixels, which are Flutter's logical pixels. */
     private fun reportHeight() {
-        if (disposed || !hasItsRealWidth()) return
+        if (disposed || !widthSettled || !hasItsRealWidth()) return
         val height = webView.contentHeight
         if (height <= 0 || height == reportedHeight) return
         reportedHeight = height
@@ -82,6 +115,9 @@ class MailHtmlView(
 
     /** A WebView that measures its page each time it draws. */
     private inner class MeasuredWebView(context: Context) : WebView(context) {
+        /** The page's full width in screen pixels, with what is cut off. */
+        fun pageWidth(): Int = computeHorizontalScrollRange()
+
         override fun onDraw(canvas: Canvas) {
             super.onDraw(canvas)
             reportHeight()
@@ -107,9 +143,8 @@ class MailHtmlView(
         }
 
         override fun onPageFinished(view: WebView, url: String?) {
-            reportHeight()
-            // In case nothing draws again after the layout settles.
-            view.postDelayed({ reportHeight() }, LAYOUT_SETTLE_MS)
+            // The page is laid out a little after it finishes loading.
+            view.postDelayed({ settleWidth() }, LAYOUT_SETTLE_MS)
         }
     }
 
@@ -126,6 +161,6 @@ class MailHtmlView(
 
     companion object {
         const val VIEW_TYPE = "io.github.kevin_the_llm.kevinmail/mail_html"
-        private const val LAYOUT_SETTLE_MS = 300L
+        private const val LAYOUT_SETTLE_MS = 150L
     }
 }
