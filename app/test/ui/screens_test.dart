@@ -200,10 +200,19 @@ void main() {
     expect(find.textContaining('never sent to a cloud AI'), findsOneWidget);
 
     expect(find.text('Spam filter'), findsOneWidget);
-    await tester.tap(find.text('Relaxed'));
+    await tester.tap(find.text('Relaxed').first);
     await tester.pumpAndSettle();
     expect((await api.settings()).spamLevel, 'relaxed');
     expect(find.textContaining('Only obvious junk from new senders'), findsOneWidget);
+
+    await tester.scrollUntilVisible(find.text('Phishing detection'), 100, scrollable: listScroller());
+    await tester.ensureVisible(find.text('Off').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Off').last);
+    await tester.pumpAndSettle();
+    expect((await api.settings()).phishingLevel, 'off');
+    expect((await api.settings()).spamLevel, 'relaxed');
+    expect(find.textContaining('No phishing warnings on new mail'), findsOneWidget);
 
     await tester.scrollUntilVisible(find.text('Secure'), 100, scrollable: listScroller());
     expect(find.text('Over VPN. Post-quantum encryption is on.'), findsOneWidget);
@@ -226,11 +235,14 @@ void main() {
   testWidgets('settings: the phone "only needs me" switch, absent on the web', (tester) async {
     final onlyNeedsYou = ValueNotifier<bool>(false);
     await pumpScreen(tester, SettingsScreen(api: FakeMailApi(), onlyNeedsYou: onlyNeedsYou));
+    await tester.ensureVisible(find.text('Only notify for mail that needs me'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Only notify for mail that needs me'));
     await tester.pumpAndSettle();
     expect(onlyNeedsYou.value, isTrue);
 
     await pumpScreen(tester, SettingsScreen(api: FakeMailApi()));
+    await tester.scrollUntilVisible(find.text('Daily briefing'), 100, scrollable: listScroller());
     expect(find.text('Only notify for mail that needs me'), findsNothing);
   });
 

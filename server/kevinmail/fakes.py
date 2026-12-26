@@ -396,7 +396,7 @@ class FakeKevin:
         self._check()
         return []
 
-    def screen(self, owner_id, message, report, spam_level="normal"):
+    def screen(self, owner_id, message, report, spam_level="normal", phishing_level="normal"):
         self._check()
         return KevinMark(Verdict.OK)
 

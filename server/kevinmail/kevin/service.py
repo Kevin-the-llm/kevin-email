@@ -43,8 +43,7 @@ TAP_TIMEOUT_S = 90
 BACKGROUND_TIMEOUT_S = 180
 
 
-# The spam part of the screen prompt for each spam level. PHISHING is asked
-# the same way at every level, "off" included.
+# The spam part of the screen prompt for each spam level.
 SPAM_RULES = {
     "off": "- SPAM: not used. Answer OK for anything that is not phishing.",
     "relaxed": "- SPAM: only obvious junk from a stranger: a prize or gift nobody entered for, "
@@ -69,15 +68,42 @@ UNSURE_RULES = {
     "strict": "If you are unsure between SPAM and OK, answer SPAM.",
 }
 
+# The phishing part of the screen prompt for each phishing level. "off" asks
+# as "normal" does, so Kevin's memory still never learns from a scam; the
+# hook then drops the mark.
+_NORMAL_PHISHING_RULE = (
+    "- PHISHING: tries to get money, a password, a code or personal details by pretending to be "
+    "someone else (a bank, a delivery company, a shop, the tax office, a boss or family member), "
+    "often with a deadline or a threat.")
+PHISHING_RULES = {
+    "off": _NORMAL_PHISHING_RULE,
+    "relaxed": "- PHISHING: clearly pretends to be someone else (a bank, a delivery company, a shop, "
+               "the tax office, a boss or family member) to get money, a password, a code or "
+               "personal details.",
+    "normal": _NORMAL_PHISHING_RULE,
+    "strict": _NORMAL_PHISHING_RULE + " Also any mail $me did not expect that asks $me to log in, "
+              "pay, or confirm personal details.",
+}
+UNSURE_PHISHING_RULES = {
+    "off": "",
+    "relaxed": " Answer PHISHING only when you are sure.",
+    "normal": "",
+    "strict": " If you are unsure whether it is PHISHING, answer PHISHING.",
+}
 
-def screen_prompt(level: str, now: str, mail: str, signals: str) -> str:
-    """The screen prompt for one spam level (unknown levels read as normal)."""
-    if level not in SPAM_RULES:
-        level = "normal"
+
+def screen_prompt(spam_level: str, phishing_level: str, now: str, mail: str, signals: str) -> str:
+    """The screen prompt for one spam and one phishing level (unknown levels
+    read as normal)."""
+    if spam_level not in SPAM_RULES:
+        spam_level = "normal"
+    if phishing_level not in PHISHING_RULES:
+        phishing_level = "normal"
     rules_for_level = {
-        "spam_rule": SPAM_RULES[level].replace("$me", prompts.ME),
-        "ok_rule": OK_RULES[level].replace("$me", prompts.ME),
-        "unsure_rule": UNSURE_RULES[level],
+        "spam_rule": SPAM_RULES[spam_level].replace("$me", prompts.ME),
+        "phishing_rule": PHISHING_RULES[phishing_level].replace("$me", prompts.ME),
+        "ok_rule": OK_RULES[spam_level].replace("$me", prompts.ME),
+        "unsure_rule": UNSURE_RULES[spam_level] + UNSURE_PHISHING_RULES[phishing_level],
     }
     return prompts.fill("screen", now=now, mail=mail, signals=signals, **rules_for_level)
 
@@ -244,7 +270,7 @@ class MailKevin:
     # ---- background (the hook calls these from inside the GPU line) -------------
 
     def screen(self, owner_id: str, message: Message, report: SafetyReport,
-               spam_level: str = "normal") -> KevinMark:
+               spam_level: str = "normal", phishing_level: str = "normal") -> KevinMark:
         signals = list(report.signals)
         if report.quarantined:
             return quarantine_mark(signals)
@@ -252,7 +278,8 @@ class MailKevin:
             return KevinMark(Verdict.PHISHING, rules_reason(signals), signals)
         block = prompts.mail_block([(message, report)], self._me(owner_id, [(message, report)]),
                                    with_headers=True)
-        prompt = screen_prompt(spam_level, self._now(), block, prompts.signal_words(signals))
+        prompt = screen_prompt(spam_level, phishing_level, self._now(), block,
+                               prompts.signal_words(signals))
         verdict, why = self._ask("screen", prompt, guard.parse_verdict, tap=False)
         log("kevin_screen", message=hid(message.id), verdict=verdict.value)
         return KevinMark(verdict, why, signals)
@@ -293,8 +320,9 @@ def quarantine_mark(signals) -> KevinMark:
 
 
 def is_quarantine_mark(mark: KevinMark) -> bool:
-    return (mark.verdict == Verdict.PHISHING and mark.reason == QUARANTINE_REASON
-            and Signal.INJECTION_SUSPECTED in mark.signals)
+    """Whatever its verdict: with phishing detection off a held message has
+    no phishing mark, and Kevin must still not read it."""
+    return mark.reason == QUARANTINE_REASON and Signal.INJECTION_SUSPECTED in mark.signals
 
 
 _RULE_REASONS = [

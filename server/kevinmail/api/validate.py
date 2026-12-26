@@ -9,7 +9,7 @@ from __future__ import annotations
 import datetime as dt
 import re
 
-from ..models import SPAM_LEVELS, Address, Outgoing, ProviderKind, Settings
+from ..models import PHISHING_LEVELS, SPAM_LEVELS, Address, Outgoing, ProviderKind, Settings
 
 
 class Bad(ValueError):
@@ -173,13 +173,15 @@ _TIME = re.compile(r"^([01][0-9]|2[0-3]):[0-5][0-9]$")
 
 def settings(body, current: Settings) -> Settings:
     """New settings from a PUT body. current is what is saved now, for apps
-    older than spam levels, which send only the spam_protection switch."""
+    older than spam levels, which send only the spam_protection switch, and
+    apps older than phishing levels, which send nothing about phishing."""
     b = obj(body)
     t = string(b, "briefing_time", max_len=5)
     if not _TIME.fullmatch(t):
         raise Bad("briefing_time must be like 08:00")
     return Settings(background_reading=boolean(b, "background_reading"),
                     spam_level=spam_level(b, current),
+                    phishing_level=phishing_level(b, current),
                     briefing=boolean(b, "briefing"), briefing_time=t,
                     theme=string(b, "theme", allowed=("system", "light", "dark")))
 
@@ -194,6 +196,13 @@ def spam_level(b: dict, current: Settings) -> str:
     if current.spam_level == "off":
         return "normal"
     return current.spam_level
+
+
+def phishing_level(b: dict, current: Settings) -> str:
+    """phishing_level when the app sends it. An older app keeps the saved one."""
+    if "phishing_level" in b:
+        return string(b, "phishing_level", allowed=PHISHING_LEVELS)
+    return current.phishing_level
 
 
 THREAD_ACTIONS = ("archive", "trash", "star", "unstar", "read", "unread",

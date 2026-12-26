@@ -120,11 +120,19 @@ class _SettingsViewState extends State<SettingsView> {
     widget.onSettings?.call(saved);
   }
 
-  Settings _with({bool? backgroundReading, String? spamLevel, bool? briefing, String? briefingTime, String? theme}) {
+  Settings _with({
+    bool? backgroundReading,
+    String? spamLevel,
+    String? phishingLevel,
+    bool? briefing,
+    String? briefingTime,
+    String? theme,
+  }) {
     final s = _s!;
     return Settings(
       backgroundReading: backgroundReading ?? s.backgroundReading,
       spamLevel: spamLevel ?? s.spamLevel,
+      phishingLevel: phishingLevel ?? s.phishingLevel,
       briefing: briefing ?? s.briefing,
       briefingTime: briefingTime ?? s.briefingTime,
       theme: theme ?? s.theme,
@@ -279,7 +287,18 @@ class _SettingsViewState extends State<SettingsView> {
                           _memory!.isOn,
                           _changeMemory,
                         ),
-                      _spamLevelRow(s.spamLevel),
+                      _levelRow(
+                        title: 'Spam filter',
+                        help: spamLevelHelp(s.spamLevel),
+                        level: s.spamLevel,
+                        onChanged: (level) => _save(_with(spamLevel: level)),
+                      ),
+                      _levelRow(
+                        title: 'Phishing detection',
+                        help: phishingLevelHelp(s.phishingLevel),
+                        level: s.phishingLevel,
+                        onChanged: (level) => _save(_with(phishingLevel: level)),
+                      ),
                       if (widget.onlyNeedsYou != null) _notifyRow(widget.onlyNeedsYou!),
                       _row(
                         title: 'Daily briefing',
@@ -418,15 +437,20 @@ class _SettingsViewState extends State<SettingsView> {
   );
 
   /// Four levels don't fit beside the title on a phone, so the picker sits under it.
-  Widget _spamLevelRow(String level) {
+  Widget _levelRow({
+    required String title,
+    required String help,
+    required String level,
+    required ValueChanged<String> onChanged,
+  }) {
     final p = context.mail;
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text('Spam filter', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: p.ink)),
-          Text(spamLevelHelp(level), style: TextStyle(fontSize: 12.5, color: p.soft)),
+          Text(title, style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: p.ink)),
+          Text(help, style: TextStyle(fontSize: 12.5, color: p.soft)),
           const SizedBox(height: 8),
           SizedBox(
             width: double.infinity,
@@ -439,7 +463,7 @@ class _SettingsViewState extends State<SettingsView> {
                 ButtonSegment(value: 'strict', label: Text('Strict')),
               ],
               selected: {level},
-              onSelectionChanged: (v) => _save(_with(spamLevel: v.first)),
+              onSelectionChanged: (v) => onChanged(v.first),
             ),
           ),
         ],
@@ -521,12 +545,26 @@ class _SettingsViewState extends State<SettingsView> {
 String spamLevelHelp(String level) {
   switch (level) {
     case 'off':
-      return 'Spam stays in your Inbox. Kevin still warns you about phishing.';
+      return 'Spam stays in your Inbox.';
     case 'relaxed':
-      return 'Only obvious junk from new senders goes to Kevin/Spam. Phishing warnings stay on.';
+      return 'Only obvious junk from new senders goes to Kevin/Spam.';
     case 'strict':
       return 'Also moves marketing and cold sales pitches. Check Kevin/Spam now and then.';
     default:
       return 'Moves unwanted selling and junk to Kevin/Spam. Never deletes.';
+  }
+}
+
+/// What each phishing level does, shown under the picker.
+String phishingLevelHelp(String level) {
+  switch (level) {
+    case 'off':
+      return 'No phishing warnings on new mail, and its links work. Check who wrote before you tap.';
+    case 'relaxed':
+      return 'Only warns about clear fakes.';
+    case 'strict':
+      return 'Also warns when Kevin is unsure. Some real mail will be flagged.';
+    default:
+      return 'Warns about mail that is after your money or passwords, and turns its links off.';
   }
 }

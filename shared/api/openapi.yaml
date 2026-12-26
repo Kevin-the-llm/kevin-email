@@ -1049,7 +1049,8 @@ components:
     Verdict:
       type: string
       description: >
-        checking: Kevin has not looked yet. none: background reading is off.
+        checking: Kevin has not looked yet. none: background reading is
+        off, or the phishing level lets through mail that looked like phishing.
         safe: the person said it is safe (overrules phishing).
       enum: [checking, ok, spam, phishing, safe, none]
 
@@ -1341,8 +1342,16 @@ components:
           type: string
           enum: ["off", relaxed, normal, strict]
           description: >
-            How readily Kevin calls mail spam. Phishing checks run at every
-            level. Always sent by the server; older servers leave it out.
+            How readily Kevin calls mail spam. Always sent by the server;
+            older servers leave it out.
+        phishing_level:
+          type: string
+          enum: ["off", relaxed, normal, strict]
+          description: >
+            How readily new mail is marked phishing, by the rule checks or by
+            Kevin. off marks none; marks already given stay. Always sent by
+            the server; older servers leave it out. Sent without it, the
+            saved level stays.
         briefing: {type: boolean}
         briefing_time: {type: string, pattern: "^([01][0-9]|2[0-3]):[0-5][0-9]$", example: "08:00"}
         theme: {type: string, enum: [system, light, dark]}

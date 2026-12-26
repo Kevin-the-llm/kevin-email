@@ -7,8 +7,9 @@ never waits on Kevin. The job:
   1. Safety rules (no AI), always, even with Kevin switched off: a
      phishing mark by the rules alone needs no model.
   2. Settings: background reading off -> rules only, verdict "none", no
-     triage. The spam level picks Kevin's prompt; level off -> Kevin still
-     checks for phishing, but never marks or moves spam.
+     triage. The spam and phishing levels pick Kevin's prompt. Spam level
+     off -> nothing is marked or moved as spam. Phishing level off ->
+     nothing is marked phishing, not even by the rules.
   3. Kevin's verdict (screen). Skipped for the person's own mail, and for a
      known sender whose domain vouched for it (DMARC pass) with no signal.
   4. The spam rule: SPAM moves the thread to Kevin/Spam through Mailbox.
@@ -17,7 +18,7 @@ never waits on Kevin. The job:
      off. Kevin himself never moves anything: this code does, on his word.
   5. Mail that Kevin read and found good goes on the list for his memory
      (memory/feed.py). With background reading off nothing does.
-  6. Triage (needs you / can wait) for mail that is neither spam nor
+  6. Triage (needs you / can wait) for mail that is not marked spam or
      phishing, when background reading is on.
 
 Each step's result is stored and announced (mark.updated, thread.updated)
@@ -38,7 +39,7 @@ from ..safety import rules
 from ..safety.check import rules_say_phishing
 from .gpu import GpuQueue
 from .meter import Meter, NullMeter
-from .service import quarantine_mark, rules_reason
+from .service import is_quarantine_mark, quarantine_mark, rules_reason
 
 TRIES = 3
 RETRY_AFTER_S = 120
@@ -71,13 +72,27 @@ def is_really_mine(store: Store, owner_id: str, message: Message, report: Safety
 def spam_allowed_by_level(spam_level: str, mark: KevinMark) -> KevinMark:
     """Kevin's mark, with a SPAM verdict the person's spam level does not
     allow turned into OK. Off allows none; relaxed only from a first-time
-    sender. Phishing marks are never changed."""
+    sender. Phishing marks are for phishing_allowed_by_level."""
     if mark.verdict != Verdict.SPAM:
         return mark
     if spam_level == "off":
         return KevinMark(Verdict.OK, "", list(mark.signals))
     if spam_level == "relaxed" and Signal.FIRST_TIME_SENDER not in mark.signals:
         return KevinMark(Verdict.OK, "", list(mark.signals))
+    return mark
+
+
+def phishing_allowed_by_level(phishing_level: str, mark: KevinMark) -> KevinMark:
+    """Kevin's mark, with a PHISHING verdict the person's phishing level does
+    not allow turned into NONE. Off allows none; relaxed only when a rule
+    check found something too. NONE and not OK: the app must not say that
+    mail Kevin doubts "looks OK"."""
+    if mark.verdict != Verdict.PHISHING:
+        return mark
+    if phishing_level == "off" or (phishing_level == "relaxed" and not mark.signals):
+        # The reason of held mail stays: it keeps Kevin from reading it later.
+        reason = mark.reason if is_quarantine_mark(mark) else ""
+        return KevinMark(Verdict.NONE, reason, list(mark.signals))
     return mark
 
 
@@ -134,7 +149,7 @@ class NewMail:
 
         if not settings.background_reading:
             if rule_phish:
-                mark = self.kevin_free_phishing(report)
+                mark = phishing_allowed_by_level(settings.phishing_level, self.kevin_free_phishing(report))
             else:
                 mark = KevinMark(Verdict.NONE, "", list(report.signals))
             self._set_mark(owner_id, message, mark)
@@ -145,17 +160,19 @@ class NewMail:
         if self._vouched(owner_id, message, report):
             mark = KevinMark(Verdict.OK, "", list(report.signals))
         else:
-            mark = self.kevin.screen(owner_id, message, report, settings.spam_level)
-        # Kevin's own verdict counts here: spam that a relaxed level lets
-        # through to the person is still nothing to remember.
+            mark = self.kevin.screen(owner_id, message, report, settings.spam_level,
+                                     settings.phishing_level)
+        # Kevin's own verdict counts here: spam or phishing that the levels
+        # let through to the person is still nothing to remember.
         self._remember(owner_id, message, mark)
         mark = spam_allowed_by_level(settings.spam_level, mark)
+        mark = phishing_allowed_by_level(settings.phishing_level, mark)
         self._set_mark(owner_id, message, mark)
         self.meter.inc("kevinmail_spam_verdict_total", verdict=mark.verdict.value)
 
         if mark.verdict == Verdict.SPAM:
             self._move_to_spam(owner_id, message, report)
-        elif mark.verdict == Verdict.OK:
+        elif mark.verdict != Verdict.PHISHING:
             self._triage(owner_id, message)
         return mark
 

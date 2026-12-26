@@ -285,15 +285,17 @@ class Outgoing:
     draft_id: str | None = None
 
 
-# How readily Kevin calls mail spam. Phishing checks run at every level,
-# "off" included: they protect the person, spam marks only tidy the Inbox.
+# How readily Kevin calls mail spam, and how readily phishing. The two are
+# chosen apart: spam marks tidy the Inbox, phishing marks turn links off.
 SPAM_LEVELS = ("off", "relaxed", "normal", "strict")
+PHISHING_LEVELS = ("off", "relaxed", "normal", "strict")
 
 
 @dc.dataclass
 class Settings:
     background_reading: bool = True
     spam_level: str = "normal"
+    phishing_level: str = "normal"
     briefing: bool = True
     briefing_time: str = "08:00"
     theme: str = "system"

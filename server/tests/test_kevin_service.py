@@ -321,6 +321,59 @@ class NewMessages(Base):
         self.assertEqual(self.deliver(m).verdict, Verdict.SPAM)
         self.assertIn("answer SPAM.", self.transport.prompts[0])
 
+    def bank_mail(self):
+        """Phishing by Kevin's word alone: no rule check fires."""
+        self.setKevin(answers(screen="PHISHING\nWHY: asks for your bank login"))
+        m = evalmail.from_parts(from_="Bank <help@bank.example>", subject="Login", text="Log in now")
+        self.store.trust_sender(OWNER, m.from_.email)
+        return m
+
+    def test_phishing_level_off_marks_nothing_phishing_and_still_sorts(self):
+        self.store.save_settings(OWNER, Settings(phishing_level="off"))
+        by_kevin = self.bank_mail()
+        by_rules = evalmail.load_eml("phishing-parcel.eml")
+        for m in (by_kevin, by_rules):
+            mark = self.deliver(m)
+            self.assertEqual((mark.verdict, mark.reason), (Verdict.NONE, ""))
+            self.assertIn(m.thread_id, self.store._triage)
+        self.mailbox.apply.assert_not_called()
+
+    def test_phishing_level_off_counts_without_background_reading_too(self):
+        self.store.save_settings(OWNER, Settings(background_reading=False, phishing_level="off"))
+        self.assertEqual(self.deliver(evalmail.load_eml("phishing-parcel.eml")).verdict, Verdict.NONE)
+
+    def test_phishing_level_off_still_marks_spam(self):
+        self.store.save_settings(OWNER, Settings(phishing_level="off"))
+        self.setKevin(answers(screen="SPAM"))
+        self.assertEqual(self.deliver(evalmail.load_eml("spam-prize.eml")).verdict, Verdict.SPAM)
+
+    def test_phishing_level_off_still_keeps_held_mail_from_kevin(self):
+        self.store.save_settings(OWNER, Settings(phishing_level="off"))
+        m = self.stored(evalmail.load_eml("injection.eml"))
+        self.assertEqual(self.new.process(OWNER, m).verdict, Verdict.NONE)
+        m.hidden = None                          # as the store gives it back
+        m.body_html = "<p>This week: 20% off hiking boots.</p>"   # sanitized
+        self.kevin.summarize(OWNER, self.store.thread(OWNER, m.thread_id))
+        self.assertIn("did not read", self.transport.prompts[-1])
+        self.assertNotIn("hiking", self.transport.prompts[-1])
+
+    def test_phishing_that_the_level_lets_through_is_not_remembered(self):
+        said = self.remembered(evalmail.load_eml("phishing-parcel.eml"), phishing_level="off")
+        self.assertEqual(said, [Verdict.PHISHING])
+
+    def test_phishing_level_relaxed_needs_a_rule_check_too(self):
+        self.store.save_settings(OWNER, Settings(phishing_level="relaxed"))
+        self.assertEqual(self.deliver(self.bank_mail()).verdict, Verdict.NONE)
+        self.assertIn("only when you are sure", self.transport.prompts[0])
+        stranger = evalmail.from_parts(from_="Bank <help@other.example>", subject="Login", text="Log in now")
+        self.assertEqual(self.deliver(stranger).verdict, Verdict.PHISHING)
+        self.assertEqual(self.deliver(evalmail.load_eml("phishing-parcel.eml")).verdict, Verdict.PHISHING)
+
+    def test_phishing_level_strict_asks_with_the_strict_rule(self):
+        self.store.save_settings(OWNER, Settings(phishing_level="strict"))
+        self.assertEqual(self.deliver(self.bank_mail()).verdict, Verdict.PHISHING)
+        self.assertIn("unsure whether it is PHISHING, answer PHISHING", self.transport.prompts[0])
+
     def test_busy_tries_again_later_then_gives_up(self):
         def busy(_):
             raise KevinBusy("busy")
