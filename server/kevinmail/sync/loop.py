@@ -16,7 +16,7 @@ Lessons from running IMAP IDLE for a long time:
     than read timeouts, and backoff from 5 s to 5 min on errors.
 
 Per account:  connect -> list folders -> fetch new mail in each synced folder
--> store it -> NewMessageHook -> IDLE -> repeat. On a reconnect, mail that
+-> store it -> NewMessageHook -> some older mail (older.py) -> IDLE -> repeat. On a reconnect, mail that
 arrived while the connection was down is found by UID, never lost.
 """
 from __future__ import annotations
@@ -32,6 +32,7 @@ from ..logjson import hid, log
 from ..models import Account, AccountStatus, Event, Folder, Message, SyncState
 from ..providers import provider_for as default_provider_for
 from ..providers.guard import GUARD, LoginGuard
+from .older import OlderMail
 from .parser import MailParser, headers, message_id_for
 from .telemetry import SINK
 
@@ -68,12 +69,14 @@ class AccountSync:
                  parser: MailParser | None = None, hook: NewMessageHook | None = None,
                  bus: EventBus | None = None, metrics=SINK, guard: LoginGuard = GUARD,
                  renew: int = RENEW, debounce: float = DEBOUNCE, backfill: int = BACKFILL,
-                 now: Callable[[], float] = time.time):
+                 now: Callable[[], float] = time.time,
+                 has_room: Callable[[], bool] = lambda: True):
         self.account_id = account_id
         self.store, self.provider_for = store, provider_for
         self.parser = parser or MailParser()
         self.hook, self.bus, self.metrics, self.guard = hook, bus, metrics, guard
         self.renew, self.debounce, self.backfill, self.now = renew, debounce, backfill, now
+        self.older_mail = OlderMail(account_id, store, self.parser, has_room=has_room, now=now)
         self._stop = threading.Event()
         self.session = None
         self._failures = 0
@@ -166,14 +169,26 @@ class AccountSync:
         self.store.save_folders(self.account_id, folders)
         for f in folders:
             self.parser.roles[(self.account_id, f.id)] = f.role
-        targets = s.sync_folders() if hasattr(s, "sync_folders") else \
-            [f for f in folders if f.role in SYNC_ROLES]
-        total = sum(self.sync_folder(f) for f in targets)
+        total = sum(self.sync_folder(f) for f in self._synced_folders(folders))
         account = self._account()
         if account is not None:
             self._status(account, AccountStatus.CONNECTED,
                          last_sync=dt.datetime.now(dt.timezone.utc))
         return total
+
+    def _synced_folders(self, folders: list[Folder]) -> list[Folder]:
+        """The folders whose mail is kept here."""
+        if hasattr(self.session, "sync_folders"):
+            return self.session.sync_folders()
+        return [folder for folder in folders if folder.role in SYNC_ROLES]
+
+    def _bring_older_mail(self) -> float:
+        """Store some older mail when it is time. -> how long to IDLE then."""
+        folders = self._synced_folders(self.session.list_folders())
+        seconds = self.older_mail.bring_some(self.session, folders)
+        if seconds is None:
+            return self.renew
+        return min(self.renew, max(seconds, 1))
 
     def watch_folder(self) -> Folder:
         s = self.session
@@ -375,7 +390,9 @@ class AccountSync:
             self.sync_all()
             self._failures, self._backoff = 0, BACKOFF_MIN
             self._beat()
-            changed = self.session.idle(self.watch_folder(), self.renew)
+            idle_seconds = self._bring_older_mail()
+            self._beat()
+            changed = self.session.idle(self.watch_folder(), idle_seconds)
             self._beat()
             if changed:
                 self._stop.wait(self.debounce)

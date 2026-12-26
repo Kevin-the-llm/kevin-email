@@ -108,6 +108,13 @@ people use it. That is fine for a household.
 An account that is there already switches to Google's sign-in and keeps its
 mail. The person can then delete its app password at Google.
 
+## Older mail
+
+A new account shows its newest 5,000 messages of each folder first. Older mail
+follows in the background, newest first, at about 1 GB a day, because Gmail
+suspends an account that downloads more than 2.5 GB a day. It stops while the
+volume has less than 1 GB free, so give the volume room for the whole mailbox.
+
 ## Debug reports
 
 Settings has **Send debug logs**, and after a crash the app asks once

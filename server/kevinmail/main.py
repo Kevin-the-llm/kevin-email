@@ -31,6 +31,7 @@ Settings, all from the environment:
 from __future__ import annotations
 
 import os
+import shutil
 import signal
 import ssl
 import sys
@@ -64,6 +65,8 @@ MIN_OPENSSL = (3, 5)
 DEFAULT_DB = "/data/kevinmail.db"
 # Sync also re-checks its accounts this often, restarting any loop that died.
 SYNC_CHECK_S = 60
+# Older mail stops coming in when the volume has less than this left.
+KEEP_FREE_BYTES = 1024 * 1024 * 1024
 
 
 class Service:
@@ -224,7 +227,7 @@ def build_real_service(env) -> Service:
                           uploads=upload_reader(uploads))
     _safety, mail_kevin, new_mail = kevin.build(store, mailbox, bus, REGISTRY, env)
     sync = SyncManager(store, provider_for=provider_for, hook=new_mail.hook, bus=bus,
-                       metrics=meter)
+                       metrics=meter, has_room=lambda: has_room_beside(store_path))
     parts = base_parts(env, auth, store, mailbox, mail_kevin, bus, uploads)
     parts.on_account_added = lambda account: sync.ensure()
     parts.on_account_removed = account_removed(sync, meter)
@@ -235,6 +238,13 @@ def build_real_service(env) -> Service:
     service = Service(parts, collectors=[store.stats], sync=sync)
     service.closers = [new_mail.gpu.stop, mailbox.close, store.close]
     return service
+
+
+def has_room_beside(store_path: str) -> bool:
+    """Whether the store's volume has room for older mail. New mail and the
+    store's own upkeep need the last part of it."""
+    folder = os.path.dirname(os.path.abspath(store_path))
+    return shutil.disk_usage(folder).free > KEEP_FREE_BYTES
 
 
 def reclean_stored_html(store: SqliteStore) -> None:
