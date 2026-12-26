@@ -33,6 +33,10 @@ while it runs it can read every message, as any mail app can. It keeps an
 encrypted copy and index. Kevin reads new mail in the background on your own
 model; nothing goes to a cloud AI.
 
+With `KEVINMAIL_INBOX_URL` set, the service also holds the secret that Kevin's
+services share. It could then speak for any person at Kevin's inbox, not only
+for the people whose mail it keeps.
+
 ## Sender logos
 
 Notifications show a brand's logo (BIMI) only when the sender passed DMARC,
