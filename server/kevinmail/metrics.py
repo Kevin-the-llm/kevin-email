@@ -42,7 +42,7 @@ METRICS = {
     "kevinmail_quarantined_total": ("counter", [], "kevin",
         "Messages too hostile to show Kevin."),
     "kevinmail_spam_verdict_total": ("counter", ["verdict"], "kevin",
-        "Kevin's verdicts: ok, spam, phishing."),
+        "Kevin's verdicts: ok, spam, phishing, none (phishing the person's level lets through)."),
     "kevinmail_verdict_overruled_total": ("counter", ["from_verdict", "to_verdict"], "api",
         "A person overruled Kevin (false alarms to tune)."),
     "kevinmail_http_requests_total": ("counter", ["route", "code"], "api",

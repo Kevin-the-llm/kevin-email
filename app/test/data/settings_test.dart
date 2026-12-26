@@ -25,4 +25,11 @@ void main() {
     expect(s.toJson()['spam_level'], 'off');
     expect(s.toJson()['spam_protection'], isFalse);
   });
+
+  test('phishing level is read and sent back, and an older server means normal', () {
+    final s = Settings.fromJson(settingsJson({'spam_level': 'normal', 'phishing_level': 'off'}));
+    expect(s.phishingLevel, 'off');
+    expect(s.toJson()['phishing_level'], 'off');
+    expect(Settings.fromJson(settingsJson({'spam_level': 'off'})).phishingLevel, 'normal');
+  });
 }

@@ -213,9 +213,10 @@ class Kevin(Protocol):
               draft: str | None, thread: Thread | None) -> str: ...
     def proofread(self, owner_id: str, text: str) -> list[dict]: ...
     def screen(self, owner_id: str, message: Message, report: SafetyReport,
-               spam_level: str = "normal") -> KevinMark:
-        """Spam and phishing verdict for one new message. spam_level is one
-        of models.SPAM_LEVELS; phishing is checked at every level."""
+               spam_level: str = "normal", phishing_level: str = "normal") -> KevinMark:
+        """Spam and phishing verdict for one new message. The levels are from
+        models.SPAM_LEVELS and models.PHISHING_LEVELS. The verdict is Kevin's
+        own; the caller drops one the person's level does not allow."""
     def triage(self, owner_id: str, thread: Thread) -> Triage: ...
     def explain_crash(self, owner_id: str, report: dict) -> str:
         """What most likely went wrong, from a debug report the app sent

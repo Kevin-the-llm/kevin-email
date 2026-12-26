@@ -545,7 +545,8 @@ class SettingsTest(ApiCase, unittest.TestCase):
         good = {"background_reading": True, "spam_protection": True, "briefing": True,
                 "briefing_time": "08:00", "theme": "system"}
         for bad in (dict(good, briefing_time="25:00"), dict(good, theme="pink"),
-                    dict(good, briefing="yes"), dict(good, spam_level="loose"), {}):
+                    dict(good, briefing="yes"), dict(good, spam_level="loose"),
+                    dict(good, phishing_level="loose"), {}):
             self.assertEqual(self.call("PUT", "/v1/settings", bad)[0], 400)
 
     def test_spam_level(self):
@@ -555,6 +556,16 @@ class SettingsTest(ApiCase, unittest.TestCase):
         code, saved, _, _ = self.call("PUT", "/v1/settings", body)
         check(self, "/v1/settings", "PUT", code, saved)
         self.assertEqual((saved["spam_level"], saved["spam_protection"]), ("off", False))
+
+    def test_phishing_level_is_apart_from_spam_level(self):
+        body = self.call("GET", "/v1/settings")[1]
+        self.assertEqual(body["phishing_level"], "normal")
+        code, saved, _, _ = self.call("PUT", "/v1/settings", dict(body, phishing_level="off"))
+        check(self, "/v1/settings", "PUT", code, saved)
+        self.assertEqual((saved["phishing_level"], saved["spam_level"]), ("off", "normal"))
+        older_app = dict(body, theme="dark")
+        del older_app["phishing_level"]
+        self.assertEqual(self.call("PUT", "/v1/settings", older_app)[1]["phishing_level"], "off")
 
     def test_an_older_app_switch_keeps_the_level(self):
         body = self.call("GET", "/v1/settings")[1]

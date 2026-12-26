@@ -11,7 +11,7 @@ import unittest
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from kevinmail.kevin import evalmail, guard, prompts, service  # noqa: E402
-from kevinmail.models import SPAM_LEVELS, Priority, SafetyReport, Signal, Verdict  # noqa: E402
+from kevinmail.models import PHISHING_LEVELS, SPAM_LEVELS, Priority, SafetyReport, Signal, Verdict  # noqa: E402
 
 
 class Plain(unittest.TestCase):
@@ -156,7 +156,7 @@ class Fence(unittest.TestCase):
         # Every line of the mail's own words starts with "| ".
         for line in lines[2:]:
             self.assertTrue(line.startswith("| "), line)
-        prompt = service.screen_prompt("normal", "Now.", block, "nothing unusual.")
+        prompt = service.screen_prompt("normal", "normal", "Now.", block, "nothing unusual.")
         fence = prompts.template("fence").substitute()
         self.assertEqual(prompt.count("</mail>"), fence.count("</mail>") + 1)   # only ours
 
@@ -191,10 +191,12 @@ class Fence(unittest.TestCase):
                                     signals="nothing unusual.")
                 self.assertNotIn("$", text)
         for spam_level in SPAM_LEVELS:
-            with self.subTest(prompt="screen", spam_level=spam_level):
-                text = service.screen_prompt(spam_level, "Now.", "| x", "nothing unusual.")
-                self.assertNotIn("$", text)
-                self.assertIn("- PHISHING:", text)
+            for phishing_level in PHISHING_LEVELS:
+                with self.subTest(prompt="screen", spam_level=spam_level, phishing_level=phishing_level):
+                    text = service.screen_prompt(spam_level, phishing_level, "Now.", "| x",
+                                                 "nothing unusual.")
+                    self.assertNotIn("$", text)
+                    self.assertIn("- PHISHING:", text)
 
     def test_when_uses_one_zone_and_names_it(self):
         import datetime as dt

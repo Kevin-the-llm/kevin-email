@@ -94,6 +94,8 @@ void main() {
     await tester.tap(find.byTooltip('Account and settings'));
     await tester.pumpAndSettle();
     await tester.scrollUntilVisible(find.text('Sign out'), 200, scrollable: find.byType(Scrollable).last);
+    await tester.ensureVisible(find.text('Sign out'));
+    await tester.pumpAndSettle();
 
     await tester.tap(find.text('Sign out'));
     await tester.pumpAndSettle();

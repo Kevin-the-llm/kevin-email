@@ -175,6 +175,7 @@ def settings(s: Settings) -> dict:
             "spam_level": s.spam_level,
             # For apps older than spam levels, which show one switch.
             "spam_protection": s.spam_level != "off",
+            "phishing_level": s.phishing_level,
             "briefing": s.briefing,
             "briefing_time": s.briefing_time, "theme": s.theme}
 

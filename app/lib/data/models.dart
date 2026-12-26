@@ -280,25 +280,27 @@ class Thread {
       );
 }
 
-/// How readily Kevin calls mail spam. Phishing checks run at every level.
-const spamLevels = ['off', 'relaxed', 'normal', 'strict'];
+/// How readily Kevin calls mail spam, and how readily phishing.
+const filterLevels = ['off', 'relaxed', 'normal', 'strict'];
 
 class Settings {
   const Settings({
     required this.backgroundReading,
     required this.spamLevel,
+    this.phishingLevel = 'normal',
     required this.briefing,
     required this.briefingTime,
     required this.theme,
   });
   final bool backgroundReading, briefing;
-  final String spamLevel; // off | relaxed | normal | strict
+  final String spamLevel, phishingLevel; // off | relaxed | normal | strict
   final String briefingTime; // "08:00"
   final String theme; // system | light | dark
 
   factory Settings.fromJson(Map<String, dynamic> j) => Settings(
         backgroundReading: j['background_reading'] as bool,
         spamLevel: _spamLevelFromJson(j),
+        phishingLevel: _phishingLevelFromJson(j),
         briefing: j['briefing'] as bool,
         briefingTime: j['briefing_time'] as String,
         theme: j['theme'] as String,
@@ -307,14 +309,22 @@ class Settings {
   /// A server older than spam levels sends only the on/off switch.
   static String _spamLevelFromJson(Map<String, dynamic> j) {
     final level = j['spam_level'];
-    if (level is String && spamLevels.contains(level)) return level;
+    if (level is String && filterLevels.contains(level)) return level;
     final switchedOn = j['spam_protection'] as bool? ?? true;
     return switchedOn ? 'normal' : 'off';
+  }
+
+  /// A server older than phishing levels sends none, and checks as normal.
+  static String _phishingLevelFromJson(Map<String, dynamic> j) {
+    final level = j['phishing_level'];
+    if (level is String && filterLevels.contains(level)) return level;
+    return 'normal';
   }
 
   Map<String, dynamic> toJson() => {
         'background_reading': backgroundReading,
         'spam_level': spamLevel,
+        'phishing_level': phishingLevel,
         // An older server reads only this switch.
         'spam_protection': spamLevel != 'off',
         'briefing': briefing,
