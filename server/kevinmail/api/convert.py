@@ -29,6 +29,15 @@ def address(a: Address) -> dict:
     return out
 
 
+def same_mailbox_key(address: str) -> str:
+    """The same text for every way to write one mailbox. Gmail ignores dots
+    in the name, and googlemail.com is gmail.com."""
+    name, _, domain = address.lower().rpartition("@")
+    if domain in ("gmail.com", "googlemail.com"):
+        return name.replace(".", "") + "@gmail.com"
+    return address.lower()
+
+
 def account(a: Account) -> dict:
     return {"id": a.id, "kind": _v(a.kind), "email": a.email,
             "display_name": a.display_name, "status": _v(a.status),

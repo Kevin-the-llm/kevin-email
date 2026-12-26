@@ -267,7 +267,7 @@ class SqliteStore:
                        (self._seal(account, where), account.id))
 
     def set_password(self, owner_id: str, account_id: str, password: str) -> None:
-        """Not in the Protocol yet: for "change password" after Gmail revokes one."""
+        """Replace the account's secret, sealed. Its mail stays."""
         where = self._account_where(owner_id, account_id, "password")
         with self._transaction() as db:
             changed = db.execute("UPDATE accounts SET password=? WHERE id=? AND owner_id=?", (

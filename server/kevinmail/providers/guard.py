@@ -45,8 +45,8 @@ class LoginGuard:
         it before even connecting."""
         with self._lock:
             if self._refused.get(account_id) == _digest(password):
-                raise LoginFailed("The mail server refused this password. "
-                                  "Enter a new app password to try again.")
+                raise LoginFailed("The mail server refused this sign-in. "
+                                  "Sign in to this account again.")
 
     def before(self, account_id: str, password: str, leg: str = "imap") -> None:
         """Call right before sending LOGIN/AUTH. Raises instead when a login

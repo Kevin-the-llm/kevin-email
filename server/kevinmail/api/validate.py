@@ -134,6 +134,15 @@ def account_create(body) -> dict:
     return out
 
 
+def google_code(body) -> dict:
+    """GoogleSignInCode."""
+    b = obj(body)
+    code = string(b, "code", max_len=2000)
+    if not code:
+        raise Bad("code is required")
+    return {"code": code, "display_name": string(b, "display_name", required=False, max_len=100)}
+
+
 MAX_BODY_TEXT = 1_000_000
 
 

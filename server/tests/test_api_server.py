@@ -4,6 +4,7 @@ checked against shared/api/openapi.yaml.
 
 Run: python3 -m unittest discover -s server/tests   (needs requirements-dev.txt)
 """
+import dataclasses as dc
 import http.client
 import json
 import socket
@@ -14,9 +15,22 @@ from test_api_helpers import DANA, ALEX, SPEC, ApiCase, check
 from openapi_schema_validator import OAS30Validator
 
 from kevinmail.api.auth import AuthUnavailable
+from kevinmail.api.convert import same_mailbox_key
 from kevinmail.api.server import ROUTES
-from kevinmail.interfaces import KevinBusy
-from kevinmail.models import Event, KevinMark, Verdict
+from kevinmail.interfaces import KevinBusy, LoginFailed
+from kevinmail.models import Event, KevinMark, ProviderKind, Verdict
+from kevinmail.providers.google import GoogleKey
+
+
+class FakeGoogle:
+    """Stands in for GoogleSignIn: one good code, one address."""
+    client_id = "our-client"
+    address = "alex@example.com"
+
+    def exchange(self, code):
+        if code != "good-code":
+            raise LoginFailed("Google did not accept that sign-in. Try again.")
+        return GoogleKey(self.address, "lasting-key")
 
 
 class RouteTableTest(unittest.TestCase):
@@ -132,6 +146,84 @@ class AccountsTest(ApiCase, unittest.TestCase):
         self.assertEqual(code, 200)
         check(self, "/v1/accounts/{accountId}/folders", "GET", 200, body)
         self.assertEqual(self.call("GET", "/v1/accounts/a_dana/folders")[0], 404)
+
+
+class GoogleSignInTest(ApiCase, unittest.TestCase):
+    PATH = "/v1/google/sign-in"
+
+    def setUp(self):
+        super().setUp()
+        self.google = FakeGoogle()
+        self.parts.google = self.google
+        self.switched = []
+        self.parts.on_account_switched = self.switched.append
+
+    def sign_in(self, code="good-code", **more):
+        code, body, _, raw = self.call("POST", self.PATH, {"code": code, **more})
+        check(self, self.PATH, "POST", code, body)
+        self.assertNotIn(b"lasting-key", raw)
+        self.assertNotIn("lasting-key", self.logs.getvalue())
+        return code, body
+
+    def test_client_id(self):
+        code, body, _, _ = self.call("GET", self.PATH)
+        self.assertEqual((code, body), (200, {"client_id": "our-client"}))
+        check(self, self.PATH, "GET", 200, body)
+        self.parts.google = None
+        code, body, _, _ = self.call("GET", self.PATH)
+        self.assertEqual((code, body), (200, {"client_id": None}))
+        check(self, self.PATH, "GET", 200, body)
+        self.assertEqual(self.sign_in()[0], 400)
+
+    def test_a_new_account_takes_its_address_from_google(self):
+        self.google.address = "new@example.com"
+        code, body = self.sign_in(display_name="Work")
+        self.assertEqual(code, 201)
+        self.assertEqual((body["email"], body["display_name"]), ("new@example.com", "Work"))
+        account = self.store.account("u_alex", body["id"])
+        self.assertEqual((account.username, account.imap_host),
+                         ("new@example.com", "imap.gmail.com"))
+        self.assertEqual(self.store.password(account.id), "google-oauth:lasting-key")
+        self.assertEqual(self.added, [account])
+
+    def test_an_account_that_is_there_switches_and_keeps_its_mail(self):
+        code, body = self.sign_in(display_name="Not used")
+        self.assertEqual((code, body["id"]), (200, "a_gmail"))
+        self.assertNotEqual(body["display_name"], "Not used")
+        self.assertEqual(len(self.store.accounts("u_alex")), 1)
+        self.assertEqual(self.store.password("a_gmail"), "google-oauth:lasting-key")
+        self.assertEqual(len(self.store.thread("u_alex", "t_cabin").messages), 2)
+        self.assertEqual([account.id for account in self.switched], ["a_gmail"])
+        self.assertEqual(self.added, [])
+
+    def test_another_persons_account_is_never_switched(self):
+        dana = self.store.account("u_dana", "a_dana")
+        self.google.address = "only-dana@example.com"
+        self.store.update_account(dc.replace(dana, email=self.google.address))
+        self.assertEqual(self.sign_in()[0], 201)
+        self.assertEqual(self.store.password("a_dana"), "pw")
+
+    def test_the_old_password_stays_when_anything_fails(self):
+        self.mailbox.refuse_password = "google-oauth:lasting-key"
+        self.assertEqual(self.sign_in()[0], 422)
+        self.assertEqual(self.sign_in(code="used-code")[0], 422)
+        for body in ({}, {"code": ""}, {"code": 5}, {"code": "x" * 2001}, []):
+            with self.subTest(body=body):
+                self.assertEqual(self.call("POST", self.PATH, body)[0], 400)
+        self.assertEqual(self.store.password("a_gmail"), "app-password")
+        self.assertEqual(self.switched, [])
+
+    def test_another_kind_of_account_is_not_switched(self):
+        gmail = self.store.account("u_alex", "a_gmail")
+        self.store.update_account(dc.replace(gmail, kind=ProviderKind.IMAP))
+        self.assertEqual(self.sign_in()[0], 400)
+        self.assertEqual(self.store.password("a_gmail"), "app-password")
+
+    def test_gmail_addresses_written_differently_are_one_mailbox(self):
+        self.assertEqual(same_mailbox_key("Alex.Doe@googlemail.com"),
+                         same_mailbox_key("alexdoe@gmail.com"))
+        self.assertNotEqual(same_mailbox_key("alex.doe@example.com"),
+                            same_mailbox_key("alexdoe@example.com"))
 
 
 class ThreadsTest(ApiCase, unittest.TestCase):

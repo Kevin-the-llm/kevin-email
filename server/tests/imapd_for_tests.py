@@ -12,6 +12,7 @@ searches. Never used outside server/tests.
 """
 from __future__ import annotations
 
+import base64
 import os
 import re
 import select
@@ -121,6 +122,7 @@ class ImapServer:
                  gmail_prefix="[Gmail]"):
         self.gmail, self.user, self.password = gmail, user, password
         self.prefix = gmail_prefix
+        self.access_token: str | None = None  # XOAUTH2 lets this one in
         self.login_reply: str | None = None   # e.g. "NO [UNAVAILABLE] try later"
         self.drop_on_login = False            # hang up mid-login
         self.idle_burst = False               # send "+ idling" and EXISTS together
@@ -282,6 +284,23 @@ class Conn:
             else:
                 self.s.failed_logins += 1
                 self.out(tag + " NO [AUTHENTICATIONFAILED] Invalid credentials (Failure)")
+
+    def c_authenticate(self, tag, args):
+        """XOAUTH2 as Gmail does it: a refusal is a challenge first."""
+        self.out("+ ")
+        first = base64.b64decode(self.rfile.readline()).decode()
+        wanted = "user=%s\x01auth=Bearer %s\x01\x01" % (self.s.user, self.s.access_token)
+        if first == wanted:
+            with self.s.lock:
+                self.s.logins += 1
+                self.authed = True
+            self.out("%s OK [CAPABILITY %s] logged in" % (tag, self.caps()))
+            return
+        with self.s.lock:
+            self.s.failed_logins += 1
+        self.out("+ " + base64.b64encode(b'{"status":"400"}').decode())
+        self.rfile.readline()
+        self.out(tag + " NO [AUTHENTICATIONFAILED] Invalid credentials (Failure)")
 
     def c_logout(self, tag, args):
         self.out("* BYE bye")

@@ -67,6 +67,10 @@ class FakeStore:
     def password(self, account_id):
         return self._passwords[account_id]
 
+    def set_password(self, owner_id, account_id, password):
+        self.account(owner_id, account_id)
+        self._passwords[account_id] = password
+
     def update_account(self, account):
         self._accounts[account.id] = account
 

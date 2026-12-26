@@ -16,6 +16,8 @@ Settings, all from the environment:
   KEVINMAIL_VPN_NETS     VPN client networks, for /v1/connection (10.13.13.0/24)
   KEVINMAIL_TRUSTED_AUTHSERV mail servers whose Authentication-Results are believed
                          besides Gmail's mx.google.com (same setting as the sync)
+  KEVINMAIL_GOOGLE_CLIENT_ID, KEVINMAIL_GOOGLE_CLIENT_SECRET  this server's web
+                         client at Google, for "Sign in with Google" (both or none)
   KEVINMAIL_DB           the store's file (default /data/kevinmail.db)
   KEVINMAIL_STORE_KEY    the store's key
   KEVINMAIL_DEBUG_DIR    where the app's debug reports are kept (default
@@ -48,6 +50,7 @@ from .interfaces import ProviderError
 from .logjson import log
 from .logos.service import SenderLogos
 from .metrics import METRICS
+from .providers.google import GoogleSignIn
 from .providers.imap import ImapProvider
 from .store.crypto import Keyring
 from .store.owner_move import move_owners
@@ -147,14 +150,26 @@ def upload_reader(uploads: Uploads):
     return read
 
 
-def metered_provider_for(meter: LabelDictMeter):
+def build_google(env) -> GoogleSignIn | None:
+    """This server's client at Google, or None when it has none."""
+    client_id = env.get("KEVINMAIL_GOOGLE_CLIENT_ID", "").strip()
+    client_secret = env.get("KEVINMAIL_GOOGLE_CLIENT_SECRET", "").strip()
+    if not client_id and not client_secret:
+        return None
+    if not client_id or not client_secret:
+        raise SystemExit("KEVINMAIL_GOOGLE_CLIENT_ID and KEVINMAIL_GOOGLE_CLIENT_SECRET "
+                         "go together: set both or none.")
+    return GoogleSignIn(client_id, client_secret)
+
+
+def metered_provider_for(meter: LabelDictMeter, google: GoogleSignIn | None = None):
     """providers.provider_for, but with providers reporting to /metrics instead
     of their own in-memory sink. Other kinds go to providers.provider_for,
     which refuses them."""
     def provider_for(kind):
         kind_name = getattr(kind, "value", kind)
         if kind_name == "gmail":
-            return ImapProvider("gmail", gmail=True, metrics=meter)
+            return ImapProvider("gmail", gmail=True, metrics=meter, google=google)
         if kind_name == "imap":
             return ImapProvider("imap", gmail=False, metrics=meter)
         return providers.provider_for(kind)
@@ -190,8 +205,9 @@ def debug_folder(env, store_path: str) -> str:
 def build_real_service(env) -> Service:
     """The encrypted store, IMAP sync and Mailbox, and Kevin, sharing one bus."""
     auth = build_auth(env)        # a missing setting fails before the store opens
+    google = build_google(env)
     meter = LabelDictMeter(REGISTRY)
-    provider_for = metered_provider_for(meter)
+    provider_for = metered_provider_for(meter, google)
     store_path = env.get("KEVINMAIL_DB", DEFAULT_DB)
     store_keys = Keyring.from_env(env)
     # Mail from before 0.2.0 sits under short owner ids: move it first.
@@ -212,6 +228,8 @@ def build_real_service(env) -> Service:
     parts = base_parts(env, auth, store, mailbox, mail_kevin, bus, uploads)
     parts.on_account_added = lambda account: sync.ensure()
     parts.on_account_removed = account_removed(sync, meter)
+    parts.google = google
+    parts.on_account_switched = lambda account: sync.restart(account.id)
     parts.sender_logos = build_sender_logos(env)
     parts.debug_reports = DebugReports(debug_folder(env, store_path))
     service = Service(parts, collectors=[store.stats], sync=sync)
