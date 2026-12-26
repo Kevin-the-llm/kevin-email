@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """sync/older.py: the mail that the first sync left behind."""
 import unittest
+from unittest import mock
 
 from test_sync_loop import Harness
 
@@ -52,6 +53,15 @@ class OlderMailTest(Harness):
         wait = self.loop.older_mail.bring_some(self.loop.session, folders)
         batch_bytes = 2 * len(OLD_MAIL % (1, b"old1"))
         self.assertAlmostEqual(batch_bytes * 86400 / wait, older.BYTES_PER_DAY, delta=1)
+
+    def test_big_messages_end_a_batch_early(self):
+        self.loop.older_mail.batch = 4
+        with mock.patch.object(older, "BATCH_BYTES", 1):
+            self.loop.step()
+            self.assertEqual(len(self.subjects()), 3)
+            for _ in range(3):
+                self.step_later()
+        self.assertEqual(len(self.subjects()), 6)
 
     def test_is_quiet(self):
         self.loop.step()

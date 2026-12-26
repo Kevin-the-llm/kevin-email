@@ -18,6 +18,8 @@ from ..models import Folder, RawMessage
 from .parser import MailParser, headers, message_id_for
 
 BATCH = 100
+# Big messages end a batch early, so no batch alone uses up much of a day.
+BATCH_BYTES = 20 * 1024 * 1024
 BYTES_PER_DAY = 1000 * 1024 * 1024
 BYTES_PER_SECOND = BYTES_PER_DAY / 86400
 NO_ROOM_WAIT = 60 * 60
@@ -82,11 +84,19 @@ class OlderMail:
         """Store these messages. -> how many bytes they were. The apps are not
         told, or a phone would hear about every one of them."""
         size = 0
+        count = 0
+        fetched = self._fetched[folder.id]
         for raw in session.fetch_uids(folder, uids):
             self._store_one(raw)
+            fetched.add(raw.uid)
+            count += 1
             size += len(raw.rfc822)
-        self._fetched[folder.id].update(uids)
-        log("older_mail", account=self.account_id, folder=hid(folder.id), messages=len(uids))
+            if size >= BATCH_BYTES:
+                break
+        else:
+            # A UID without a message is gone at the server.
+            fetched.update(uids)
+        log("older_mail", account=self.account_id, folder=hid(folder.id), messages=count)
         return size
 
     def _store_one(self, raw: RawMessage) -> None:
