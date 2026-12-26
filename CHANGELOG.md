@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.14.0](https://github.com/Kevin-the-llm/kevin-email/compare/v0.13.0...v0.14.0) (2026-12-26)
+
+
+### Features
+
+* choose how strict phishing detection is, or turn it off ([#87](https://github.com/Kevin-the-llm/kevin-email/issues/87)) ([5c42ee3](https://github.com/Kevin-the-llm/kevin-email/commit/5c42ee3fa45f7864136cc5ff907121a4e8ff6208))
+
+
+### Bug Fixes
+
+* open links in mail after showing where they go ([#86](https://github.com/Kevin-the-llm/kevin-email/issues/86)) ([46ce612](https://github.com/Kevin-the-llm/kevin-email/commit/46ce6125f9713f8a8b76c793be03e78273d8040a))
+
 ## [0.13.0](https://github.com/Kevin-the-llm/kevin-email/compare/v0.12.0...v0.13.0) (2026-12-26)
 
 
