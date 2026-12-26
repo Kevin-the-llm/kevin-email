@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.13.0](https://github.com/Kevin-the-llm/kevin-email/compare/v0.12.0...v0.13.0) (2026-12-26)
+
+
+### Features
+
+* add a Gmail account with Google's sign-in on Android ([#77](https://github.com/Kevin-the-llm/kevin-email/issues/77)) ([8a0be3b](https://github.com/Kevin-the-llm/kevin-email/commit/8a0be3b71ce7f6ec6c8b59e32ff38ded952806fc))
+* bring in a mailbox's older mail in the background ([#80](https://github.com/Kevin-the-llm/kevin-email/issues/80)) ([716331d](https://github.com/Kevin-the-llm/kevin-email/commit/716331de6aaf9f66ffc830a3a00b5d2927047af7))
+* let Kevin remember your mail and remind you of what matters ([#79](https://github.com/Kevin-the-llm/kevin-email/issues/79)) ([b9c7fcc](https://github.com/Kevin-the-llm/kevin-email/commit/b9c7fccaa20518151cafa3b7062d5c10078136c0))
+
 ## [0.12.0](https://github.com/Kevin-the-llm/kevin-email/compare/v0.11.0...v0.12.0) (2026-12-26)
 
 
