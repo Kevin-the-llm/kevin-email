@@ -26,6 +26,13 @@ void main() {
     expect(await login.token(), 't1');
   });
 
+  test('two apps that ask at the same time get the same login id', () async {
+    final ids = await Future.wait([login.loginId(), login.loginId()]);
+
+    expect(ids.first, ids.last);
+    expect(await login.loginId(), ids.first);
+  });
+
   test('a token that another app was refused also ends an old token here', () async {
     var time = DateTime(2026);
     login = KevinLogin(
