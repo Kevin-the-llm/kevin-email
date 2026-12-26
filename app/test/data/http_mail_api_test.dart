@@ -40,6 +40,35 @@ void main() {
     expect(s.headers['Authorization'], 'Bearer t1');
   });
 
+  test("Google's client id: from home, none set up, and an older server", () async {
+    http.on('/v1/google/sign-in', (_) => FakeHomeHttp.json(200, {'client_id': 'home-client'}));
+    expect(await api.googleClientId(), 'home-client');
+    http.answers['/v1/google/sign-in'] = [(_) => FakeHomeHttp.json(200, {'client_id': null})];
+    expect(await api.googleClientId(), isNull);
+    http.answers['/v1/google/sign-in'] = [(_) => FakeHomeHttp.json(404, {'error': 'not found'})];
+    expect(await api.googleClientId(), isNull);
+  });
+
+  test("Google's code goes home once, with a name only when there is one", () async {
+    final account = {
+      'id': 'a1',
+      'kind': 'gmail',
+      'email': 'alex@example.com',
+      'display_name': 'Alex',
+      'status': 'syncing',
+      'last_sync': null,
+      'provider_tls_group': null,
+    };
+    http.on('/v1/google/sign-in', (_) => FakeHomeHttp.json(200, account));
+    http.on('/v1/google/sign-in', (_) => FakeHomeHttp.json(201, account));
+    expect((await api.addGoogleAccount('one-time')).id, 'a1');
+    await api.addGoogleAccount('another', displayName: 'Work');
+    expect(mail().map((s) => s.json), [
+      {'code': 'one-time'},
+      {'code': 'another', 'display_name': 'Work'},
+    ]);
+  });
+
   test('a 401 renews the token once and repeats the call', () async {
     http.answers['/api/auth/refresh'] = [
       (_) => FakeHomeHttp.json(200, {'token': 't1'}),

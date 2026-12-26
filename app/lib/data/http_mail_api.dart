@@ -385,6 +385,24 @@ class HttpMailApi implements MailApi {
       _obj(await _call('POST', '/v1/accounts', body: account.toJson(), timeout: const Duration(seconds: 60))));
 
   @override
+  Future<String?> googleClientId() async {
+    try {
+      return _obj(await _call('GET', '/v1/google/sign-in'))['client_id'] as String?;
+    } on MailError catch (e) {
+      // A server from before Google's sign-in.
+      if (e.status == 404) return null;
+      rethrow;
+    }
+  }
+
+  @override
+  Future<Account> addGoogleAccount(String code, {String? displayName}) async {
+    final body = {'code': code, 'display_name': ?displayName};
+    final answer = await _call('POST', '/v1/google/sign-in', body: body, timeout: const Duration(seconds: 60));
+    return Account.fromJson(_obj(answer));
+  }
+
+  @override
   Future<void> removeAccount(String accountId) async {
     await _call('DELETE', '/v1/accounts/${_id(accountId)}');
   }
