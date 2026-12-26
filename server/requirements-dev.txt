@@ -1,6 +1,6 @@
 # Tests only. Never in the image.
 PyYAML==6.0.3
-jsonschema==4.25.1
-openapi-spec-validator==0.7.2
+jsonschema==4.26.0
+openapi-spec-validator==0.9.0
 # Imported directly by test_contracts.py, so pinned too.
-openapi-schema-validator==0.6.3
+openapi-schema-validator==0.9.0
