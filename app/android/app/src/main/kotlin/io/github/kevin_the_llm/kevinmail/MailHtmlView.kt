@@ -17,11 +17,12 @@ import java.io.ByteArrayInputStream
 
 /**
  * A message's HTML (lib/ui/mail_html.dart), drawn by a WebView with every
- * door shut: no JavaScript, no network, no files, no links. Its pictures are
- * already data: URLs, so nothing needs to load. It tells Dart the page's
- * height, so the thread scrolls as one list: after every draw where it
- * changed, because the page is often not laid out yet when it finishes
- * loading (contentHeight is still 0 then).
+ * door shut: no JavaScript, no network, no files. Its pictures are already
+ * data: URLs, so nothing needs to load. A tapped link never opens here: Dart
+ * gets its address and asks the person. It also tells Dart the page's height,
+ * so the thread scrolls as one list: after every draw where it changed,
+ * because the page is often not laid out yet when it finishes loading
+ * (contentHeight is still 0 then).
  */
 class MailHtmlView(
     context: Context, viewId: Int, messenger: BinaryMessenger, html: String,
@@ -88,8 +89,14 @@ class MailHtmlView(
     }
 
     private inner class LockedClient : WebViewClient() {
-        // A tap on a link does nothing: the mail view never opens one.
-        override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean = true
+        // Always true: the mail view itself never goes anywhere. Only a real
+        // tap reaches Dart, so a mail can't ask to open a link by itself.
+        override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
+            if (request.hasGesture() && !disposed) {
+                channel.invokeMethod("link", request.url.toString())
+            }
+            return true
+        }
 
         // Behind blockNetworkLoads: anything but a data: URL gets an empty answer.
         override fun shouldInterceptRequest(

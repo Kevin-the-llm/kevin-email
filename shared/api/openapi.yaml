@@ -1167,7 +1167,8 @@ components:
             "default-src 'none'; style-src 'unsafe-inline'; img-src data:";
             on Android, in a view with JavaScript off and no network access.
             Pictures are fetched through /v1/messages/{messageId}/images/{index}
-            and put in as data: URLs. The frame never opens links.
+            and put in as data: URLs. The frame never opens links
+            itself: the client shows the real address and asks first.
         remote_images: {type: integer, description: How many remote images were blocked.}
         show_images:
           type: boolean

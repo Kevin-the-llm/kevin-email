@@ -8,6 +8,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:kevinmail/data/fake_mail_api.dart';
 import 'package:kevinmail/data/mail_api.dart';
 import 'package:kevinmail/data/models.dart';
+import 'package:kevinmail/platform/link_opener.dart';
 import 'package:kevinmail/ui/compose.dart';
 import 'package:kevinmail/ui/inbox.dart';
 import 'package:kevinmail/ui/look.dart';
@@ -306,7 +307,14 @@ void main() {
     });
   });
 
-  testWidgets('a quick action shows where its link goes before copying it', (tester) async {
+  testWidgets('a quick action shows where its link goes before opening it', (tester) async {
+    final opened = <Uri>[];
+    final realOpen = openInBrowser;
+    openInBrowser = (address) async {
+      opened.add(address);
+      return true;
+    };
+    addTearDown(() => openInBrowser = realOpen);
     await pumpApp(tester);
     await tester.scrollUntilVisible(find.text('Unsubscribe'), 200, scrollable: listScroller());
     await tester.drag(listScroller(), const Offset(0, -300));
@@ -318,7 +326,13 @@ void main() {
     expect(find.textContaining("That isn't the sender's site"), findsNothing);
     await tester.tap(find.text('Cancel'));
     await tester.pumpAndSettle();
-    expect(find.text('Link copied'), findsNothing);
+    expect(opened, isEmpty);
+
+    await tester.tap(find.text('Track package'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Open link'));
+    await tester.pumpAndSettle();
+    expect(opened.single.host, 'track.example.com');
   });
 
   test('siteOf compares the last two labels', () {

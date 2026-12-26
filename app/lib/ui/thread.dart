@@ -7,6 +7,7 @@ import '../data/mail_api.dart';
 import '../data/models.dart';
 import 'attachments.dart';
 import 'compose.dart';
+import 'links.dart';
 import 'look.dart';
 import 'message_body.dart';
 import 'report.dart';
@@ -625,11 +626,19 @@ class MessageCard extends StatelessWidget {
     if (mailApi != null && !collapsed && message.bodyHtml != null) {
       return MessageBody(api: mailApi, message: message);
     }
+    final style = TextStyle(fontSize: 15, height: 1.5, color: context.mail.ink);
+    if (mailApi != null && !collapsed) {
+      return LinkedText(
+        message.bodyText,
+        onLink: (address) => openMailLink(context, mailApi, message, address),
+        style: style,
+      );
+    }
     return SelectableText(
       message.bodyText,
       maxLines: collapsed ? 3 : null,
       onTap: collapsed ? onToggle : null,
-      style: TextStyle(fontSize: 15, height: 1.5, color: context.mail.ink),
+      style: style,
     );
   }
 }
