@@ -10,6 +10,7 @@ import 'package:flutter/services.dart';
 
 import '../platform/app_log.dart';
 import '../platform/channel.dart';
+import 'links.dart';
 import 'look.dart';
 
 const _viewType = 'io.github.kevin_the_llm.kevinmail/mail_html';
@@ -25,13 +26,16 @@ const _tallestInScreenPixels = 200000;
 
 /// A mail page, as tall as its content so the thread scrolls as one list.
 class MailHtmlView extends StatefulWidget {
-  const MailHtmlView({super.key, required this.page, required this.plainText});
+  const MailHtmlView({super.key, required this.page, required this.plainText, required this.onLink});
 
   /// The whole page, from mailPage() in mail_html.dart.
   final String page;
 
   /// Shown where there is no locked WebView (tests).
   final String plainText;
+
+  /// Gets the address of a tapped link.
+  final ValueChanged<String> onLink;
 
   @override
   State<MailHtmlView> createState() => _MailHtmlViewState();
@@ -59,25 +63,30 @@ class _MailHtmlViewState extends State<MailHtmlView> {
     _showPlainText = !onAndroid;
   }
 
-  void _listenForHeight(int viewId) {
+  /// Hears the page's height and link taps from the view.
+  void _listenToView(int viewId) {
     _heightKnown = false;
     final channel = MethodChannel('$_viewType/$viewId');
     channel.setMethodCallHandler((call) async {
-      if (call.method != 'height' || !mounted) return;
-      final height = (call.arguments as num).toDouble();
-      if (height <= 0) return;
-      // Before any right height, a too-tall one may be a bad early measure:
-      // wait for a better one. After one, the page really grew past drawing.
-      if (_tooTall(height)) {
-        logEvent('mail_view.too_tall', {'height': height.round()});
-        if (_heightKnown) setState(() => _showPlainText = true);
-        return;
-      }
-      _heightKnown = true;
-      if (height != _height) setState(() => _height = height);
+      if (!mounted) return;
+      if (call.method == 'height') _useHeight((call.arguments as num).toDouble());
+      if (call.method == 'link') widget.onLink(call.arguments as String);
     });
     _heightTimer?.cancel();
     _heightTimer = Timer(_heightWait, _fallBackIfNoHeight);
+  }
+
+  void _useHeight(double height) {
+    if (height <= 0) return;
+    // Before any right height, a too-tall one may be a bad early measure:
+    // wait for a better one. After one, the page really grew past drawing.
+    if (_tooTall(height)) {
+      logEvent('mail_view.too_tall', {'height': height.round()});
+      if (_heightKnown) setState(() => _showPlainText = true);
+      return;
+    }
+    _heightKnown = true;
+    if (height != _height) setState(() => _height = height);
   }
 
   /// True when a view [height] logical pixels tall can't be drawn.
@@ -93,8 +102,9 @@ class _MailHtmlViewState extends State<MailHtmlView> {
   @override
   Widget build(BuildContext context) {
     if (_showPlainText) {
-      return SelectableText(
+      return LinkedText(
         widget.plainText,
+        onLink: widget.onLink,
         style: TextStyle(fontSize: 15, height: 1.5, color: context.mail.ink),
       );
     }
@@ -111,7 +121,7 @@ class _MailHtmlViewState extends State<MailHtmlView> {
   }
 
   /// Where Flutter shows the WebView. No gesture recognizers, so a drag over
-  /// the mail scrolls the thread and a tap does nothing. AndroidViewSurface,
+  /// the mail scrolls the thread and a tap reaches the page. AndroidViewSurface,
   /// not the plain one: it sets up how touches reach the view.
   Widget _surface(BuildContext context, PlatformViewController controller) {
     return AndroidViewSurface(
@@ -134,7 +144,7 @@ class _MailHtmlViewState extends State<MailHtmlView> {
       onFocus: () => params.onFocusChanged(true),
     );
     controller.addOnPlatformViewCreatedListener(params.onPlatformViewCreated);
-    controller.addOnPlatformViewCreatedListener(_listenForHeight);
+    controller.addOnPlatformViewCreatedListener(_listenToView);
     controller.create();
     return controller;
   }

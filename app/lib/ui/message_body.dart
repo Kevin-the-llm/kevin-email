@@ -8,6 +8,7 @@ import 'package:flutter/material.dart';
 
 import '../data/mail_api.dart';
 import '../data/models.dart';
+import 'links.dart';
 import 'look.dart';
 import 'mail_html.dart';
 import 'mail_html_view.dart';
@@ -117,7 +118,11 @@ class _MessageBodyState extends State<MessageBody> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         if (_message.remoteImages > 0) _picturesBar(context),
-        MailHtmlView(page: page, plainText: _message.bodyText),
+        MailHtmlView(
+          page: page,
+          plainText: _message.bodyText,
+          onLink: (address) => openMailLink(context, widget.api, _message, address),
+        ),
       ],
     );
   }

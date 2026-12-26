@@ -4,10 +4,10 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 
 import '../data/mail_api.dart';
 import '../data/models.dart';
+import 'links.dart';
 import 'look.dart';
 import 'report.dart';
 import 'widgets.dart';
@@ -174,14 +174,14 @@ class InboxListState extends State<InboxList> {
   }
 
   Future<void> _quickAction(ThreadSummary t, QuickAction a) async {
-    final url = a.url;
-    if (url == null) return;
+    final link = webLink(a.url ?? '');
+    if (link == null) return;
     final sender = t.participants.firstOrNull?.email ?? '';
-    final ok = await confirmLink(context, a.label, url, sender);
-    // Opening links waits for the url_launcher; copying is the safe step meanwhile.
-    if (!ok || !mounted) return;
-    await Clipboard.setData(ClipboardData(text: url));
-    if (mounted) say(context, 'Link copied');
+    String? warning;
+    if (sender.isNotEmpty && siteOf(link.host) != siteOf(sender)) {
+      warning = "That isn't the sender's site (${siteOf(sender)}). Only go on if you expected this.";
+    }
+    await askThenOpen(context, title: a.label, link: link, warning: warning);
   }
 
   @override
@@ -532,49 +532,4 @@ String siteOf(String hostOrEmail) {
   final host = hostOrEmail.contains('@') ? hostOrEmail.split('@').last : hostOrEmail;
   final parts = host.toLowerCase().split('.').where((s) => s.isNotEmpty).toList();
   return parts.length <= 2 ? parts.join('.') : parts.sublist(parts.length - 2).join('.');
-}
-
-/// Shows where a link from mail really goes before anything happens to it.
-/// Only https links can go further; a link to a site that isn't the
-/// sender's gets a warning. Returns true when the person chose to go on.
-Future<bool> confirmLink(BuildContext context, String label, String url, String senderEmail) async {
-  final uri = Uri.tryParse(url);
-  final host = uri?.host ?? '';
-  final secure = uri != null && uri.scheme == 'https' && host.isNotEmpty;
-  final mismatch = secure && senderEmail.isNotEmpty && siteOf(host) != siteOf(senderEmail);
-  final p = context.mail;
-  final go = await showDialog<bool>(
-    context: context,
-    builder: (c) => AlertDialog(
-      title: Text(label),
-      content: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          if (!secure)
-            Text(
-              "This link isn't a secure (https) link, so Kevin Email won't use it.",
-              style: TextStyle(color: p.dangerInk, fontWeight: FontWeight.w700),
-            )
-          else ...[
-            const Text('This link goes to:'),
-            const SizedBox(height: 4),
-            SelectableText(host, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 16)),
-            if (mismatch) ...[
-              const SizedBox(height: 10),
-              Text(
-                "That isn't the sender's site (${siteOf(senderEmail)}). Only go on if you expected this.",
-                style: TextStyle(color: p.dangerInk, fontWeight: FontWeight.w700),
-              ),
-            ],
-          ],
-        ],
-      ),
-      actions: [
-        TextButton(onPressed: () => Navigator.pop(c, false), child: Text(secure ? 'Cancel' : 'Close')),
-        if (secure) FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('Copy link')),
-      ],
-    ),
-  );
-  return go ?? false;
 }

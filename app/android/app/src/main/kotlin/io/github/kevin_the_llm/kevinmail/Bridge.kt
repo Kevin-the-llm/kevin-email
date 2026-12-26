@@ -112,6 +112,7 @@ class Bridge(private val context: Context, messenger: BinaryMessenger) :
                 ServerCa.describe(context)
             }
             "report" -> result.success(report(call.argument<String>("address") ?: ""))
+            "openLink" -> result.success(openLink(call.argument<String>("address") ?: ""))
             "openFile" -> openFile(call, result)
             "saveFile" -> saveFile(call, result)
             "askGoogleForCode" -> askGoogleForCode(call, result)
@@ -244,6 +245,23 @@ class Bridge(private val context: Context, messenger: BinaryMessenger) :
             null
         } catch (e: ActivityNotFoundException) {
             "missing"
+        }
+    }
+
+    /**
+     * Opens a link from a mail in the browser, or in the app that owns the
+     * site. Web addresses only: another kind could start any app on the phone.
+     */
+    private fun openLink(address: String): Boolean {
+        val link = Uri.parse(address)
+        if (link.scheme != "https" && link.scheme != "http") return false
+        val screen = activity ?: return false
+        val intent = Intent(Intent.ACTION_VIEW, link).addCategory(Intent.CATEGORY_BROWSABLE)
+        return try {
+            screen.startActivity(intent)
+            true
+        } catch (e: ActivityNotFoundException) {
+            false
         }
     }
 
