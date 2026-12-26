@@ -90,6 +90,15 @@ packages:
     description: flutter
     source: sdk
     version: "0.0.0"
+  kevin_shared_login:
+    dependency: "direct main"
+    description:
+      path: plugin
+      ref: ca043b4f12652407fbbdf0d0442b2cc7f04184fd
+      resolved-ref: ca043b4f12652407fbbdf0d0442b2cc7f04184fd
+      url: "https://github.com/kevin-the-llm/kevin-shared-login"
+    source: git
+    version: "0.1.0"
   leak_tracker:
     dependency: transitive
     description:
@@ -273,4 +282,4 @@ packages:
     version: "3.2.0"
 sdks:
   dart: ">=3.14.0 <4.0.0"
-  flutter: ">=3.18.0-18.0.pre.54"
+  flutter: ">=3.50.0"

@@ -25,12 +25,15 @@ class MailApp extends StatefulWidget {
     super.key,
     required this.api,
     this.signIn,
+    this.signOut,
     this.signedIn = true,
     this.askAddress = false,
     this.cas = const ServerCas(),
     this.onPhoneCas,
     this.onlyNeedsYou,
     this.onDemo,
+    this.signInNotice,
+    this.isLookingForLogin = false,
   });
 
   /// Null until the phone app knows where home is, so only when signed out.
@@ -38,6 +41,9 @@ class MailApp extends StatefulWidget {
 
   /// the Kevin login. Without it the sign-in screen just retries.
   final SignIn? signIn;
+
+  /// Ends the login on this device. Null in the demo, which has none.
+  final SignOut? signOut;
   final bool signedIn;
 
   /// The sign-in screen asks for Kevin's address (the phone app).
@@ -54,6 +60,13 @@ class MailApp extends StatefulWidget {
 
   /// Shows "Try the demo" on the sign-in screen (the phone app).
   final VoidCallback? onDemo;
+
+  /// What the sign-in screen says about the other Kevin apps on the phone.
+  final String? signInNotice;
+
+  /// True until the other Kevin apps have answered for the first time. The
+  /// sign-in screen would only flash by.
+  final bool isLookingForLogin;
 
   @override
   State<MailApp> createState() => _MailAppState();
@@ -131,38 +144,54 @@ class _MailAppState extends State<MailApp> {
       },
       child: child!,
     ),
-    home: _signedIn && widget.api != null
-        ? MailHome(api: widget.api!, onSettings: _applySettings, onlyNeedsYou: widget.onlyNeedsYou)
-        : SignInScreen(
-            onSignIn: _signIn,
-            askAddress: widget.askAddress,
-            cas: widget.cas,
-            onPhoneCas: widget.onPhoneCas,
-            onDemo: widget.onDemo,
-          ),
+    home: _firstScreen(),
   );
+
+  Widget _firstScreen() {
+    if (_signedIn && widget.api != null) {
+      return MailHome(
+        api: widget.api!,
+        onSettings: _applySettings,
+        onlyNeedsYou: widget.onlyNeedsYou,
+        onSignOut: widget.signOut,
+      );
+    }
+    if (widget.isLookingForLogin) {
+      return const Scaffold(body: Center(child: CircularProgressIndicator()));
+    }
+    return SignInScreen(
+      onSignIn: _signIn,
+      askAddress: widget.askAddress,
+      cas: widget.cas,
+      onPhoneCas: widget.onPhoneCas,
+      onDemo: widget.onDemo,
+      notice: widget.signInNotice,
+    );
+  }
 }
 
 class MailHome extends StatelessWidget {
-  const MailHome({super.key, required this.api, this.onSettings, this.onlyNeedsYou});
+  const MailHome({super.key, required this.api, this.onSettings, this.onlyNeedsYou, this.onSignOut});
   final MailApi api;
   final ValueChanged<Settings>? onSettings;
   final ValueNotifier<bool>? onlyNeedsYou;
+  final SignOut? onSignOut;
 
   @override
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (context, box) => box.maxWidth >= wideLayoutWidth
-        ? WebLayout(api: api, onSettings: onSettings, onlyNeedsYou: onlyNeedsYou)
-        : InboxScreen(api: api, onSettings: onSettings, onlyNeedsYou: onlyNeedsYou),
+        ? WebLayout(api: api, onSettings: onSettings, onlyNeedsYou: onlyNeedsYou, onSignOut: onSignOut)
+        : InboxScreen(api: api, onSettings: onSettings, onlyNeedsYou: onlyNeedsYou, onSignOut: onSignOut),
   );
 }
 
 /// The phone inbox: search pill, view chips, the list, and Compose.
 class InboxScreen extends StatefulWidget {
-  const InboxScreen({super.key, required this.api, this.onSettings, this.onlyNeedsYou});
+  const InboxScreen({super.key, required this.api, this.onSettings, this.onlyNeedsYou, this.onSignOut});
   final MailApi api;
   final ValueChanged<Settings>? onSettings;
   final ValueNotifier<bool>? onlyNeedsYou;
+  final SignOut? onSignOut;
 
   @override
   State<InboxScreen> createState() => _InboxScreenState();
@@ -204,6 +233,17 @@ class _InboxScreenState extends State<InboxScreen> {
       }
     }
     await _push(ThreadScreen(api: widget.api, threadId: t.id, summary: t));
+  }
+
+  void _openSettings() {
+    _push(
+      SettingsScreen(
+        api: widget.api,
+        onSettings: widget.onSettings,
+        onlyNeedsYou: widget.onlyNeedsYou,
+        onSignOut: widget.onSignOut,
+      ),
+    );
   }
 
   void _choose(MailView v) {
@@ -250,9 +290,7 @@ class _InboxScreenState extends State<InboxScreen> {
                 title: const Text('Settings', style: TextStyle(fontWeight: FontWeight.w700)),
                 onTap: () {
                   Navigator.of(context).pop();
-                  _push(
-                    SettingsScreen(api: widget.api, onSettings: widget.onSettings, onlyNeedsYou: widget.onlyNeedsYou),
-                  );
+                  _openSettings();
                 },
               ),
             ],
@@ -305,9 +343,7 @@ class _InboxScreenState extends State<InboxScreen> {
                     message: 'Account and settings',
                     child: InkWell(
                       customBorder: const CircleBorder(),
-                      onTap: () => _push(
-                        SettingsScreen(api: widget.api, onSettings: widget.onSettings, onlyNeedsYou: widget.onlyNeedsYou),
-                      ),
+                      onTap: () => _openSettings(),
                       child: Container(
                         width: 48,
                         height: 48,

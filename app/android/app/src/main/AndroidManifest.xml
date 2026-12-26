@@ -74,6 +74,12 @@
                 android:name="android.support.FILE_PROVIDER_PATHS"
                 android:resource="@xml/attachment_paths"/>
         </provider>
+        <!-- Shares the login with the other Kevin apps. It answers only apps
+             signed with the same key. -->
+        <provider
+            android:name=".MailLoginProvider"
+            android:authorities="${applicationId}.login"
+            android:exported="true"/>
         <!-- Don't delete the meta-data below.
              This is used by the Flutter tool to generate GeneratedPluginRegistrant.java -->
         <meta-data

@@ -18,7 +18,7 @@ import 'dart:typed_data';
 import 'package:flutter/foundation.dart';
 
 import 'home_http.dart';
-import 'kevin_login.dart';
+import 'login.dart';
 import 'mail_api.dart';
 import 'mail_cache.dart';
 import 'models.dart';
@@ -58,7 +58,7 @@ class HttpMailApi implements MailApi {
   /// "https://mail.example.com" (no slash at the end).
   final String base;
   final HomeHttp http;
-  final KevinLogin login;
+  final Login login;
   final MailCache? cache;
 
   /// True while what the screens see came from the cache.

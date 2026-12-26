@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kevinmail/data/fake_mail_api.dart';
+import 'package:kevinmail/data/home_http.dart';
 import 'package:kevinmail/data/mail_api.dart';
 import 'package:kevinmail/data/models.dart';
 import 'package:kevinmail/ui/compose.dart';
@@ -11,6 +12,12 @@ import 'package:kevinmail/ui/sign_in.dart';
 import 'package:kevinmail/ui/spam.dart';
 
 import 'helpers.dart';
+
+/// Home can't be reached.
+class _Away extends FakeMailApi {
+  @override
+  Future<Settings> settings() async => throw const NotHome();
+}
 
 /// Pushes [screen] over a blank page, so it can pop like in the app.
 Future<void> pumpScreen(WidgetTester tester, Widget screen) async {
@@ -211,6 +218,20 @@ void main() {
 
     await pumpScreen(tester, SettingsScreen(api: FakeMailApi()));
     expect(find.text('Only notify for mail that needs me'), findsNothing);
+  });
+
+  testWidgets('settings: Sign out is there when home is away, and absent in the demo', (tester) async {
+    await pumpScreen(tester, SettingsScreen(api: _Away(), onSignOut: SignOut(() async {})));
+    expect(find.text('Try again'), findsOneWidget);
+    // The message at the bottom must not cover it.
+    expect(find.byType(SnackBar), findsOneWidget);
+    await tester.tap(find.text('Sign out'));
+    await tester.pumpAndSettle();
+    expect(find.text('Stay signed in'), findsOneWidget);
+
+    await pumpScreen(tester, SettingsScreen(api: FakeMailApi()));
+    await tester.scrollUntilVisible(find.text('Send debug logs'), 100, scrollable: listScroller());
+    expect(find.text('Sign out'), findsNothing);
   });
 
   testWidgets('an expired login shows sign-in, and signing in comes back', (tester) async {

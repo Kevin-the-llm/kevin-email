@@ -77,6 +77,8 @@ class Notifier(private val context: Context) {
 
     fun cancel(thread: String) = manager.cancel(idOf(thread))
 
+    fun cancelAll() = manager.cancelAll()
+
     /**
      * One of Gmail's buttons. Each works only on an unlocked phone, so
      * nobody can archive or reply from the lock screen. Only Reply asks
