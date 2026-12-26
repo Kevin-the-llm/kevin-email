@@ -24,7 +24,8 @@ class NotificationActions {
   final MailNotifier notifier;
 
   /// The longest one call to home may take. An expired login once hung a
-  /// call, and Android gives up on a press after 55 s (two calls and a bit).
+  /// call, and NotificationActions.kt says it got no answer after 55 s (two
+  /// calls and a bit).
   final Duration timeout;
 
   /// Said when a reply got no answer in time: it may have gone out.

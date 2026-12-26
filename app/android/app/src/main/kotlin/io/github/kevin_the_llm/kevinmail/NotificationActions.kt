@@ -14,8 +14,11 @@ import androidx.core.app.RemoteInput
 /**
  * A press on a new-mail notification's button: Archive, Mark as read or
  * Reply. Dart does the work with the app's own login
- * (lib/platform/notification_actions.dart); this hands the press over and
- * keeps the app awake until Dart says it is done.
+ * (lib/platform/notification_actions.dart); this hands the press over.
+ *
+ * Android closes the app as "not responding" when a press is held for about
+ * 10 s, and holds the next press until this one is let go. Home can take
+ * longer than that, so the press is let go early and Dart carries on.
  *
  * The receiver is not exported and each press carries the tap key, so only
  * this app's own notifications can archive or send anything.
@@ -32,13 +35,17 @@ class NotificationActions : BroadcastReceiver() {
             return
         }
 
-        val pending = goAsync()
-        val finisher = Finisher(pending)
+        val press = HeldPress(goAsync())
+        main.postDelayed({ press.letGo() }, LET_GO_AFTER_MS)
+        // Keeps the app running once the press is let go. Android allows this
+        // start because the person just pressed a notification.
+        MailService.startIfOn(context)
+
         var dropWaiting: () -> Unit = {}
         // Dart answers within its own limits (two 20 s calls and a 5 s one).
         // If it never does, say so instead of leaving a spinner.
         main.postDelayed({
-            if (finisher.finish()) {
+            if (press.markAnswered()) {
                 dropWaiting()
                 Log.w(TAG, "notification action got no answer")
                 Notifier(context.applicationContext).show(thread, "Kevin Email didn't answer",
@@ -50,10 +57,10 @@ class NotificationActions : BroadcastReceiver() {
         MailEngine.get(context.applicationContext)
         val bridge = MailEngine.bridge
         if (bridge == null) {
-            finisher.finish()
+            press.markAnswered()
             return
         }
-        dropWaiting = bridge.notificationAction(thread, action, replyText) { finisher.finish() }
+        dropWaiting = bridge.notificationAction(thread, action, replyText) { press.markAnswered() }
     }
 
     /**
@@ -71,16 +78,23 @@ class NotificationActions : BroadcastReceiver() {
         return results.getCharSequence(REPLY_TEXT)?.toString()
     }
 
-    /** Ends the broadcast once: on Dart's answer or on the time limit. */
-    private class Finisher(private val pending: BroadcastReceiver.PendingResult) {
-        private var finished = false
+    /** A press Android is waiting on. Only used on the main thread. */
+    private class HeldPress(private val pending: BroadcastReceiver.PendingResult) {
+        private var held = true
+        private var answered = false
 
-        /** True if this call ended it, false if it had ended already. */
-        @Synchronized
-        fun finish(): Boolean {
-            if (finished) return false
-            finished = true
+        /** Tells Android the press is over, once. The work may still be going. */
+        fun letGo() {
+            if (!held) return
+            held = false
             pending.finish()
+        }
+
+        /** The work ended, or its time ran out. False if it had already. */
+        fun markAnswered(): Boolean {
+            if (answered) return false
+            answered = true
+            letGo()
             return true
         }
     }
@@ -88,6 +102,7 @@ class NotificationActions : BroadcastReceiver() {
     companion object {
         private const val TAG = "KevinMail"
         private const val ACTION_PREFIX = "io.github.kevin_the_llm.kevinmail.NOTIFY_"
+        private const val LET_GO_AFTER_MS = 5_000L
         private const val GIVE_UP_AFTER_MS = 55_000L
         private val main = Handler(Looper.getMainLooper())
 
