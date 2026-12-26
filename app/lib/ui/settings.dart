@@ -63,6 +63,9 @@ class _SettingsViewState extends State<SettingsView> {
   Settings? _s;
   Me? _me;
   Connection? _conn;
+
+  /// Null until it is known. An older server never says.
+  KevinMemory? _memory;
   bool _failed = false, _connFailed = false, _signingOut = false;
 
   @override
@@ -82,12 +85,26 @@ class _SettingsViewState extends State<SettingsView> {
       _me = me ?? _me;
       _failed = _s == null || _me == null;
     });
+    _loadMemory();
     try {
       final c = await widget.api.connection();
       if (mounted) setState(() => _conn = c);
     } catch (_) {
       if (mounted) setState(() => _connFailed = true);
     }
+  }
+
+  /// Without an answer there is no switch, and the other settings still work.
+  Future<void> _loadMemory() async {
+    try {
+      final memory = await widget.api.kevinMemory();
+      if (mounted) setState(() => _memory = memory);
+    } catch (_) {}
+  }
+
+  Future<void> _changeMemory(bool isOn) async {
+    final memory = await guarded(context, () => widget.api.changeKevinMemory(isOn: isOn));
+    if (memory != null && mounted) setState(() => _memory = memory);
   }
 
   Future<void> _save(Settings next) async {
@@ -253,6 +270,15 @@ class _SettingsViewState extends State<SettingsView> {
                         s.backgroundReading,
                         (v) => _save(_with(backgroundReading: v)),
                       ),
+                      if (_memory?.isAvailable ?? false)
+                        _switch(
+                          "Kevin's memory",
+                          s.backgroundReading
+                              ? 'Remembers what matters in new mail and reminds you in the Kevin app.'
+                              : 'Needs "Read new mail in the background" to be on.',
+                          _memory!.isOn,
+                          _changeMemory,
+                        ),
                       _spamLevelRow(s.spamLevel),
                       if (widget.onlyNeedsYou != null) _notifyRow(widget.onlyNeedsYou!),
                       _row(

@@ -707,6 +707,56 @@ paths:
         "503": {$ref: "#/components/responses/LoginCheckDown"}
         "501": {description: This server keeps no debug reports.}
 
+  /v1/kevin/memory:
+    get:
+      summary: Whether Kevin remembers things from the person's mail.
+      description: >
+        Off until the person turns it on. The app shows no switch when
+        available is false.
+      responses:
+        "200":
+          description: The switch.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/KevinMemory"}
+        "401": {$ref: "#/components/responses/SignIn"}
+        "503": {$ref: "#/components/responses/KevinBusy"}
+    put:
+      summary: Turn Kevin's memory of the person's mail on or off.
+      description: >
+        On: Kevin reads mail that arrives from now on, once it passed its spam
+        check. What he learns waits for a yes in the Kevin app. Mail that is
+        spam or phishing, or that seems to give orders to an AI, never goes there.
+        Off: Kevin reads no more mail for this. What he remembers already stays.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: ["on"]
+              properties:
+                "on": {type: boolean}
+      responses:
+        "200":
+          description: How the switch is now.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/KevinMemory"}
+        "400": {$ref: "#/components/responses/Bad"}
+        "401": {$ref: "#/components/responses/SignIn"}
+        "403":
+          description: Several people use this login, so Kevin keeps nothing for it.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
+        "404":
+          description: This server has no memory for Kevin (available is false).
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
+        "503": {$ref: "#/components/responses/KevinBusy"}
+
   /v1/settings:
     get:
       summary: The person's settings.
@@ -871,6 +921,15 @@ components:
             id: {type: string}
             name: {type: string}
         accounts: {type: array, items: {$ref: "#/components/schemas/Account"}}
+
+    KevinMemory:
+      type: object
+      required: [available, "on"]
+      properties:
+        available:
+          type: boolean
+          description: Whether this home server can do it.
+        "on": {type: boolean}
 
     Connection:
       type: object

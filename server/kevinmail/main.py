@@ -24,6 +24,9 @@ Settings, all from the environment:
                          debug-reports next to the store's file)
   KEVINMAIL_LIBRECHAT_URL, _EMAIL, _PASSWORD  Kevin's service login
   KEVINMAIL_OLLAMA_URL    optional; new mail's checks wait while it has no model loaded
+  KEVINMAIL_INBOX_URL    optional; Kevin's inbox, which makes memories and reminders of
+                         mail for each person who turned that on
+  KEVINMAIL_INBOX_SECRET the secret that Kevin's services share, needed with the URL
   KEVINMAIL_SENDER_LOGOS off = no brand logos in notifications (default on;
                          the service then asks DNS and mark authorities)
   KEVINMAIL_FAKES        1 = run on fakes (never in production)
@@ -38,7 +41,7 @@ import tempfile
 import threading
 
 from . import fakes, kevin, providers
-from .api.auth import LibreChatAuth, owner_moves, parse_owners
+from .api.auth import LibreChatAuth, open_without_redirects, owner_moves, parse_owners
 from .api.connection import DEFAULT_VPN_NETS, parse_nets
 from .api.devparts import StoreOnlyMailbox
 from .api.events import MemoryEventBus
@@ -49,6 +52,8 @@ from .debug_reports import DebugReports
 from .interfaces import ProviderError
 from .logjson import log
 from .logos.service import SenderLogos
+from .memory.feed import MemoryFeed
+from .memory.inbox import Inbox
 from .metrics import METRICS
 from .providers.google import GoogleSignIn
 from .providers.imap import ImapProvider
@@ -202,6 +207,17 @@ def debug_folder(env, store_path: str) -> str:
     return os.path.join(os.path.dirname(store_path), "debug-reports")
 
 
+def build_memory_feed(env, store) -> MemoryFeed | None:
+    """The feed to Kevin's inbox, or None when this home server has none."""
+    inbox_url = env.get("KEVINMAIL_INBOX_URL")
+    if not inbox_url:
+        return None
+    inbox_secret = env.get("KEVINMAIL_INBOX_SECRET")
+    if not inbox_secret:
+        raise SystemExit("KEVINMAIL_INBOX_URL needs KEVINMAIL_INBOX_SECRET.")
+    return MemoryFeed(store, Inbox(inbox_url, inbox_secret, open_without_redirects()))
+
+
 def build_real_service(env) -> Service:
     """The encrypted store, IMAP sync and Mailbox, and Kevin, sharing one bus."""
     auth = build_auth(env)        # a missing setting fails before the store opens
@@ -222,7 +238,9 @@ def build_real_service(env) -> Service:
     uploads = Uploads()
     mailbox = ImapMailbox(store, provider_for=provider_for, bus=bus,
                           uploads=upload_reader(uploads))
-    _safety, mail_kevin, new_mail = kevin.build(store, mailbox, bus, REGISTRY, env)
+    memory_feed = build_memory_feed(env, store)
+    _safety, mail_kevin, new_mail = kevin.build(store, mailbox, bus, REGISTRY, env,
+                                                memory=memory_feed)
     sync = SyncManager(store, provider_for=provider_for, hook=new_mail.hook, bus=bus,
                        metrics=meter)
     parts = base_parts(env, auth, store, mailbox, mail_kevin, bus, uploads)
@@ -232,8 +250,13 @@ def build_real_service(env) -> Service:
     parts.on_account_switched = lambda account: sync.restart(account.id)
     parts.sender_logos = build_sender_logos(env)
     parts.debug_reports = DebugReports(debug_folder(env, store_path))
+    parts.memory = memory_feed
     service = Service(parts, collectors=[store.stats], sync=sync)
     service.closers = [new_mail.gpu.stop, mailbox.close, store.close]
+    if memory_feed is not None:
+        memory_feed.start()
+        # Before the store closes, because the feed reads from it.
+        service.closers.insert(0, memory_feed.stop)
     return service
 
 

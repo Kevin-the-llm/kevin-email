@@ -47,6 +47,7 @@ def rekey(old: SqliteStore, new_path: str, new_keys: Keyring,
         counts["messages"] = _copy_messages(old, new)
         _copy_marks_and_triage(old, new)
         _copy_contacts_and_settings(old, new, owner_moves)
+        _copy_memory_queue(old, new, owner_moves)
     except BaseException:
         new.close()
         os.remove(new_path)
@@ -124,6 +125,12 @@ def _copy_contacts_and_settings(old: SqliteStore, new: SqliteStore, owner_moves:
             new_owner_id = owner_moves.get(row["owner_id"], row["owner_id"])
             db.execute("INSERT OR REPLACE INTO settings VALUES (?,?)",
                        (new_owner_id, row["data"]))
+
+
+def _copy_memory_queue(old: SqliteStore, new: SqliteStore, owner_moves: dict) -> None:
+    """What still has to go to Kevin's inbox, in the same order."""
+    for owner_id, message_id, change in old.memory_queue():
+        new.queue_for_memory(owner_moves.get(owner_id, owner_id), message_id, change)
 
 
 def main(argv: list[str]) -> int:

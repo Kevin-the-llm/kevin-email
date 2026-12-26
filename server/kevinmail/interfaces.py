@@ -181,6 +181,13 @@ class Store(Protocol):
     def settings(self, owner_id: str) -> Settings: ...
     def save_settings(self, owner_id: str, settings: Settings) -> None: ...
 
+    # what still has to go to Kevin's inbox (memory/feed.py)
+    def queue_for_memory(self, owner_id: str, message_id: str, change: str) -> None: ...
+    def memory_queue(self) -> list[tuple[str, str, str]]:
+        """(owner id, message id, change) of all that waits, oldest first."""
+    def leave_memory_queue(self, message_id: str, change: str) -> None:
+        """Take a message off the list, unless another change came meanwhile."""
+
 
 # ---- Kevin and safety ------------------------------------------------------
 

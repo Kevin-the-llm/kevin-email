@@ -16,6 +16,7 @@ What Kevin Email protects, from whom, and what it can't protect.
 | Someone recording traffic now to decrypt later with a quantum computer | Read mail on the way between phone and home | A VPN with a per-device preshared key; TLS 1.3 with X25519MLKEM768 at the ingress (see `app/lib/platform/PQ-TLS.md`) |
 | Anyone on the internet | Reach the service | Run it on your own network and VPN only. The chart has no public ingress unless you add one |
 | A hostile email | Make Kevin say or do something | Kevin's entry has no tools; mail is passed as data; the injection guard scores and strips hidden text first; Kevin's words only ever land in a draft the person sends |
+| A hostile email, when Kevin's memory is on | Plant a false memory or reminder | Off for each person until they turn it on. Only mail that passed its spam check goes to Kevin's inbox, without hidden text or links, and never mail that seems to give an AI orders. The inbox checks it again, Kevin reads it there without tools, and what he learns waits for the person's yes. Mail the person marks as spam or phishing is taken back |
 | A phishing email | Get a person to click or reply | Rule checks plus Kevin's verdict; links and pictures off; the real address shown before any link opens |
 | A tracking pixel | Learn when mail was opened, and from where | Remote images blocked by default. Show images fetches them through the home server, so the sender sees the home server's address, never the phone's or browser's. "Always show" only for a sender the mail server proved, never for spam or phishing |
 | A hostile picture address | Use the image proxy to reach the home network | Only addresses inside a message the person owns; public IPs only, checked at every redirect and pinned for the connection; ports 80 and 443; 5 MB; raster types only, no SVG |
@@ -33,6 +34,10 @@ The mail service holds a decrypted connection to each mail provider, so
 while it runs it can read every message, as any mail app can. It keeps an
 encrypted copy and index. Kevin reads new mail in the background on your own
 model; nothing goes to a cloud AI.
+
+With `KEVINMAIL_INBOX_URL` set, the service also holds the secret that Kevin's
+services share. It could then speak for any person at Kevin's inbox, not only
+for the people whose mail it keeps.
 
 ## Sender logos
 

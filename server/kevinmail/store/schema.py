@@ -107,6 +107,11 @@ MIGRATIONS = [
     CREATE TABLE image_senders (owner_id TEXT NOT NULL, ckey TEXT NOT NULL,
                                 addr BLOB NOT NULL, PRIMARY KEY (owner_id, ckey));
     """,
+    # 2 -> 3: checked mail that still has to go to Kevin's inbox (memory/feed.py).
+    """
+    CREATE TABLE memory_queue (message_id TEXT PRIMARY KEY, owner_id TEXT NOT NULL,
+                               change TEXT NOT NULL);
+    """,
 ]
 
 VERSION = len(MIGRATIONS)

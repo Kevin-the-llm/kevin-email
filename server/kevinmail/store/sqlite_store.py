@@ -1117,6 +1117,23 @@ class SqliteStore:
             db.execute("INSERT OR REPLACE INTO settings VALUES (?,?)",
                        (owner_id, json.dumps(dc.asdict(settings))))
 
+    def queue_for_memory(self, owner_id: str, message_id: str, change: str) -> None:
+        """Put a message on the list for Kevin's inbox. The newest change counts."""
+        with self._transaction() as db:
+            db.execute("INSERT OR REPLACE INTO memory_queue VALUES (?,?,?)",
+                       (message_id, owner_id, change))
+
+    def memory_queue(self) -> list[tuple[str, str, str]]:
+        """(owner id, message id, change) of all that waits, oldest first."""
+        rows = self._rows("SELECT owner_id, message_id, change FROM memory_queue ORDER BY rowid")
+        return [(row["owner_id"], row["message_id"], row["change"]) for row in rows]
+
+    def leave_memory_queue(self, message_id: str, change: str) -> None:
+        """Take a message off the list, unless another change came meanwhile."""
+        with self._transaction() as db:
+            db.execute("DELETE FROM memory_queue WHERE message_id=? AND change=?",
+                       (message_id, change))
+
     def reclean_html(self, cleaner_version: int, clean) -> int:
         """Clean every stored message's HTML again from its original mail,
         once per cleaner_version. clean(rfc822) gives (HTML, its links,

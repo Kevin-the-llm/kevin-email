@@ -64,6 +64,12 @@ void main() {
     expect(report.analysisError, isNull);
   });
 
+  test('KevinMemory', () {
+    final memory = KevinMemory.fromJson(example('KevinMemory'));
+    expect(memory.isAvailable, isTrue);
+    expect(memory.isOn, isFalse);
+  });
+
   test('every example has a test above', () {
     final names = Directory('../shared/api/examples')
         .listSync()
@@ -74,6 +80,7 @@ void main() {
       'ThreadPage.json', 'Thread.json', 'Event.json', 'Settings.json',
       'Connection.json', 'KevinSummary.json', 'Me.json', 'Briefing.json',
       'SearchPage.json', 'Draft.json', 'Fix.json', 'DebugReport.json',
+      'KevinMemory.json',
     });
   });
 }
