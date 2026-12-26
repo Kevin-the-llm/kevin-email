@@ -48,6 +48,8 @@ CONNECT_TIMEOUT = 30
 # waiting on these two, so neither gets SOCK_TIMEOUT.
 CHECK_TIMEOUT = 5
 GOODBYE_TIMEOUT = 1
+# A command that takes longer than this gets a log line.
+SLOW_COMMAND_SECONDS = 1.0
 # Home routers' NAT tables forget a silent connection
 # long before 24 minutes. A probe a minute keeps the path open.
 KEEPALIVE_IDLE, KEEPALIVE_INTERVAL, KEEPALIVE_COUNT = 60, 20, 3
@@ -259,6 +261,23 @@ class _Reader:
         pass
 
 
+def _milliseconds_since(started: float) -> int:
+    return int((time.monotonic() - started) * 1000)
+
+
+class StepTimes:
+    """How long each step of a connection took, for its log line."""
+
+    def __init__(self):
+        self.milliseconds: dict[str, int] = {}
+        self._step_started = time.monotonic()
+
+    def finish(self, step: str) -> None:
+        """End the current step under this name and start the next one."""
+        self.milliseconds[step + "_ms"] = _milliseconds_since(self._step_started)
+        self._step_started = time.monotonic()
+
+
 class _IMAP4_SSL(imaplib.IMAP4_SSL):
     """IMAP4_SSL that connects to an address already checked by hosts.py
     (no second DNS lookup), verifies the certificate for the host NAME, and
@@ -271,6 +290,18 @@ class _IMAP4_SSL(imaplib.IMAP4_SSL):
     def _create_socket(self, timeout):
         sock = socket.create_connection((self._addr, self.port), timeout)
         return self.ssl_context.wrap_socket(sock, server_hostname=self.host)
+
+    def _simple_command(self, name, *args):
+        """Every command but IDLE goes through here. A slow one is logged by
+        name only: its arguments can hold the password or folder names."""
+        started = time.monotonic()
+        try:
+            return super()._simple_command(name, *args)
+        finally:
+            milliseconds = _milliseconds_since(started)
+            if milliseconds > SLOW_COMMAND_SECONDS * 1000:
+                command = "UID " + args[0] if name == "UID" else name
+                log("imap_slow_command", command=command, ms=milliseconds)
 
     def open(self, host="", port=imaplib.IMAP4_SSL_PORT, timeout=None):
         super().open(host, port, timeout)
@@ -797,9 +828,12 @@ class ImapProvider:
 
     def connect(self, account: Account, password: str) -> ImapSession:
         self.guard.check(account.id, password)
+        steps = StepTimes()
         addr = hosts.checked_address(account.imap_host, account.imap_port,
                                      hosts.IMAP_PORTS, self.allow_hosts, self.any_port)
+        steps.finish("address")
         google_login = self._google_login(account, password)
+        steps.finish("google_token")
         ctx = self._ctx()
         try:
             M = _IMAP4_SSL(account.imap_host, account.imap_port, addr,
@@ -808,6 +842,7 @@ class ImapProvider:
             self.metrics.inc("kevinmail_imap_login_total", {"account": account.id, "result": "error"})
             log("imap_connect_failed", account=account.id, error=type(e).__name__)
             raise ProviderError("Could not reach the mail server.") from e
+        steps.finish("connect")
         try:
             self.guard.before(account.id, password, "imap")
         except ProviderError:
@@ -841,14 +876,16 @@ class ImapProvider:
         except (OSError, ssl.SSLError) as e:
             self.metrics.inc("kevinmail_imap_login_total", {"account": account.id, "result": "error"})
             raise ProviderError("The mail server dropped the connection.") from e
+        steps.finish("login")
         self.guard.ok(account.id)
         self.metrics.inc("kevinmail_imap_login_total", {"account": account.id, "result": "ok"})
         M.sock.settimeout(SOCK_TIMEOUT)
         keepalive(M.sock)
         group = tls.negotiated_group(M.sock, account.imap_host, account.imap_port, ctx, addr)
+        steps.finish("tls_check")
         self._record_group(account, "imap", group)
         log("imap_connected", account=account.id, tls_group=group or "unknown",
-            gmail=self.gmail)
+            gmail=self.gmail, **steps.milliseconds)
         return ImapSession(account, M, self.gmail, group)
 
     def send(self, account: Account, password: str, rfc822: bytes,

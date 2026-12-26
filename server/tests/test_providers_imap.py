@@ -179,6 +179,28 @@ class GmailSession(Base):
         self.assertLess(time.monotonic() - t0, 5)
         s.noop()                                            # connection still usable
 
+    def test_the_log_says_how_long_each_step_took(self):
+        with mock.patch.object(imap, "log") as log:
+            self.connect()
+        log.assert_called_once()
+        self.assertEqual(log.call_args.args, ("imap_connected",))
+        for step in ("address", "google_token", "connect", "login", "tls_check"):
+            with self.subTest(step=step):
+                self.assertGreaterEqual(log.call_args.kwargs[step + "_ms"], 0)
+
+    def test_a_slow_command_is_logged_by_name_only(self):
+        with mock.patch.object(imap, "SLOW_COMMAND_SECONDS", -1), \
+                mock.patch.object(imap, "log") as log:
+            session = self.connect()
+            session.set_labels(session.sync_folders()[0], 1, {"Private label"}, set())
+        slow = [call.kwargs for call in log.call_args_list if call.args == ("imap_slow_command",)]
+        commands = [fields["command"] for fields in slow]
+        self.assertIn("LOGIN", commands)
+        self.assertIn("UID STORE", commands)
+        for fields in slow:
+            self.assertEqual(set(fields), {"command", "ms"})
+        self.assertNotIn("Private label", str(slow))
+
     def test_labels_flags_and_folders(self):
         self.srv.deliver(fixture("plain.eml"))
         s = self.connect()
