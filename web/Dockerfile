@@ -10,7 +10,7 @@
 
 # Stage 1: the Flutter web build. Same image and same Flutter as CI:
 # the image's 3.44, replaced by the pinned 3.50 from tool/install_flutter.sh.
-FROM ghcr.io/cirruslabs/flutter@sha256:46691e311715845de03a3ba4753a475476936805b29431b1f00f1816981033f8 AS build
+FROM ghcr.io/cirruslabs/flutter@sha256:217a3d81b124f3fab82b24633bf66b256cc74528b894e7f17103f70150232077 AS build
 COPY app/tool/install_flutter.sh /tmp/install_flutter.sh
 RUN sh /tmp/install_flutter.sh /opt/flutter-pinned
 ENV PATH=/opt/flutter-pinned/bin:$PATH
