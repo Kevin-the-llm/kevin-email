@@ -59,6 +59,11 @@ class GoogleSignIn(private val context: Context) {
         if (request != REQUEST) return
         val listener = waiting ?: return
         waiting = null
+        // Going back can close the window without an answer.
+        if (data == null) {
+            listener.onCode(null)
+            return
+        }
         try {
             val result = Identity.getAuthorizationClient(context).getAuthorizationResultFromIntent(data)
             listener.onCode(result.serverAuthCode)
