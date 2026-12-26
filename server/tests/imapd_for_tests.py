@@ -125,6 +125,7 @@ class ImapServer:
         self.access_token: str | None = None  # XOAUTH2 lets this one in
         self.login_reply: str | None = None   # e.g. "NO [UNAVAILABLE] try later"
         self.drop_on_login = False            # hang up mid-login
+        self.silent_on: set[str] = set()      # commands that never get an answer
         self.idle_burst = False               # send "+ idling" and EXISTS together
         self.idling = threading.Event()       # a client has started IDLE
         self.bodies_served = 0
@@ -246,6 +247,8 @@ class Conn:
             if not toks:
                 return
             tag, cmd, args = toks[0], str(toks[1]).upper(), toks[2:]
+            if cmd in self.s.silent_on:
+                continue
             try:
                 if cmd == "UID":
                     sub, args = str(args[0]).upper(), args[1:]

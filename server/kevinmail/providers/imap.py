@@ -44,6 +44,10 @@ RENEW = 24 * 60
 # A blocking read gives up after this; must exceed RENEW (mail_idle.py).
 SOCK_TIMEOUT = RENEW + 120
 CONNECT_TIMEOUT = 30
+# An old connection may be dead without saying so. Someone's tap can be
+# waiting on these two, so neither gets SOCK_TIMEOUT.
+CHECK_TIMEOUT = 5
+GOODBYE_TIMEOUT = 1
 # Home routers' NAT tables forget a silent connection
 # long before 24 minutes. A probe a minute keeps the path open.
 KEEPALIVE_IDLE, KEEPALIVE_INTERVAL, KEEPALIVE_COUNT = 60, 20, 3
@@ -705,7 +709,11 @@ class ImapSession:
         return Folder(wire, self.account.id, name.split("/")[-1], role_for(wire, [], self.delimiter))
 
     def noop(self) -> None:
+        """Check that the connection still answers, and soon. After an error
+        the connection is only good for close()."""
+        self.M.sock.settimeout(CHECK_TIMEOUT)
         self._ok(*self.M.noop(), "checking the connection")
+        self.M.sock.settimeout(SOCK_TIMEOUT)
 
     def interrupt(self) -> None:
         """Cut the connection now, from any thread, without saying goodbye.
@@ -718,9 +726,18 @@ class ImapSession:
             pass
 
     def close(self) -> None:
+        """Say goodbye and hang up, without waiting long for the answer."""
         try:
+            self.M.sock.settimeout(GOODBYE_TIMEOUT)
             self.M.logout()
         except Exception:  # noqa: BLE001 -- closing a dead connection is fine
+            # logout() hangs up only after an answer.
+            self._hang_up()
+
+    def _hang_up(self) -> None:
+        try:
+            self.M.shutdown()
+        except Exception:  # noqa: BLE001 -- already hung up
             pass
 
 
