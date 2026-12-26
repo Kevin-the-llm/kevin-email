@@ -22,6 +22,7 @@ What Kevin Email protects, from whom, and what it can't protect.
 | A hostile attachment | Run on the phone, or read other files | Fetched only when the person taps it, never from a mail Kevin calls phishing. The app that opens it can read that one copy only, which is deleted later. Android apps are never opened, only saved. The browser only saves |
 | Another person in the household | Read someone else's mail | Every store query is scoped to the signed-in person; another person's id is "not found" |
 | A stolen phone | Read the cached mail | Cache encrypted with a key in Android Keystore; the Kevin login can be revoked in LibreChat |
+| Another app on the phone | Ask for the login, or pose as a Kevin app and lend a false one | Both sides check that the other is a known Kevin app signed with the same key. What is lent is a token that lasts 15 minutes by default; only the Kevin app gets the renewal key too, for its pictures |
 | A stolen backup disk | Read the mail copy | Bodies and passwords encrypted with AES-256-GCM; the key lives in a Kubernetes Secret, not in the backup |
 
 ## What the server can see

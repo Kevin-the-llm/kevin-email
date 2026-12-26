@@ -221,7 +221,7 @@ void main() {
   });
 
   testWidgets('settings: Sign out is there when home is away, and absent in the demo', (tester) async {
-    await pumpScreen(tester, SettingsScreen(api: _Away(), onSignOut: () async {}));
+    await pumpScreen(tester, SettingsScreen(api: _Away(), onSignOut: SignOut(() async {})));
     expect(find.text('Try again'), findsOneWidget);
     // The message at the bottom must not cover it.
     expect(find.byType(SnackBar), findsOneWidget);

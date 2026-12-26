@@ -27,8 +27,12 @@ class SignInScreen extends StatefulWidget {
     this.cas = const ServerCas(),
     this.onPhoneCas,
     this.onDemo,
+    this.notice,
   });
   final SignIn onSignIn;
+
+  /// Something the other Kevin apps on the phone said, or null.
+  final String? notice;
 
   /// Opens the demo with sample mail, no server needed. Null hides the button.
   final VoidCallback? onDemo;
@@ -152,6 +156,7 @@ class _SignInScreenState extends State<SignInScreen> {
   @override
   Widget build(BuildContext context) {
     final p = context.mail;
+    final problem = _error ?? widget.notice;
     return Scaffold(
       body: SafeArea(
         child: Center(
@@ -196,10 +201,10 @@ class _SignInScreenState extends State<SignInScreen> {
                       autofill: const [AutofillHints.password],
                       onSubmitted: (_) => _go(),
                     ),
-                    if (_error != null) ...[
+                    if (problem != null) ...[
                       const SizedBox(height: 12),
                       Text(
-                        _error!,
+                        problem,
                         style: TextStyle(color: p.dangerInk, fontWeight: FontWeight.w700),
                       ),
                     ],

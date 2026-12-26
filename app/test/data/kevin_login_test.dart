@@ -107,6 +107,35 @@ void main() {
     expect(await login.hasLogin(), isFalse);
   });
 
+  test('on the web, sign-out renews an expired token, so that the cookie goes too', () async {
+    http = FakeHomeHttp(platformCookies: true);
+    login = KevinLogin(http: http, authBase: 'https://mail.example.com/kevin', store: store);
+    http.on('/kevin/api/auth/login', (_) => FakeHomeHttp.json(200, loginOk));
+    http.on('/kevin/api/auth/refresh', (_) => FakeHomeHttp.json(200, {'token': 't2'}));
+    http.on('/kevin/api/auth/logout', (_) => FakeHomeHttp.json(401, {}));
+    http.on('/kevin/api/auth/logout', (_) => FakeHomeHttp.json(200, {}));
+    await login.signIn('a@b.c', 'x');
+
+    await login.signOut();
+
+    expect(http.sent.last.url.path, '/kevin/api/auth/logout');
+    expect(http.sent.last.headers['Authorization'], 'Bearer t2');
+    expect(await login.hasLogin(), isFalse);
+  });
+
+  test('a renewal that ends after a sign-out does not bring the login back', () async {
+    store.values
+      ..['kevin.signed_in'] = '1'
+      ..['kevin.refresh'] = 'refreshToken=r1';
+    http.on('/api/auth/refresh', (_) async {
+      await login.forget();
+      return FakeHomeHttp.json(200, {'token': 't2'}, cookies: {'refreshToken': 'r2'});
+    });
+
+    await expectLater(login.renew(), throwsA(isA<SignInAgain>()));
+    expect(store.values, isEmpty);
+  });
+
   test('sign-out works away from home', () async {
     store.values
       ..['kevin.signed_in'] = '1'

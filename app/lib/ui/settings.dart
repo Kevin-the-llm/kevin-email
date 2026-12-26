@@ -9,8 +9,16 @@ import 'look.dart';
 import 'sign_in.dart';
 import 'widgets.dart';
 
-/// Ends the login on this device.
-typedef SignOut = Future<void> Function();
+/// How the person signs out, on this device or on the whole phone.
+class SignOut {
+  const SignOut(this.run, {this.countOtherWaitingChanges});
+
+  final Future<void> Function() run;
+
+  /// How many changes the other Kevin apps on the phone would lose. Null where
+  /// no other app shares the login.
+  final Future<int> Function()? countOtherWaitingChanges;
+}
 
 class SettingsScreen extends StatelessWidget {
   const SettingsScreen({super.key, required this.api, this.onSettings, this.onlyNeedsYou, this.onSignOut});
@@ -146,12 +154,15 @@ class _SettingsViewState extends State<SettingsView> {
 
   /// Asks first. The screens go back to sign-in by themselves once it is done.
   Future<void> _signOut() async {
+    final warning = await _otherAppsWarning();
+    if (!mounted) return;
     final sure = await showDialog<bool>(
       context: context,
       builder: (c) => AlertDialog(
         title: const Text('Sign out?'),
-        content: const Text(
-          "This device forgets your login and its copy of your mail. Nothing at home or at your mail provider is deleted.",
+        content: Text(
+          "This device forgets your login and its copy of your mail. Nothing at home or at your mail provider is "
+          "deleted.$warning",
         ),
         actions: [
           TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Stay signed in')),
@@ -161,8 +172,19 @@ class _SettingsViewState extends State<SettingsView> {
     );
     if (sure != true || !mounted) return;
     setState(() => _signingOut = true);
-    await guarded(context, () => widget.onSignOut!());
+    await guarded(context, () => widget.onSignOut!.run());
     if (mounted) setState(() => _signingOut = false);
+  }
+
+  /// What signing out does to the other Kevin apps, to add to the question.
+  Future<String> _otherAppsWarning() async {
+    final countOtherWaitingChanges = widget.onSignOut!.countOtherWaitingChanges;
+    if (countOtherWaitingChanges == null) return '';
+    const warning = '\n\nThis also signs out the other Kevin apps on this phone.';
+    final waitingCount = await countOtherWaitingChanges();
+    if (waitingCount == 0) return warning;
+    final changes = waitingCount == 1 ? 'A change' : '$waitingCount changes';
+    return '$warning $changes in them not sent home yet will be lost.';
   }
 
   void _openDebugLog() {

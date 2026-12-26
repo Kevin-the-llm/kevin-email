@@ -32,6 +32,8 @@ class MailApp extends StatefulWidget {
     this.onPhoneCas,
     this.onlyNeedsYou,
     this.onDemo,
+    this.signInNotice,
+    this.isLookingForLogin = false,
   });
 
   /// Null until the phone app knows where home is, so only when signed out.
@@ -58,6 +60,13 @@ class MailApp extends StatefulWidget {
 
   /// Shows "Try the demo" on the sign-in screen (the phone app).
   final VoidCallback? onDemo;
+
+  /// What the sign-in screen says about the other Kevin apps on the phone.
+  final String? signInNotice;
+
+  /// True until the other Kevin apps have answered for the first time. The
+  /// sign-in screen would only flash by.
+  final bool isLookingForLogin;
 
   @override
   State<MailApp> createState() => _MailAppState();
@@ -135,21 +144,30 @@ class _MailAppState extends State<MailApp> {
       },
       child: child!,
     ),
-    home: _signedIn && widget.api != null
-        ? MailHome(
-            api: widget.api!,
-            onSettings: _applySettings,
-            onlyNeedsYou: widget.onlyNeedsYou,
-            onSignOut: widget.signOut,
-          )
-        : SignInScreen(
-            onSignIn: _signIn,
-            askAddress: widget.askAddress,
-            cas: widget.cas,
-            onPhoneCas: widget.onPhoneCas,
-            onDemo: widget.onDemo,
-          ),
+    home: _firstScreen(),
   );
+
+  Widget _firstScreen() {
+    if (_signedIn && widget.api != null) {
+      return MailHome(
+        api: widget.api!,
+        onSettings: _applySettings,
+        onlyNeedsYou: widget.onlyNeedsYou,
+        onSignOut: widget.signOut,
+      );
+    }
+    if (widget.isLookingForLogin) {
+      return const Scaffold(body: Center(child: CircularProgressIndicator()));
+    }
+    return SignInScreen(
+      onSignIn: _signIn,
+      askAddress: widget.askAddress,
+      cas: widget.cas,
+      onPhoneCas: widget.onPhoneCas,
+      onDemo: widget.onDemo,
+      notice: widget.signInNotice,
+    );
+  }
 }
 
 class MailHome extends StatelessWidget {

@@ -10,8 +10,10 @@
 // Ported from kevin-texts' lib/kevin_api.dart (login, _refresh, logout).
 import 'dart:async';
 import 'dart:convert';
+import 'dart:math';
 
 import 'home_http.dart';
+import 'login.dart';
 import 'mail_api.dart';
 import 'secret_store.dart';
 
@@ -23,7 +25,7 @@ class SignInFailed implements Exception {
   String toString() => message;
 }
 
-class KevinLogin {
+class KevinLogin implements Login {
   KevinLogin({
     required this.http,
     required this.authBase,
@@ -39,6 +41,11 @@ class KevinLogin {
 
   static const _cookieKey = 'kevin.refresh';
   static const _signedInKey = 'kevin.signed_in';
+  static const _loginIdKey = 'kevin.login_id';
+  static const _cookiePrefix = 'refreshToken=';
+
+  /// Another Kevin app that signs out this one waits 20 seconds at most.
+  static const _longestGoodbye = Duration(seconds: 10);
 
   String? _token;
   Future<String>? _renewing;
@@ -48,13 +55,31 @@ class KevinLogin {
 
   Uri _auth(String path) => Uri.parse('$authBase/api/auth/$path');
 
-  /// True when a login is kept from before (it may still have expired).
+  @override
   Future<bool> hasLogin() async => (await store.read(_signedInKey)) == '1';
+
+  /// LibreChat's renewal key, or null when signed out. The web app never sees it.
+  Future<String?> renewalKey() async {
+    final cookie = await store.read(_cookieKey);
+    return cookie?.substring(_cookiePrefix.length);
+  }
+
+  /// A random name for this sign-in. The apps that borrow it see from a new one
+  /// that somebody signed in again.
+  Future<String> loginId() async {
+    final keptId = await store.read(_loginIdKey);
+    if (keptId != null) return keptId;
+    final random = Random.secure();
+    final bytes = [for (var i = 0; i < 16; i++) random.nextInt(256)];
+    final newId = base64Url.encode(bytes);
+    await store.write(_loginIdKey, newId);
+    return newId;
+  }
 
   Future<void> _keep(HomeResponse res) async {
     final c = res.cookies['refreshToken'];
     if (c != null && !http.platformCookies) {
-      await store.write(_cookieKey, 'refreshToken=$c');
+      await store.write(_cookieKey, '$_cookiePrefix$c');
     }
   }
 
@@ -97,25 +122,30 @@ class KevinLogin {
       throw SignInFailed('Sign-in did not work (code ${res.status}).');
     }
     _token = json['token'] as String;
+    await store.write(_loginIdKey, null);
     await _keep(res);
     await store.write(_signedInKey, '1');
     changes.add(true);
   }
 
-  /// A token to send now. Renews when there is none.
+  @override
   Future<String> token() async => _token ?? await renew();
 
   /// Get a new token with the renewal key. Calls at the same time share one
   /// renewal: the server replaces the key each time, so a second renewal
   /// with the old key would sign the person out.
+  @override
   Future<String> renew() => _renewing ??= _renew().whenComplete(() => _renewing = null);
 
   Future<String> _renew() async {
     // On the web the flag is not kept across a reload, but the browser's
     // cookie is: try it.
     if (!http.platformCookies && !await hasLogin()) throw const SignInAgain();
+    final keyBefore = await renewalKey();
     final res = await http.send('POST', _auth('refresh'),
         headers: {'Accept': 'application/json', ...await _cookieHeader()});
+    // The person signed out meanwhile. Keeping the new key would undo that.
+    if (await renewalKey() != keyBefore) throw const SignInAgain();
     final json = _json(res.body);
     if (res.status == 200 && json is Map && json['token'] is String) {
       _token = json['token'] as String;
@@ -126,20 +156,21 @@ class KevinLogin {
     // Only a clear "no" ends the login. A server that is starting or busy
     // (502, 503) is not a reason to sign the person out.
     if (res.status == 200 || res.status == 401 || res.status == 403) {
-      await _forget();
+      await forget();
       throw const SignInAgain();
     }
     throw const NotHome();
   }
 
-  /// The token was refused by the mail service: drop it so the next call
-  /// renews.
+  @override
   void tokenRefused(String token) {
     if (_token == token) _token = null;
   }
 
-  Future<void> _forget() async {
+  @override
+  Future<void> forget() async {
     _token = null;
+    await store.write(_loginIdKey, null);
     await store.write(_cookieKey, null);
     await store.write(_signedInKey, null);
     changes.add(false);
@@ -148,19 +179,29 @@ class KevinLogin {
   /// Sign out here and at the server. On the phone it works with no network
   /// too. On the web only the server can take the browser's cookie away, so
   /// without it this throws [NotHome] and the person is still signed in.
+  @override
   Future<void> signOut() async {
     try {
-      final t = _token ?? await renew();
-      final answer = await http.send('POST', _auth('logout'), headers: {
-        'Authorization': 'Bearer $t',
-        ...await _cookieHeader(),
-      }, timeout: const Duration(seconds: 10));
-      if (answer.status >= 500) throw const NotHome();
+      await _signOutAtServer().timeout(_longestGoodbye, onTimeout: () => throw const NotHome());
     } on NotHome {
       if (http.platformCookies) rethrow;
     } catch (_) {
       // The login had ended already.
     }
-    await _forget();
+    await forget();
   }
+
+  Future<void> _signOutAtServer() async {
+    var answer = await _sendLogout(await token());
+    if (answer.status == 401 || answer.status == 403) {
+      // The token had expired, so the server kept the browser's cookie.
+      answer = await _sendLogout(await renew());
+    }
+    if (answer.status >= 400) throw const NotHome();
+  }
+
+  Future<HomeResponse> _sendLogout(String token) async => http.send('POST', _auth('logout'), headers: {
+        'Authorization': 'Bearer $token',
+        ...await _cookieHeader(),
+      });
 }
