@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.14.1](https://github.com/Kevin-the-llm/kevin-email/compare/v0.14.0...v0.14.1) (2026-12-26)
+
+
+### Bug Fixes
+
+* stop the app closing when Archive on a notification is slow ([#89](https://github.com/Kevin-the-llm/kevin-email/issues/89)) ([8b4a189](https://github.com/Kevin-the-llm/kevin-email/commit/8b4a1891f8bc4620244cbbbd730aede60d28f75b))
+
 ## [0.14.0](https://github.com/Kevin-the-llm/kevin-email/compare/v0.13.0...v0.14.0) (2026-12-26)
 
 
