@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.14.2](https://github.com/Kevin-the-llm/kevin-email/compare/v0.14.1...v0.14.2) (2026-12-26)
+
+
+### Bug Fixes
+
+* fit wide emails to the screen instead of cutting them off ([#92](https://github.com/Kevin-the-llm/kevin-email/issues/92)) ([7e83947](https://github.com/Kevin-the-llm/kevin-email/commit/7e839472e5a546d350431b0c4b75ffbf84e33bd0))
+* stop an old mail connection from holding up Archive ([#91](https://github.com/Kevin-the-llm/kevin-email/issues/91)) ([2f8a1ee](https://github.com/Kevin-the-llm/kevin-email/commit/2f8a1ee0e23f5f9649a99fe037544029c7969a9d))
+
 ## [0.14.1](https://github.com/Kevin-the-llm/kevin-email/compare/v0.14.0...v0.14.1) (2026-12-26)
 
 
