@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.15.0](https://github.com/Kevin-the-llm/kevin-email/compare/v0.14.3...v0.15.0) (2026-12-27)
+
+
+### Features
+
+* add Reply all and Forward, and make Reply answer only the sender ([#96](https://github.com/Kevin-the-llm/kevin-email/issues/96)) ([7c90b2c](https://github.com/Kevin-the-llm/kevin-email/commit/7c90b2c6a9850291c3daa66fd4984470be1c09a4))
+
 ## [0.14.3](https://github.com/Kevin-the-llm/kevin-email/compare/v0.14.2...v0.14.3) (2026-12-26)
 
 
