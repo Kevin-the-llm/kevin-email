@@ -62,7 +62,7 @@ void main() {
     expect(find.text('Nothing in Drafts.'), findsOneWidget);
   });
 
-  test('a draft goes on as a reply, and one with attachments stays read only', () {
+  test('a draft goes on as a reply, and one with attachments keeps them', () {
     Message message(String id, String label, {List<Attachment> attachments = const []}) => Message(
       id: id,
       threadId: 't',
@@ -88,6 +88,8 @@ void main() {
     expect((seed.draftId, seed.inReplyTo, seed.threadId), ('m3', 'm1', 't'));
     expect(ComposeSeed.draft(thread([message('m1', 'inbox')])), isNull);
     const file = Attachment(id: 'f', filename: 'a.pdf', contentType: 'application/pdf', size: 1);
-    expect(ComposeSeed.draft(thread([message('m2', 'drafts', attachments: [file])])), isNull);
+    final withFile = ComposeSeed.draft(thread([message('m2', 'drafts', attachments: [file])]))!;
+    expect(withFile.forwardOf, 'm2');
+    expect(withFile.attachments, [file]);
   });
 }

@@ -329,6 +329,7 @@ class _WebLayoutState extends State<WebLayout> {
           summary: _summary,
           wide: true,
           onDone: _closeThread,
+          onCompose: _compose,
         );
       case _Right.compose:
         return Align(

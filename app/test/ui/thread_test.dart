@@ -86,9 +86,9 @@ void main() {
     expect(find.text('Kevin writes into your draft. Only you can send.'), findsOneWidget);
     final body = tester.widget<TextField>(find.byWidgetPredicate((w) => w is TextField && w.minLines == 8));
     expect(body.controller!.text, 'Hi Dana,\n\nHappy to! Chili and firewood are on me.\n\nAlex');
-    // The person's own address is not in To; Dana and Sam are.
+    // Reply goes to the sender only.
     expect(find.text('Dana Whitfield'), findsOneWidget);
-    expect(find.text('Sam Okafor'), findsOneWidget);
+    expect(find.text('Sam Okafor'), findsNothing);
 
     // Kevin rewriting never sends.
     await tester.tap(find.text('Friendlier'));
@@ -99,7 +99,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(api.sent, hasLength(1));
     expect(api.sent.single.inReplyTo, 'm_t_cabin_6');
-    expect(api.sent.single.to.map((a) => a.email), ['dana@example.com', 'sam@example.com']);
+    expect(api.sent.single.to.map((a) => a.email), ['dana@example.com']);
     expect(api.sent.single.bodyText, contains("Can't wait!"));
     expect(find.text('Sent'), findsOneWidget);
   });

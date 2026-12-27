@@ -5,9 +5,13 @@ import 'package:flutter/material.dart';
 
 import '../data/mail_api.dart';
 import '../data/models.dart';
+import 'attachments.dart';
 import 'look.dart';
 import 'report.dart';
 import 'widgets.dart';
+
+/// The ways to answer a message.
+enum AnswerKind { reply, replyAll, forward }
 
 /// What a new draft starts with.
 class ComposeSeed {
@@ -18,12 +22,23 @@ class ComposeSeed {
     this.subject = '',
     this.body = '',
     this.inReplyTo,
+    this.forwardOf,
+    this.forwardedText = '',
+    this.attachments = const [],
     this.threadId,
     this.draftId,
     this.greet = false,
   });
 
   final String? accountId, inReplyTo, threadId;
+
+  /// The message whose [attachments] the server adds when this is sent.
+  final String? forwardOf;
+  final List<Attachment> attachments;
+
+  /// The forwarded message, kept apart from [body] so Kevin's writing help
+  /// never changes what someone else wrote.
+  final String forwardedText;
 
   /// The saved draft this goes on with. Saving replaces it, sending removes it.
   final String? draftId;
@@ -35,42 +50,97 @@ class ComposeSeed {
 
   bool get isReply => inReplyTo != null;
 
-  /// Reply to everyone on the last message. The person's own addresses are
-  /// dropped once their accounts load.
-  factory ComposeSeed.reply(Thread t, {String body = ''}) {
-    final last = t.messages.last;
+  /// Answers [message], which is part of [thread], in the way [kind] says.
+  factory ComposeSeed.answer(Thread thread, Message message, AnswerKind kind, {String body = ''}) {
+    if (kind == AnswerKind.forward) return ComposeSeed._forward(thread, message);
+    return ComposeSeed._reply(thread, message, everyone: kind == AnswerKind.replyAll, body: body);
+  }
+
+  /// The person's own addresses are dropped once their accounts load.
+  factory ComposeSeed._reply(Thread thread, Message message, {required bool everyone, required String body}) {
+    // Following up on their own mail goes to the people it was sent to.
+    final to = [if (!_isSent(message)) message.from];
+    if (everyone || to.isEmpty) to.addAll(message.to);
     final seen = <String>{};
-    final to = [last.from, ...last.to, ...last.cc].where((a) => seen.add(a.email.toLowerCase())).toList();
-    final subject = t.subject.toLowerCase().startsWith('re:') ? t.subject : 'Re: ${t.subject}';
+    bool isNew(Address address) => seen.add(address.email.toLowerCase());
     return ComposeSeed(
-      accountId: t.accountId,
-      to: to,
-      subject: subject,
+      accountId: thread.accountId,
+      to: to.where(isNew).toList(),
+      cc: everyone ? message.cc.where(isNew).toList() : const [],
+      subject: _hasPrefix(thread.subject, const ['re:']) ? thread.subject : 'Re: ${thread.subject}',
       body: body,
-      inReplyTo: last.id,
-      threadId: t.id,
+      inReplyTo: message.id,
+      threadId: thread.id,
       greet: true,
     );
   }
 
-  /// Goes on with the draft in [t]. Null when there is none, or when it has
-  /// attachments: saving it from here would drop them.
+  factory ComposeSeed._forward(Thread thread, Message message) => ComposeSeed(
+    accountId: thread.accountId,
+    subject: _hasPrefix(message.subject, const ['fwd:', 'fw:']) ? message.subject : 'Fwd: ${message.subject}',
+    forwardOf: message.id,
+    forwardedText: _forwardedText(message),
+    attachments: message.attachments,
+    threadId: thread.id,
+  );
+
+  static bool _hasPrefix(String subject, List<String> prefixes) => prefixes.any(subject.toLowerCase().startsWith);
+
+  static const _forwardedMarker = '---------- Forwarded message ---------';
+
+  /// The original under the headers Gmail puts above a forwarded message.
+  static String _forwardedText(Message message) {
+    final lines = [
+      _forwardedMarker,
+      'From: ${_nameAndEmail(message.from)}',
+      'Date: ${fullDate(message.date)}',
+      'Subject: ${message.subject}',
+      'To: ${message.to.map(_nameAndEmail).join(', ')}',
+      if (message.cc.isNotEmpty) 'Cc: ${message.cc.map(_nameAndEmail).join(', ')}',
+      '',
+      message.bodyText,
+    ];
+    return lines.join('\n');
+  }
+
+  static String _nameAndEmail(Address address) =>
+      address.name.isEmpty ? address.email : '${address.name} <${address.email}>';
+
+  /// Goes on with the draft in [t]. Null when there is none.
   static ComposeSeed? draft(Thread t) {
     final draft = t.messages.where(_isDraft).lastOrNull;
-    if (draft == null || draft.attachments.isNotEmpty) return null;
+    if (draft == null) return null;
     // A draft that was saved again leaves its old copy in Trash.
     final answered = t.messages.where((m) => !_isDraft(m) && !_isTrash(m)).lastOrNull;
+    final bodyEnd = _forwardedStart(draft.bodyText) ?? draft.bodyText.length;
     return ComposeSeed(
       accountId: draft.accountId,
       to: draft.to,
       cc: draft.cc,
       subject: draft.subject,
-      body: draft.bodyText,
+      body: _withoutGap(draft.bodyText, bodyEnd),
+      forwardedText: draft.bodyText.substring(bodyEnd),
+      // Each save makes a new message, so the files come from the last one.
+      forwardOf: draft.attachments.isEmpty ? null : draft.id,
+      attachments: draft.attachments,
       inReplyTo: answered?.id,
       threadId: answered == null ? null : t.id,
       draftId: draft.id,
     );
   }
+
+  /// Where the forwarded message starts. Null when there is none, also when
+  /// the marker is inside a quoted ("> ") line of a reply.
+  static int? _forwardedStart(String text) {
+    if (text.startsWith(_forwardedMarker)) return 0;
+    final newlineBefore = text.indexOf('\n$_forwardedMarker');
+    return newlineBefore < 0 ? null : newlineBefore + 1;
+  }
+
+  /// The person's words, without the empty line between them and the forward.
+  static String _withoutGap(String text, int end) => end == text.length ? text : text.substring(0, end).trimRight();
+
+  static bool _isSent(Message m) => m.labels.any((label) => label.toLowerCase() == 'sent');
 
   static bool _isTrash(Message m) => m.labels.any((label) => label.toLowerCase() == 'trash');
 
@@ -163,10 +233,11 @@ class ComposeEditorState extends State<ComposeEditor> {
   final _subject = TextEditingController();
   final _toInput = TextEditingController();
   final _prompt = TextEditingController();
-  late List<Address> _to;
+  late List<Address> _to, _cc;
+  Set<String> _myEmails = const {};
   List<Account> _accounts = const [];
   String _myName = '';
-  String? _accountId, _draftId;
+  String? _accountId, _draftId, _forwardOf;
   List<Fix>? _fixes;
   bool _kevinWorking = false, _sending = false, _deleting = false, _helpOpen = false, _dirty = false;
 
@@ -176,7 +247,9 @@ class ComposeEditorState extends State<ComposeEditor> {
   @override
   void initState() {
     super.initState();
-    _to = [...widget.seed.to, ...widget.seed.cc];
+    _to = widget.seed.to;
+    _cc = widget.seed.cc;
+    _forwardOf = widget.seed.forwardOf;
     _accountId = widget.seed.accountId;
     _draftId = widget.seed.draftId;
     _subject.text = widget.seed.subject;
@@ -199,18 +272,36 @@ class ComposeEditorState extends State<ComposeEditor> {
   Future<void> _loadMe() async {
     final me = await guarded(context, () => widget.api.me());
     if (me == null || !mounted) return;
-    final mine = me.accounts.map((a) => a.email.toLowerCase()).toSet();
     setState(() {
       _accounts = me.accounts;
+      _myEmails = me.accounts.map((a) => a.email.toLowerCase()).toSet();
       _myName = me.name;
       _accountId ??= me.accounts.firstOrNull?.id;
       // A draft keeps the recipients it was saved with, the person included.
-      if (widget.seed.draftId == null) _to = _to.where((a) => !mine.contains(a.email.toLowerCase())).toList();
+      if (widget.seed.draftId == null) _dropMe();
       // Typing that started before me() came back is kept and still counts as a change.
       if (!_dirty) {
         if (widget.seed.greet && widget.seed.body.isNotEmpty) _body.text = _greeted(widget.seed.body);
         _dirty = false;
       }
+    });
+  }
+
+  /// Takes the person out of the recipients, unless they wrote only to themselves.
+  void _dropMe() {
+    bool isSomeoneElse(Address address) => !_myEmails.contains(address.email.toLowerCase());
+    final others = _to.where(isSomeoneElse).toList();
+    if (others.isNotEmpty) _to = others;
+    _cc = _cc.where(isSomeoneElse).toList();
+  }
+
+  /// Reply or Reply all chosen in the web layout: the words typed so far stay.
+  void setRecipients(ComposeSeed seed) {
+    setState(() {
+      _to = seed.to;
+      _cc = seed.cc;
+      _dropMe();
+      _dirty = true;
     });
   }
 
@@ -230,11 +321,21 @@ class ComposeEditorState extends State<ComposeEditor> {
   Outgoing _outgoing() => Outgoing(
     accountId: _accountId ?? '',
     to: _to,
+    cc: _cc,
     subject: _subject.text,
-    bodyText: _body.text,
+    bodyText: _fullText(),
     inReplyTo: widget.seed.inReplyTo,
+    forwardOf: _forwardOf,
     draftId: _draftId,
   );
+
+  /// What the person wrote, then the message they forward, if any.
+  String _fullText() {
+    final forwarded = widget.seed.forwardedText;
+    if (forwarded.isEmpty) return _body.text;
+    if (_body.text.trim().isEmpty) return forwarded;
+    return '${_body.text.trimRight()}\n\n$forwarded';
+  }
 
   /// Saves the draft if anything changed. When that fails it asks what to
   /// do. Returns false when the person wants to keep writing.
@@ -260,6 +361,8 @@ class ComposeEditorState extends State<ComposeEditor> {
     if (!mounted || signedOut) return true;
     if (saved == null) return _askToDiscard();
     _draftId = saved.id;
+    // Saving replaced the draft that held the files.
+    if (widget.seed.draftId != null && _forwardOf != null) _forwardOf = saved.id;
     _dirty = false;
     say(context, 'Saved to Drafts');
     return true;
@@ -443,6 +546,7 @@ class ComposeEditorState extends State<ComposeEditor> {
 
   String get _title {
     if (widget.seed.draftId != null) return 'Draft';
+    if (widget.seed.forwardOf != null) return 'Forward';
     return widget.seed.isReply ? 'Reply' : 'New message';
   }
 
@@ -486,6 +590,7 @@ class ComposeEditorState extends State<ComposeEditor> {
               children: [
                 _headers(),
                 Padding(padding: const EdgeInsets.fromLTRB(16, 12, 16, 12), child: _editor(minLines: 8)),
+                _forwarded(),
               ],
             ),
           ),
@@ -504,15 +609,16 @@ class ComposeEditorState extends State<ComposeEditor> {
 
   Widget _compact() {
     final p = context.mail;
+    final recipients = [..._to, ..._cc];
     return MailCard(
       margin: EdgeInsets.zero,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
-            _to.isEmpty
+            recipients.isEmpty
                 ? 'Reply'
-                : 'Reply to ${_to.length == 1 ? _to.single.shown : _to.map((a) => a.name.isEmpty ? a.email : a.name.split(' ').first).join(' and ')}',
+                : 'Reply to ${recipients.length == 1 ? recipients.single.shown : recipients.map((a) => a.name.isEmpty ? a.email : a.name.split(' ').first).join(' and ')}',
             style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: p.soft),
           ),
           const SizedBox(height: 6),
@@ -548,6 +654,40 @@ class ComposeEditorState extends State<ComposeEditor> {
           ),
         ],
       ),
+    );
+  }
+
+  /// The forwarded message and its files, as they will be sent.
+  Widget _forwarded() {
+    final colors = context.mail;
+    final seed = widget.seed;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          for (final attachment in seed.attachments)
+            AttachmentRow(api: null, messageId: seed.forwardOf ?? '', attachment: attachment),
+          if (seed.forwardedText.isNotEmpty)
+            SelectableText(seed.forwardedText, style: TextStyle(fontSize: 14, height: 1.5, color: colors.soft)),
+        ],
+      ),
+    );
+  }
+
+  /// One recipient, with a button to take them out.
+  Widget _recipientChip(Address address, VoidCallback onRemove) {
+    final colors = context.mail;
+    return InputChip(
+      label: Text(
+        address.shown,
+        style: TextStyle(fontWeight: FontWeight.w700, color: colors.chipInk),
+      ),
+      backgroundColor: colors.chip,
+      side: BorderSide(color: colors.tintEdge),
+      shape: const StadiumBorder(),
+      deleteButtonTooltipMessage: 'Remove ${address.shown}',
+      onDeleted: onRemove,
     );
   }
 
@@ -608,18 +748,7 @@ class ComposeEditorState extends State<ComposeEditor> {
             runSpacing: 4,
             crossAxisAlignment: WrapCrossAlignment.center,
             children: [
-              for (final a in _to)
-                InputChip(
-                  label: Text(
-                    a.shown,
-                    style: TextStyle(fontWeight: FontWeight.w700, color: p.chipInk),
-                  ),
-                  backgroundColor: p.chip,
-                  side: BorderSide(color: p.tintEdge),
-                  shape: const StadiumBorder(),
-                  deleteButtonTooltipMessage: 'Remove ${a.shown}',
-                  onDeleted: () => setState(() => _to = [..._to]..remove(a)),
-                ),
+              for (final a in _to) _recipientChip(a, () => setState(() => _to = [..._to]..remove(a))),
               SizedBox(
                 width: 180,
                 child: TextField(
@@ -637,6 +766,18 @@ class ComposeEditorState extends State<ComposeEditor> {
             ],
           ),
         ),
+        if (_cc.isNotEmpty)
+          line(
+            'Cc',
+            Wrap(
+              spacing: 6,
+              runSpacing: 4,
+              children: [
+                for (final address in _cc)
+                  _recipientChip(address, () => setState(() => _cc = [..._cc]..remove(address))),
+              ],
+            ),
+          ),
         line(
           'Subject',
           TextField(

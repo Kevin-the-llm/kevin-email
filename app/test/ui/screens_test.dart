@@ -284,7 +284,7 @@ void main() {
     expect(find.text('Needs you'), findsOneWidget); // list still there
     expect(find.text("Kevin's summary of 6 messages"), findsOneWidget);
     expect(find.text("Kevin's suggested replies. A click starts your draft."), findsOneWidget);
-    expect(find.text('Reply to Dana and Sam'), findsOneWidget);
+    expect(find.text('Reply to Dana Whitfield'), findsOneWidget);
 
     await tester.ensureVisible(find.text("I can do dinner, but I'm short on firewood."));
     await tester.pumpAndSettle();
