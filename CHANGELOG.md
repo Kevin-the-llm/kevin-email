@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.16.0](https://github.com/Kevin-the-llm/kevin-email/compare/v0.15.0...v0.16.0) (2026-12-27)
+
+
+### Features
+
+* suggest contacts as you type in To ([#98](https://github.com/Kevin-the-llm/kevin-email/issues/98)) ([00ba43c](https://github.com/Kevin-the-llm/kevin-email/commit/00ba43ceb855ccbd150de09b11f9c27769563dfd))
+
 ## [0.15.0](https://github.com/Kevin-the-llm/kevin-email/compare/v0.14.3...v0.15.0) (2026-12-27)
 
 
