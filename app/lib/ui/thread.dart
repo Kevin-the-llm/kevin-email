@@ -28,7 +28,7 @@ class ThreadScreen extends StatelessWidget {
         threadId: threadId,
         summary: summary,
         onDone: () => Navigator.of(context).maybePop(),
-        onReply: (seed) => Navigator.of(context).push(
+        onCompose: (seed) => Navigator.of(context).push(
           MaterialPageRoute<void>(
             builder: (_) => ComposeScreen(api: api, seed: seed),
           ),
@@ -44,7 +44,7 @@ class ThreadView extends StatefulWidget {
     required this.api,
     required this.threadId,
     required this.onDone,
-    this.onReply,
+    required this.onCompose,
     this.summary,
     this.wide = false,
   });
@@ -56,8 +56,8 @@ class ThreadView extends StatefulWidget {
   /// After archive, delete or a move: close the thread.
   final VoidCallback onDone;
 
-  /// Phone: open Compose. Web leaves it null and writes inline.
-  final ValueChanged<ComposeSeed>? onReply;
+  /// Opens Compose. The web layout answers the last message inline instead.
+  final ValueChanged<ComposeSeed> onCompose;
   final bool wide;
 
   @override
@@ -71,6 +71,9 @@ class ThreadViewState extends State<ThreadView> {
   bool _sumLoading = false, _sumHidden = false, _sumBusy = false;
   List<String>? _replies;
   bool _showEarlier = false;
+
+  /// The inline reply (web) goes to everyone, not only the sender.
+  bool _replyAll = false;
 
   /// The earlier messages that are open in full, by id.
   final _opened = <String>{};
@@ -92,6 +95,7 @@ class ThreadViewState extends State<ThreadView> {
         _sum = null;
         _replies = null;
         _showEarlier = false;
+        _replyAll = false;
         _sumHidden = false;
       });
       _load();
@@ -178,15 +182,32 @@ class ThreadViewState extends State<ThreadView> {
     widget.onDone();
   }
 
-  void _reply(String body) {
-    final t = _thread!;
-    final seed = ComposeSeed.reply(t, body: body);
-    if (widget.onReply != null) {
-      widget.onReply!(seed);
-    } else {
-      _inlineKey.currentState?.setBody(body);
+  /// Opens Compose, or on the web uses the inline box when it is on screen
+  /// and [message] is the one it answers.
+  void _answer(Message message, AnswerKind kind) {
+    final seed = ComposeSeed.answer(_thread!, message, kind);
+    final inlineBox = _inlineKey.currentState;
+    final isLast = message.id == _thread!.messages.last.id;
+    if (kind == AnswerKind.forward || !isLast || inlineBox == null) {
+      widget.onCompose(seed);
+      return;
     }
+    setState(() => _replyAll = kind == AnswerKind.replyAll);
+    inlineBox.setRecipients(seed);
+    Scrollable.ensureVisible(inlineBox.context, duration: const Duration(milliseconds: 200));
   }
+
+  /// Starts a draft with one of Kevin's suggested replies.
+  void _useSuggestion(String body) {
+    final inlineBox = _inlineKey.currentState;
+    if (inlineBox != null) {
+      inlineBox.setBody(body);
+      return;
+    }
+    widget.onCompose(ComposeSeed.answer(_thread!, _thread!.messages.last, _inlineKind, body: body));
+  }
+
+  AnswerKind get _inlineKind => _replyAll ? AnswerKind.replyAll : AnswerKind.reply;
 
   @override
   Widget build(BuildContext context) {
@@ -248,6 +269,7 @@ class ThreadViewState extends State<ThreadView> {
               message: m,
               api: widget.api,
               collapsed: !_opened.contains(m.id),
+              onAnswer: (kind) => _answer(m, kind),
               onToggle: () => setState(() {
                 if (!_opened.remove(m.id)) _opened.add(m.id);
               }),
@@ -255,13 +277,19 @@ class ThreadViewState extends State<ThreadView> {
           ),
       Padding(
         padding: EdgeInsets.fromLTRB(_pad, 8, _pad, 0),
-        child: MessageCard(message: last, api: widget.api, onReply: () => _reply('')),
+        child: MessageCard(message: last, api: widget.api, onAnswer: (kind) => _answer(last, kind)),
       ),
       _suggested(),
+      _answerButtons(last),
       if (widget.wide)
         Padding(
           padding: const EdgeInsets.only(top: 14),
-          child: ComposeEditor(key: _inlineKey, api: widget.api, seed: ComposeSeed.reply(t), compact: true),
+          child: ComposeEditor(
+            key: _inlineKey,
+            api: widget.api,
+            seed: ComposeSeed.answer(t, last, _inlineKind),
+            compact: true,
+          ),
         ),
       const SizedBox(height: 16),
     ];
@@ -270,15 +298,19 @@ class ThreadViewState extends State<ThreadView> {
       children: [
         _bar(t),
         Expanded(
-          child: ListView(
-            padding: widget.wide ? const EdgeInsets.symmetric(horizontal: 24) : EdgeInsets.zero,
-            children: children,
-          ),
+          child: widget.wide ? _wideScroll(children) : ListView(padding: EdgeInsets.zero, children: children),
         ),
-        if (!widget.wide) _bottomBar(),
+        if (!widget.wide) _bottomBar(last),
       ],
     );
   }
+
+  /// A ListView drops what is far off screen, and with it the words typed in
+  /// the inline box. This keeps the box while a long message is scrolled.
+  Widget _wideScroll(List<Widget> children) => SingleChildScrollView(
+    padding: const EdgeInsets.symmetric(horizontal: 24),
+    child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: children),
+  );
 
   /// Before the thread is here. The phone has a back button from the start.
   Widget _waiting() => Column(
@@ -512,7 +544,7 @@ class ThreadViewState extends State<ThreadView> {
             Wrap(
               spacing: 8,
               runSpacing: 8,
-              children: [for (final reply in r) SoftButton(label: reply, onPressed: () => _reply(reply))],
+              children: [for (final reply in r) SoftButton(label: reply, onPressed: () => _useSuggestion(reply))],
             )
           else
             SingleChildScrollView(
@@ -522,7 +554,7 @@ class ThreadViewState extends State<ThreadView> {
                   for (final reply in r)
                     Padding(
                       padding: const EdgeInsets.only(right: 8),
-                      child: SoftButton(label: reply, onPressed: () => _reply(reply)),
+                      child: SoftButton(label: reply, onPressed: () => _useSuggestion(reply)),
                     ),
                 ],
               ),
@@ -532,7 +564,33 @@ class ThreadViewState extends State<ThreadView> {
     );
   }
 
-  Widget _bottomBar() {
+  /// Reply all and Forward, under the last message. The web layout also has
+  /// Reply here, to switch its inline box back; the phone has it in the bar.
+  Widget _answerButtons(Message last) => Padding(
+    padding: EdgeInsets.fromLTRB(_pad, 14, _pad, 0),
+    child: Wrap(
+      spacing: 8,
+      runSpacing: 8,
+      children: [
+        if (widget.wide)
+          SoftButton(
+            label: 'Reply',
+            icon: Icons.reply,
+            selected: !_replyAll,
+            onPressed: () => _answer(last, AnswerKind.reply),
+          ),
+        SoftButton(
+          label: 'Reply all',
+          icon: Icons.reply_all,
+          selected: _replyAll,
+          onPressed: () => _answer(last, AnswerKind.replyAll),
+        ),
+        SoftButton(label: 'Forward', icon: Icons.forward, onPressed: () => _answer(last, AnswerKind.forward)),
+      ],
+    ),
+  );
+
+  Widget _bottomBar(Message last) {
     final p = context.mail;
     return Container(
       padding: const EdgeInsets.fromLTRB(12, 10, 12, 16),
@@ -546,7 +604,7 @@ class ThreadViewState extends State<ThreadView> {
             child: PillField(hint: 'Ask Kevin about this thread', onSubmitted: (_) => _askKevin()),
           ),
           const SizedBox(width: 8),
-          AccentButton(label: 'Reply', icon: Icons.reply, height: 48, onPressed: () => _reply('')),
+          AccentButton(label: 'Reply', icon: Icons.reply, height: 48, onPressed: () => _answer(last, AnswerKind.reply)),
         ],
       ),
     );
@@ -556,17 +614,12 @@ class ThreadViewState extends State<ThreadView> {
 /// One message: who sent it, to whom, when, and the body. With [api] and
 /// HTML, the body keeps the sender's layout (MessageBody); otherwise text.
 class MessageCard extends StatelessWidget {
-  const MessageCard({
-    super.key,
-    required this.message,
-    this.api,
-    this.onReply,
-    this.onToggle,
-    this.collapsed = false,
-  });
+  const MessageCard({super.key, required this.message, this.api, this.onAnswer, this.onToggle, this.collapsed = false});
   final Message message;
   final MailApi? api;
-  final VoidCallback? onReply;
+
+  /// Null where a message is only shown.
+  final ValueChanged<AnswerKind>? onAnswer;
 
   /// Opens or closes an earlier message. Null when it is always open.
   final VoidCallback? onToggle;
@@ -602,7 +655,14 @@ class MessageCard extends StatelessWidget {
                   ],
                 ),
               ),
-              if (onReply != null) IconButton(tooltip: 'Reply', onPressed: onReply, icon: const Icon(Icons.reply)),
+              // An earlier message has its open/close button here instead.
+              if (onAnswer != null && onToggle == null)
+                IconButton(
+                  tooltip: 'Reply',
+                  onPressed: () => onAnswer!(AnswerKind.reply),
+                  icon: const Icon(Icons.reply),
+                ),
+              if (onAnswer != null && !collapsed) _answerMenu(onAnswer!),
               if (onToggle != null)
                 IconButton(
                   tooltip: collapsed ? 'Show the whole message' : 'Show less',
@@ -619,6 +679,17 @@ class MessageCard extends StatelessWidget {
       ),
     );
   }
+
+  Widget _answerMenu(ValueChanged<AnswerKind> onChosen) => PopupMenuButton<AnswerKind>(
+    tooltip: 'Reply or forward',
+    icon: const Icon(Icons.more_vert),
+    onSelected: onChosen,
+    itemBuilder: (_) => const [
+      PopupMenuItem(value: AnswerKind.reply, child: Text('Reply')),
+      PopupMenuItem(value: AnswerKind.replyAll, child: Text('Reply all')),
+      PopupMenuItem(value: AnswerKind.forward, child: Text('Forward')),
+    ],
+  );
 
   /// The sender's layout when there is HTML and room, else the text.
   Widget _body(BuildContext context) {

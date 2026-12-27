@@ -307,6 +307,23 @@ class Sending(Harness):
         self.assertEqual(att.get_filename(), "trip.pdf")
         self.assertEqual(att.get_content(), b"%PDF")
 
+    def test_a_saved_forward_keeps_its_attachments_when_saved_again_and_sent(self):
+        """The app goes on with a saved forward by forwarding the draft itself."""
+        def attachment(owner_id, message_id, attachment_id):
+            self.store.message(owner_id, message_id)
+            return "trip.pdf", "application/pdf", b"%PDF"
+
+        self.store.attachment = attachment
+        self.parent.attachments = [__import__("kevinmail.models", fromlist=["Attachment"]).Attachment(
+            "a3", "trip.pdf", "application/pdf", 4)]
+        first_draft = self.mb.save_draft(OWNER, self.out(forward_of=self.parent.id))
+        second_draft = self.mb.save_draft(OWNER, self.out(forward_of=first_draft), first_draft)
+        self.mb.send(OWNER, self.out(forward_of=second_draft, draft_id=second_draft))
+        sent = email.message_from_bytes(self.prov.outbox[0][0], policy=email.policy.default)
+        [attached] = list(sent.iter_attachments())
+        self.assertEqual(attached.get_filename(), "trip.pdf")
+        self.assertEqual(len(self.srv.boxes["[Gmail]/Drafts"].msgs), 0)
+
     def test_test_login(self):
         self.mb.test_login(self.acc, "app-password")
         with self.assertRaises(LoginFailed):

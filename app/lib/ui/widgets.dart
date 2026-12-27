@@ -23,6 +23,12 @@ String shortDate(DateTime when) {
   return t.year == now.year ? md : '$md, ${t.year}';
 }
 
+/// The day and time in full, for the headers of a forwarded message.
+String fullDate(DateTime when) {
+  final local = when.toLocal();
+  return '${_months[local.month - 1]} ${local.day}, ${local.year} at ${clockTime(local)}';
+}
+
 String clockTime(DateTime when) {
   final t = when.toLocal();
   final h = t.hour % 12 == 0 ? 12 : t.hour % 12;
