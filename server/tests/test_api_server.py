@@ -483,8 +483,8 @@ class ContactsTest(ApiCase, unittest.TestCase):
         asked = []
 
         class OneContact:
-            def of(self, secret):
-                asked.append(secret)
+            def of(self, secrets):
+                asked.extend(secrets)
                 return [Address("sam@example.com", "Sam")]
         self.parts.google_contacts = OneContact()
         _, body, _, _ = self.call("GET", "/v1/contacts")

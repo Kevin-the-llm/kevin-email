@@ -14,15 +14,15 @@ import urllib.parse
 import urllib.request
 from typing import Callable
 
-from ..interfaces import ProviderError
 from ..logjson import log
 from ..models import Address
 from . import tls
 from .google import SECRET_PREFIX, GoogleSignIn, NoRedirect, is_google_secret
 
 CONTACTS_URL = "https://people.googleapis.com/v1/people/me/connections"
-# Short: the suggestions from the person's own mail wait for this answer.
-TIMEOUT = 5
+TIMEOUT = 10
+# The suggestions from the person's own mail wait this long for Google.
+MAX_WAIT = 3
 MAX_ANSWER = 8 * 1024 * 1024
 PAGE_SIZE = 1000            # Google's most
 MAX_PAGES = 3
@@ -73,29 +73,62 @@ class GoogleContacts:
         self._lock = threading.Lock()
         # refresh token -> (contacts, when to ask again)
         self._kept: dict[str, tuple[list[Address], float]] = {}
+        self._refreshes: dict[str, threading.Thread] = {}
 
-    def of(self, secret: str) -> list[Address]:
-        """The contacts of the account with this secret. Empty for an app
-        password, or when the person did not allow contacts."""
-        if not is_google_secret(secret):
-            return []
-        refresh_token = secret.removeprefix(SECRET_PREFIX)
+    def of(self, secrets: list[str]) -> list[Address]:
+        """The contacts of the accounts with these secrets. None for an app
+        password, or when the person did not allow contacts. Google gets
+        MAX_WAIT in all; what comes later is there the next time."""
+        refresh_tokens = []
+        for secret in secrets:
+            if is_google_secret(secret):
+                refresh_tokens.append(secret.removeprefix(SECRET_PREFIX))
+        refreshes = [self._start_refresh(token) for token in refresh_tokens]
+        deadline = time.monotonic() + MAX_WAIT
+        for refresh in refreshes:
+            if refresh is not None:
+                refresh.join(max(0, deadline - time.monotonic()))
+        contacts = []
         with self._lock:
-            contacts, ask_again_at = self._kept.get(refresh_token, ([], None))
-        if ask_again_at is not None and self._clock() < ask_again_at:
-            return contacts
+            for token in refresh_tokens:
+                kept, _ask_again_at = self._kept.get(token, ([], 0))
+                contacts.extend(kept)
+        return contacts
+
+    def _start_refresh(self, refresh_token: str) -> threading.Thread | None:
+        """The thread that asks Google now, one per account at a time. None
+        while the kept contacts are fresh."""
+        with self._lock:
+            running = self._refreshes.get(refresh_token)
+            if running is not None:
+                return running
+            kept = self._kept.get(refresh_token)
+            if kept is not None and self._clock() < kept[1]:
+                return None
+            refresh = threading.Thread(target=self._refresh, args=(refresh_token,),
+                                       name="google-contacts", daemon=True)
+            self._refreshes[refresh_token] = refresh
+            refresh.start()
+            return refresh
+
+    def _refresh(self, refresh_token: str) -> None:
+        """Ask Google and keep the answer. After a failure the contacts from
+        before stay."""
+        contacts = None
+        wait = RETRY_AFTER
         try:
             contacts = self._fetch(refresh_token)
             wait = FRESH_FOR
-        except (ProviderError, OSError, ValueError, TypeError, AttributeError) as error:
+        except Exception as error:  # noqa: BLE001 -- the other suggestions still work
             # 403 also means that contacts were not allowed, or that the
             # People API is off in this server's Google project.
             log("google_contacts_failed", error=type(error).__name__,
                 code=getattr(error, "code", None))
-            wait = RETRY_AFTER
         with self._lock:
+            if contacts is None:
+                contacts, _ask_again_at = self._kept.get(refresh_token, ([], 0))
             self._kept[refresh_token] = (contacts, self._clock() + wait)
-        return contacts
+            del self._refreshes[refresh_token]
 
     def _fetch(self, refresh_token: str) -> list[Address]:
         """Every contact with an address, up to MAX_PAGES pages."""

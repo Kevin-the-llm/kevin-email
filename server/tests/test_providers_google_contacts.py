@@ -2,6 +2,7 @@
 """providers/google_contacts.py: reading, keeping and merging Google's contacts."""
 import os
 import sys
+import threading
 import unittest
 import urllib.error
 from unittest import mock
@@ -44,29 +45,45 @@ class GoogleContactsTest(unittest.TestCase):
         return PAGES[page_token]
 
     def test_every_page_is_read_and_kept_for_an_hour(self):
-        self.assertEqual(self.contacts.of(SECRET), [DANA, SAM])
+        self.assertEqual(self.contacts.of([SECRET]), [DANA, SAM])
         self.assertEqual(self.asked, [("access", None), ("access", "second")])
-        self.contacts.of(SECRET)
+        self.contacts.of([SECRET])
         self.assertEqual(len(self.asked), 2)
         self.now = google_contacts.FRESH_FOR
-        self.contacts.of(SECRET)
+        self.contacts.of([SECRET])
         self.assertEqual(len(self.asked), 4)
 
     def test_an_app_password_never_asks_google(self):
-        self.assertEqual(self.contacts.of("app-password"), [])
+        self.assertEqual(self.contacts.of(["app-password"]), [])
         self.assertEqual(self.asked, [])
 
     def test_a_refusal_gives_none_and_is_not_repeated_at_once(self):
         self.failure = urllib.error.HTTPError("url", 403, "Forbidden", {}, None)
-        self.assertEqual(self.contacts.of(SECRET), [])
-        self.assertEqual(self.contacts.of(SECRET), [])
+        self.assertEqual(self.contacts.of([SECRET]), [])
+        self.assertEqual(self.contacts.of([SECRET]), [])
         self.assertEqual(len(self.asked), 1)
 
     def test_a_later_failure_keeps_the_contacts_from_before(self):
-        self.contacts.of(SECRET)
+        self.contacts.of([SECRET])
         self.now = google_contacts.FRESH_FOR
         self.failure = OSError("no network")
-        self.assertEqual(self.contacts.of(SECRET), [DANA, SAM])
+        self.assertEqual(self.contacts.of([SECRET]), [DANA, SAM])
+
+    def test_a_hanging_google_is_not_waited_for_and_asked_only_once(self):
+        may_answer = threading.Event()
+        self.addCleanup(may_answer.set)
+
+        def hang(access_token, page_token):
+            self.asked.append((access_token, page_token))
+            may_answer.wait(10)
+            return PAGES["second"]
+        self.contacts._get = hang
+        with mock.patch.object(google_contacts, "MAX_WAIT", 0.05):
+            self.assertEqual(self.contacts.of([SECRET, "google-oauth:other-key"]), [])
+            self.assertEqual(self.contacts.of([SECRET]), [])
+        self.assertEqual(len(self.asked), 2)
+        may_answer.set()
+        self.assertEqual(self.contacts.of([SECRET]), [SAM])
 
     def test_people_written_to_come_first_and_get_googles_name(self):
         merged = merge_contacts([Address("Dana@example.com", "")], [SAM, DANA])

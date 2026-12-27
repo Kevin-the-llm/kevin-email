@@ -766,11 +766,10 @@ class Api(http.server.BaseHTTPRequestHandler):
         """The Google contacts of all of this person's accounts."""
         if self.parts.google_contacts is None:
             return []
-        found = []
+        secrets_of_accounts = []
         for account in self.parts.store.accounts(self.owner.id):
-            secret = self.parts.store.password(account.id)
-            found.extend(self.parts.google_contacts.of(secret))
-        return found
+            secrets_of_accounts.append(self.parts.store.password(account.id))
+        return self.parts.google_contacts.of(secrets_of_accounts)
 
     def _thread_from_body(self):
         body = validate.obj(self._read_json())
