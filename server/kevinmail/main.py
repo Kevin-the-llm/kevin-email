@@ -57,6 +57,7 @@ from .memory.feed import MemoryFeed
 from .memory.inbox import Inbox
 from .metrics import METRICS
 from .providers.google import GoogleSignIn
+from .providers.google_contacts import GoogleContacts
 from .providers.imap import ImapProvider
 from .store.crypto import Keyring
 from .store.owner_move import move_owners
@@ -252,6 +253,8 @@ def build_real_service(env) -> Service:
     parts.on_account_added = lambda account: sync.ensure()
     parts.on_account_removed = account_removed(sync, meter)
     parts.google = google
+    if google is not None:
+        parts.google_contacts = GoogleContacts(google)
     parts.on_account_switched = lambda account: sync.restart(account.id)
     parts.sender_logos = build_sender_logos(env)
     parts.debug_reports = DebugReports(debug_folder(env, store_path))

@@ -33,10 +33,11 @@ from .. import interfaces as i
 from ..logjson import hid, log
 from ..memory import InboxDown, SharedLogin
 from ..models import (
-    Account, AccountStatus, Event, KevinMark, KEVIN_SPAM_LABEL, Outgoing, Owner,
+    Account, AccountStatus, Address, Event, KevinMark, KEVIN_SPAM_LABEL, Outgoing, Owner,
     ProviderKind, Verdict,
 )
 from ..providers.google import GoogleKey, GoogleSignIn
+from ..providers.google_contacts import GoogleContacts, merge_contacts
 from . import convert, images, validate
 from .auth import AuthUnavailable
 from .hosts import PrivateHost, UnknownHost, check_mail_host
@@ -70,6 +71,7 @@ class Parts:
     # Told when an account's secret changed, so sync signs in with the new one.
     on_account_switched: Callable[[Account], None] = lambda a: None
     google: GoogleSignIn | None = None        # None: app passwords only
+    google_contacts: GoogleContacts | None = None
     # Mail servers whose Authentication-Results we believe (sender_verified).
     authserv_ids: frozenset = convert.DEFAULT_AUTHSERV
     # Private mail hosts a person may add (a test mail server); everything else
@@ -756,8 +758,18 @@ class Api(http.server.BaseHTTPRequestHandler):
                          "next_cursor": page.next_cursor})
 
     def h_contacts(self):
-        contacts = self.parts.store.contacts(self.owner.id, MAX_CONTACTS)
+        mailed = self.parts.store.contacts(self.owner.id, MAX_CONTACTS)
+        contacts = merge_contacts(mailed, self._google_contacts())
         self._json(200, {"contacts": [convert.address(contact) for contact in contacts]})
+
+    def _google_contacts(self) -> list[Address]:
+        """The Google contacts of all of this person's accounts."""
+        if self.parts.google_contacts is None:
+            return []
+        secrets_of_accounts = []
+        for account in self.parts.store.accounts(self.owner.id):
+            secrets_of_accounts.append(self.parts.store.password(account.id))
+        return self.parts.google_contacts.of(secrets_of_accounts)
 
     def _thread_from_body(self):
         body = validate.obj(self._read_json())

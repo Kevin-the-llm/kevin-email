@@ -439,7 +439,8 @@ class _AddAccountScreenState extends State<AddAccountScreen> {
     if (_errorIsGoogles) ..._errorWords(p),
     const SizedBox(height: 8),
     Text(
-      'Kevin Email never sees your Google password. An account that is here already keeps its mail.',
+      'Kevin Email never sees your Google password. Google also asks to share your contacts, which is '
+      'optional: they are suggested when you fill in To. An account that is here already keeps its mail.',
       style: TextStyle(fontSize: 13, height: 1.4, color: p.soft),
     ),
     const SizedBox(height: 24),

@@ -18,7 +18,7 @@ from kevinmail.api.auth import AuthUnavailable
 from kevinmail.api.convert import same_mailbox_key
 from kevinmail.api.server import ROUTES
 from kevinmail.interfaces import KevinBusy, LoginFailed
-from kevinmail.models import Event, KevinMark, ProviderKind, RawMessage, Verdict
+from kevinmail.models import Address, Event, KevinMark, ProviderKind, RawMessage, Verdict
 from kevinmail.providers.google import GoogleKey
 
 
@@ -478,6 +478,19 @@ class ContactsTest(ApiCase, unittest.TestCase):
         self.assertEqual(body, {"contacts": [{"email": "alex@example.com", "name": "Alex"}]})
         _, body, _, _ = self.call("GET", "/v1/contacts", token=DANA)
         self.assertEqual(body, {"contacts": []})
+
+    def test_google_contacts_come_from_the_persons_own_accounts(self):
+        asked = []
+
+        class OneContact:
+            def of(self, secrets):
+                asked.extend(secrets)
+                return [Address("sam@example.com", "Sam")]
+        self.parts.google_contacts = OneContact()
+        _, body, _, _ = self.call("GET", "/v1/contacts")
+        check(self, "/v1/contacts", "GET", 200, body)
+        self.assertEqual(body, {"contacts": [{"email": "sam@example.com", "name": "Sam"}]})
+        self.assertEqual(asked, ["app-password"])
 
 
 class KevinTest(ApiCase, unittest.TestCase):

@@ -113,7 +113,8 @@ abstract class MailApi {
     String? cursor,
   });
 
-  /// The people the person has written to, the most recent first.
+  /// The people the person has written to, the most recent first, then their
+  /// Google contacts if they allowed those.
   Future<List<Address>> contacts();
 
   /// Today's briefing, or null when none has been made yet (the 404).

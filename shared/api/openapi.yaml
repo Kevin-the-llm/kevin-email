@@ -127,7 +127,8 @@ paths:
       summary: Add a Gmail account with Google's sign-in, in place of an app password.
       description: >
         The phone asks Google for a one-time code, for the client_id above and the
-        scopes openid, email and https://mail.google.com/. The service swaps the
+        scopes openid, email, https://mail.google.com/ and (optional, for
+        /v1/contacts) https://www.googleapis.com/auth/contacts.readonly. The service swaps the
         code at Google for a lasting key and learns the address from Google, not
         from the app. The key is stored encrypted like a password. Neither it nor
         the code is ever returned or logged.
@@ -525,9 +526,10 @@ paths:
 
   /v1/contacts:
     get:
-      summary: People the person has written to, for suggestions while they fill in To.
+      summary: People to suggest while the person fills in To.
       description: >
-        The most recently written to first. The app filters the list itself as
+        People the person has written to, the most recent first, then their
+        Google contacts if they allowed those in Google's sign-in. The app filters the list itself as
         the person types, so what they type stays on their device.
       responses:
         "200":

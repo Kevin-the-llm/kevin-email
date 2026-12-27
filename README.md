@@ -93,9 +93,11 @@ Gmail works with an app password and needs no setup. To use Google's own
 sign-in instead, the server needs a client of its own at Google:
 
 1. In [Google Cloud](https://console.cloud.google.com/), make a project and
-   turn on the **Gmail API**.
-2. Under **Google Auth Platform**, choose **External** users, add the scope
-   `https://mail.google.com/`, and press **Publish app**. Google ends every
+   turn on the **Gmail API** and, to suggest Google contacts, the
+   **People API**.
+2. Under **Google Auth Platform**, choose **External** users, add the scopes
+   `https://mail.google.com/` and
+   `https://www.googleapis.com/auth/contacts.readonly`, and press **Publish app**. Google ends every
    sign-in after 7 days while the app is still in testing.
 3. Make a client of the type **Web application**. It needs no addresses. Give
    its ID and secret to the server as `KEVINMAIL_GOOGLE_CLIENT_ID` and
@@ -108,6 +110,11 @@ people use it. That is fine for a household.
 
 An account that is there already switches to Google's sign-in and keeps its
 mail. The person can then delete its app password at Google.
+
+Google contacts are suggested under To, in the web app too, for people who
+signed in with Google and allowed it. Who signed in with Google before this
+signs in once more in the Android app: Settings, **Add Gmail or another
+IMAP account**, **Sign in with Google**.
 
 ## Older mail
 
