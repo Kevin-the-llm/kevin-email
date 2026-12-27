@@ -112,14 +112,13 @@ class ComposeSeed {
     if (draft == null) return null;
     // A draft that was saved again leaves its old copy in Trash.
     final answered = t.messages.where((m) => !_isDraft(m) && !_isTrash(m)).lastOrNull;
-    final forwardedAt = draft.bodyText.indexOf(_forwardedMarker);
-    final bodyEnd = forwardedAt < 0 ? draft.bodyText.length : forwardedAt;
+    final bodyEnd = _forwardedStart(draft.bodyText) ?? draft.bodyText.length;
     return ComposeSeed(
       accountId: draft.accountId,
       to: draft.to,
       cc: draft.cc,
       subject: draft.subject,
-      body: draft.bodyText.substring(0, bodyEnd).trimRight(),
+      body: _withoutGap(draft.bodyText, bodyEnd),
       forwardedText: draft.bodyText.substring(bodyEnd),
       // Each save makes a new message, so the files come from the last one.
       forwardOf: draft.attachments.isEmpty ? null : draft.id,
@@ -129,6 +128,17 @@ class ComposeSeed {
       draftId: draft.id,
     );
   }
+
+  /// Where the forwarded message starts. Null when there is none, also when
+  /// the marker is inside a quoted ("> ") line of a reply.
+  static int? _forwardedStart(String text) {
+    if (text.startsWith(_forwardedMarker)) return 0;
+    final newlineBefore = text.indexOf('\n$_forwardedMarker');
+    return newlineBefore < 0 ? null : newlineBefore + 1;
+  }
+
+  /// The person's words, without the empty line between them and the forward.
+  static String _withoutGap(String text, int end) => end == text.length ? text : text.substring(0, end).trimRight();
 
   static bool _isSent(Message m) => m.labels.any((label) => label.toLowerCase() == 'sent');
 

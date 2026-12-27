@@ -159,6 +159,15 @@ void main() {
     expect((api.sent.single.forwardOf, api.sent.single.draftId), ('m2', 'm2'));
   });
 
+  test('a draft that quotes a forward stays one text', () {
+    const quoted = 'Thanks!\n\nOn Dec 5 Dana wrote:\n> ---------- Forwarded message ---------\n> From: Lee';
+    final draft = message(from: FakeMailApi.me_, label: 'drafts', body: quoted);
+    final seed = ComposeSeed.draft(
+      Thread(id: 't1', accountId: 'a_gmail', subject: 'Trip', labels: const [], messages: [draft]),
+    )!;
+    expect((seed.body, seed.forwardedText), (quoted, ''));
+  });
+
   testWidgets('phone: Reply all and Forward are under the last message', (tester) async {
     final api = await openCabin(tester);
     await tester.scrollUntilVisible(find.text('Reply all'), 100, scrollable: listScroller());
