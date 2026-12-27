@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.17.0](https://github.com/Kevin-the-llm/kevin-email/compare/v0.16.0...v0.17.0) (2026-12-27)
+
+
+### Features
+
+* suggest Google contacts in To, also on the web ([#100](https://github.com/Kevin-the-llm/kevin-email/issues/100)) ([f98918f](https://github.com/Kevin-the-llm/kevin-email/commit/f98918f230b427497841249e9ecfe60ce5105f72))
+
 ## [0.16.0](https://github.com/Kevin-the-llm/kevin-email/compare/v0.15.0...v0.16.0) (2026-12-27)
 
 
