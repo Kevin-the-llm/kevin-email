@@ -11,7 +11,7 @@ import com.google.android.gms.common.api.CommonStatusCodes
 import com.google.android.gms.common.api.Scope
 
 /**
- * Asks Google Play services for a one-time code for the person's mail. Only the home
+ * Asks Google Play services for a one-time code for the person's mail and contacts. Only the home
  * server can use the code, together with its own secret, so there is no secret in here.
  */
 class GoogleSignIn(private val context: Context) {
@@ -30,7 +30,7 @@ class GoogleSignIn(private val context: Context) {
         // Google gives the server a lasting key only when the person is asked again.
         val alwaysAsk = true
         val request = AuthorizationRequest.builder()
-            .setRequestedScopes(listOf(Scope("openid"), Scope("email"), Scope(MAIL)))
+            .setRequestedScopes(listOf(Scope("openid"), Scope("email"), Scope(MAIL), Scope(CONTACTS)))
             .requestOfflineAccess(clientId, alwaysAsk)
             .build()
         Identity.getAuthorizationClient(activity).authorize(request)
@@ -79,5 +79,8 @@ class GoogleSignIn(private val context: Context) {
     companion object {
         private const val REQUEST = 43
         private const val MAIL = "https://mail.google.com/"
+
+        /** For the suggestions under To. The mail works without it. */
+        private const val CONTACTS = "https://www.googleapis.com/auth/contacts.readonly"
     }
 }
