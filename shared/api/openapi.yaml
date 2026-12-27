@@ -523,6 +523,21 @@ paths:
         "401": {$ref: "#/components/responses/SignIn"}
         "503": {$ref: "#/components/responses/LoginCheckDown"}
 
+  /v1/contacts:
+    get:
+      summary: People the person has written to, for suggestions while they fill in To.
+      description: >
+        The most recently written to first. The app filters the list itself as
+        the person types, so what they type stays on their device.
+      responses:
+        "200":
+          description: The contacts.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/ContactList"}
+        "401": {$ref: "#/components/responses/SignIn"}
+        "503": {$ref: "#/components/responses/LoginCheckDown"}
+
   /v1/kevin/summary:
     post:
       summary: Sum up a thread. Made on the home server by Kevin.
@@ -1045,6 +1060,14 @@ components:
       properties:
         name: {type: string}
         email: {type: string}
+
+    ContactList:
+      type: object
+      required: [contacts]
+      properties:
+        contacts:
+          type: array
+          items: {$ref: "#/components/schemas/Address"}
 
     Verdict:
       type: string

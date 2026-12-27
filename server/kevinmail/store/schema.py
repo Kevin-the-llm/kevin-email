@@ -112,6 +112,12 @@ MIGRATIONS = [
     CREATE TABLE memory_queue (message_id TEXT PRIMARY KEY, owner_id TEXT NOT NULL,
                                change TEXT NOT NULL);
     """,
+    # 3 -> 4: what To suggestions need. last_sent is 0 for a sender the person
+    # only trusted and never wrote to.
+    """
+    ALTER TABLE contacts ADD COLUMN last_sent INTEGER NOT NULL DEFAULT 0;
+    ALTER TABLE contacts ADD COLUMN name BLOB;
+    """,
 ]
 
 VERSION = len(MIGRATIONS)

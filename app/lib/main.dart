@@ -11,6 +11,7 @@ import 'platform/app_log.dart';
 import 'platform/channel.dart';
 import 'platform/crashes.dart';
 import 'platform/home.dart';
+import 'platform/phone_contacts.dart';
 import 'platform/vault.dart';
 import 'ui/app.dart';
 import 'ui/settings.dart';
@@ -174,6 +175,7 @@ class _KevinMailAppState extends State<KevinMailApp> {
 
   /// Opens the inbox with sample mail. Nothing is sent or kept.
   void _startDemo() {
+    phoneContacts = const NoPhoneContacts();
     setState(() {
       _demo = FakeMailApi();
       _generation++;

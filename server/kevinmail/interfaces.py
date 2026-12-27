@@ -19,7 +19,7 @@ import datetime as dt
 from typing import Callable, Iterable, Iterator, Protocol, runtime_checkable
 
 from .models import (
-    Account, Event, Folder, KevinMark, Message, Outgoing, Owner, Page, RawMessage,
+    Account, Address, Event, Folder, KevinMark, Message, Outgoing, Owner, Page, RawMessage,
     SafetyReport, Settings, SyncState, Thread, ThreadSummary, Triage,
 )
 
@@ -170,6 +170,8 @@ class Store(Protocol):
     def trust_sender(self, owner_id: str, email: str) -> None: ...
     def is_known_sender(self, owner_id: str, email: str) -> bool:
         """Trusted, or someone the owner has written to."""
+    def contacts(self, owner_id: str, limit: int) -> list[Address]:
+        """The people the owner has written to, the most recent first."""
     def set_sender_images(self, owner_id: str, email: str, always: bool) -> None:
         """Whether this sender's remote pictures load without asking."""
     def sender_images_allowed(self, owner_id: str, email: str) -> bool: ...

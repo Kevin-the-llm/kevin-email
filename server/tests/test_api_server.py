@@ -11,14 +11,14 @@ import socket
 import time
 import unittest
 
-from test_api_helpers import DANA, ALEX, SPEC, ApiCase, check
+from test_api_helpers import DANA, ALEX, SPEC, ApiCase, check, message
 from openapi_schema_validator import OAS30Validator
 
 from kevinmail.api.auth import AuthUnavailable
 from kevinmail.api.convert import same_mailbox_key
 from kevinmail.api.server import ROUTES
 from kevinmail.interfaces import KevinBusy, LoginFailed
-from kevinmail.models import Event, KevinMark, ProviderKind, Verdict
+from kevinmail.models import Event, KevinMark, ProviderKind, RawMessage, Verdict
 from kevinmail.providers.google import GoogleKey
 
 
@@ -466,6 +466,18 @@ class SearchTest(ApiCase, unittest.TestCase):
                   "q=" + "x" * 501, "q=x&account=a_dana"):
             with self.subTest(q=q[:40]):
                 self.assertEqual(self.call("GET", "/v1/search?" + q)[0], 400)
+
+
+class ContactsTest(ApiCase, unittest.TestCase):
+    def test_people_written_to_are_listed_for_their_own_person_only(self):
+        sent = message("m9", "t_sent", labels=("sent",))
+        self.store.upsert_message(RawMessage("a_gmail", "Sent", 9, b""), sent)
+        code, body, _, _ = self.call("GET", "/v1/contacts")
+        self.assertEqual(code, 200)
+        check(self, "/v1/contacts", "GET", 200, body)
+        self.assertEqual(body, {"contacts": [{"email": "alex@example.com", "name": "Alex"}]})
+        _, body, _, _ = self.call("GET", "/v1/contacts", token=DANA)
+        self.assertEqual(body, {"contacts": []})
 
 
 class KevinTest(ApiCase, unittest.TestCase):

@@ -7,6 +7,7 @@ import '../data/mail_api.dart';
 import '../data/models.dart';
 import 'attachments.dart';
 import 'look.dart';
+import 'recipient_suggestions.dart';
 import 'report.dart';
 import 'widgets.dart';
 
@@ -401,6 +402,21 @@ class ComposeEditorState extends State<ComposeEditor> {
     return false;
   }
 
+  /// A contact picked from the suggestions. Recipients typed before it are
+  /// still in the box, so they are added too.
+  void _addSuggested(Address contact) {
+    setState(() => _to = [..._to, contact]);
+    _addTyped();
+  }
+
+  /// Enter under To. A full address is taken as it is typed: the suggestion
+  /// may be someone else whose address starts the same way.
+  void _enterRecipient(VoidCallback chooseHighlighted) {
+    final typed = TypedRecipients.read(_toInput.text);
+    if (typed.wrong.isNotEmpty) chooseHighlighted();
+    _addTyped();
+  }
+
   /// A deleted draft can't come back, so a stray tap must not be enough.
   Future<bool> _askToDelete() async {
     final delete = await showDialog<bool>(
@@ -741,29 +757,35 @@ class ComposeEditorState extends State<ComposeEditor> {
                   ],
                 ),
         ),
-        line(
-          'To',
-          Wrap(
-            spacing: 6,
-            runSpacing: 4,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            children: [
-              for (final a in _to) _recipientChip(a, () => setState(() => _to = [..._to]..remove(a))),
-              SizedBox(
-                width: 180,
-                child: TextField(
-                  controller: _toInput,
-                  onSubmitted: (_) => _addTyped(),
-                  onEditingComplete: _addTyped,
-                  keyboardType: TextInputType.emailAddress,
-                  decoration: const InputDecoration(
-                    hintText: 'Add someone',
-                    isCollapsed: true,
-                    border: InputBorder.none,
+        RecipientSuggestions(
+          api: widget.api,
+          input: _toInput,
+          chosen: [..._to, ..._cc],
+          onChosen: _addSuggested,
+          builder: (focusNode, chooseHighlighted) => line(
+            'To',
+            Wrap(
+              spacing: 6,
+              runSpacing: 4,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                for (final a in _to) _recipientChip(a, () => setState(() => _to = [..._to]..remove(a))),
+                SizedBox(
+                  width: 180,
+                  child: TextField(
+                    controller: _toInput,
+                    focusNode: focusNode,
+                    onEditingComplete: () => _enterRecipient(chooseHighlighted),
+                    keyboardType: TextInputType.emailAddress,
+                    decoration: const InputDecoration(
+                      hintText: 'Add someone',
+                      isCollapsed: true,
+                      border: InputBorder.none,
+                    ),
                   ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
         if (_cc.isNotEmpty)

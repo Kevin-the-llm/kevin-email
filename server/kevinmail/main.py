@@ -237,6 +237,8 @@ def build_real_service(env) -> Service:
     # In the background: a big mailbox takes a while, and sync can run meanwhile.
     threading.Thread(target=reclean_stored_html, args=(store,), name="reclean-html",
                      daemon=True).start()
+    threading.Thread(target=collect_stored_contacts, args=(store,), name="collect-contacts",
+                     daemon=True).start()
     bus = MemoryEventBus()
     uploads = Uploads()
     mailbox = ImapMailbox(store, provider_for=provider_for, bus=bus,
@@ -279,6 +281,16 @@ def reclean_stored_html(store: SqliteStore) -> None:
         log("html_reclean_failed", error=type(error).__name__)
         return
     log("html_recleaned", version=parser.CLEANER_VERSION, changed=changed)
+
+
+def collect_stored_contacts(store: SqliteStore) -> None:
+    """Fill the To suggestions from mail that was sent before there were any."""
+    try:
+        messages = store.collect_contacts()
+    except Exception as error:  # noqa: BLE001 -- the server runs on without it
+        log("contacts_collect_failed", error=type(error).__name__)
+        return
+    log("contacts_collected", messages=messages)
 
 
 def build_sender_logos(env) -> SenderLogos | None:

@@ -386,6 +386,12 @@ class HttpMailApi implements MailApi {
       KevinMemory.fromJson(_obj(await _call('PUT', '/v1/kevin/memory', body: {'on': isOn}, kevin: true)));
 
   @override
+  Future<List<Address>> contacts() async => [
+        for (final contact in _obj(await _call('GET', '/v1/contacts'))['contacts'] as List)
+          Address.fromJson(contact as Map<String, dynamic>),
+      ];
+
+  @override
   Future<Me> me() async => Me.fromJson(_obj(await _call('GET', '/v1/me')));
 
   @override

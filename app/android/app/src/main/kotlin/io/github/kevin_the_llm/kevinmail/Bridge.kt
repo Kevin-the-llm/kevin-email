@@ -31,6 +31,7 @@ class Bridge(private val context: Context, messenger: BinaryMessenger) :
     private val vault = Vault(context)
     private val notifier = Notifier(context)
     private val attachmentFiles = AttachmentFiles(context)
+    private val phoneContacts = PhoneContacts(context)
     val googleSignIn = GoogleSignIn(context)
 
     /** The screen, while it is open. Needed only to ask for permission. */
@@ -39,6 +40,7 @@ class Bridge(private val context: Context, messenger: BinaryMessenger) :
     /** A thread opened from a notification that Dart has not taken yet. */
     private var pendingThread: String? = null
     private var pendingAsk: MethodChannel.Result? = null
+    private var pendingContacts: MethodChannel.Result? = null
 
     /** Button presses that came before Dart could carry them out. */
     private class WaitingAction(val arguments: Map<String, Any?>, val done: () -> Unit) {
@@ -116,6 +118,7 @@ class Bridge(private val context: Context, messenger: BinaryMessenger) :
             "openFile" -> openFile(call, result)
             "saveFile" -> saveFile(call, result)
             "askGoogleForCode" -> askGoogleForCode(call, result)
+            "phoneContacts" -> readContacts(result)
             "takeCrashNotes" -> off(result) { CrashNotes.take(context) }
             else -> result.notImplemented()
         }
@@ -181,6 +184,7 @@ class Bridge(private val context: Context, messenger: BinaryMessenger) :
         activity = null
         pendingAsk?.success(allowed())
         pendingAsk = null
+        answerContacts()
     }
 
     private fun allowed(): Boolean = NotificationManagerCompat.from(context).areNotificationsEnabled()
@@ -203,7 +207,24 @@ class Bridge(private val context: Context, messenger: BinaryMessenger) :
         a.requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), ASK_NOTIFY)
     }
 
+    /** Answers the phone's contacts, after asking for permission if that was never done. */
+    private fun readContacts(result: MethodChannel.Result) {
+        val screen = activity
+        answerContacts()
+        pendingContacts = result
+        if (!phoneContacts.mayRead() && screen != null && phoneContacts.askOnce(screen)) return
+        answerContacts()
+    }
+
+    /** Answers the waiting question for contacts: none when the person said no. */
+    private fun answerContacts() {
+        val waiting = pendingContacts ?: return
+        pendingContacts = null
+        off(waiting) { if (phoneContacts.mayRead()) phoneContacts.read() else emptyList() }
+    }
+
     fun onPermissionResult(requestCode: Int) {
+        if (requestCode == PhoneContacts.REQUEST) answerContacts()
         if (requestCode != ASK_NOTIFY) return
         if (allowed()) askBatteryOnce()
         pendingAsk?.success(allowed())
