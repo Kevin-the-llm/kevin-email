@@ -504,8 +504,7 @@ class SqliteStore:
         for reference_key in set(self._msgid_keys(message.account_id, reference_headers)):
             db.execute("INSERT INTO msg_refs VALUES (?,?)", (rowid, reference_key))
         if roles & schema.SENT:
-            for recipient in [*message.to, *message.cc]:
-                self._add_contact(db, owner_id, recipient.email, trusted=False)
+            self._add_recipients(db, owner_id, message)
         db.execute("INSERT OR IGNORE INTO marks VALUES (?,?,?)", (
             message.id, Verdict.CHECKING.value,
             self._seal({}, "marks:%s:%s" % (owner_id, message.id))))
@@ -1052,13 +1051,75 @@ class SqliteStore:
             self._add_contact(db, owner_id, email, trusted=True)
 
     def _add_contact(self, db, owner_id, address, trusted: bool):
-        """Record a known address (blind key, plus the address sealed for re-keys)."""
+        """Record a known address (blind key, plus the address sealed to read back)."""
         contact_key = self._contact_key(owner_id, address)
         sealed = self._seal(address.strip().lower().encode(),
                             "contacts:%s:%s" % (owner_id, contact_key))
-        db.execute("INSERT INTO contacts VALUES (?,?,?,?) ON CONFLICT (owner_id, ckey) "
+        db.execute("INSERT INTO contacts (owner_id, ckey, trusted, addr) VALUES (?,?,?,?) "
+                   "ON CONFLICT (owner_id, ckey) "
                    "DO UPDATE SET trusted=max(trusted, excluded.trusted)",
                    (owner_id, contact_key, int(trusted), sealed))
+
+    def _add_recipients(self, db, owner_id, message: Message):
+        """Record everyone a sent message went to, with the name it gave them."""
+        sent_at = int(codec.utc(message.date).timestamp())
+        for recipient in [*message.to, *message.cc]:
+            if not recipient.email.strip():
+                continue
+            self._add_contact(db, owner_id, recipient.email, trusted=False)
+            contact_key = self._contact_key(owner_id, recipient.email)
+            if recipient.name.strip():
+                self._name_contact(db, owner_id, contact_key, recipient.name.strip(), sent_at)
+            db.execute("UPDATE contacts SET last_sent=max(last_sent, ?) "
+                       "WHERE owner_id=? AND ckey=?", (sent_at, owner_id, contact_key))
+
+    def _name_contact(self, db, owner_id, contact_key, name: str, sent_at: int):
+        """Keep a contact's name, unless newer mail already gave them one.
+        Older mail is often synced after newer mail."""
+        sealed = self._seal(name.encode(), "contact_names:%s:%s" % (owner_id, contact_key))
+        db.execute("UPDATE contacts SET name=? WHERE owner_id=? AND ckey=? "
+                   "AND (name IS NULL OR last_sent<=?)",
+                   (sealed, owner_id, contact_key, sent_at))
+
+    def contacts(self, owner_id: str, limit: int) -> list[Address]:
+        """The people the owner has written to, the most recent first."""
+        rows = self._rows("SELECT ckey, addr, name FROM contacts WHERE owner_id=? "
+                          "AND last_sent>0 ORDER BY last_sent DESC, ckey LIMIT ?",
+                          (owner_id, limit))
+        found = []
+        for row in rows:
+            place = "%s:%s" % (owner_id, row["ckey"])
+            email = self.keys.open(row["addr"], "contacts:" + place).decode()
+            name = ""
+            if row["name"] is not None:
+                name = self.keys.open(row["name"], "contact_names:" + place).decode()
+            found.append(Address(email, name))
+        return found
+
+    def collect_contacts(self) -> int:
+        """Record the recipients of mail sent before contacts had names and
+        dates. Runs once per store. Returns how many messages it read."""
+        if self._row("SELECT 1 FROM meta WHERE k='contacts_collected'"):
+            return 0
+        rows = self._rows("SELECT rowid FROM messages WHERE roles & ? ORDER BY rowid",
+                          (schema.SENT,))
+        for row in rows:
+            self._collect_from(row["rowid"])
+        with self._transaction() as db:
+            db.execute("INSERT OR REPLACE INTO meta VALUES ('contacts_collected', ?)", (b"1",))
+        return len(rows)
+
+    def _collect_from(self, rowid: int) -> None:
+        """Record one sent message's recipients. One short transaction each,
+        so sync can write between them."""
+        with self._transaction() as db:
+            row = db.execute("SELECT owner_id, id, body FROM messages WHERE rowid=?",
+                             (rowid,)).fetchone()
+            if row is None:
+                return                          # deleted meanwhile
+            where = self._message_where(row["owner_id"], row["id"], "body")
+            message = codec.message(self._open(row["body"], where))
+            self._add_recipients(db, row["owner_id"], message)
 
     def is_known_sender(self, owner_id: str, email: str) -> bool:
         """Trusted, or someone the owner has written to."""

@@ -533,6 +533,12 @@ class FakeMailApi implements MailApi {
   }
 
   @override
+  Future<List<Address>> contacts() async {
+    _check();
+    return const [dana, sam];
+  }
+
+  @override
   Future<Me> me() async {
     _check();
     return Me(userId: 'u_alex', name: 'Alex', accounts: List.of(_accounts));

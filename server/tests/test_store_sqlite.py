@@ -842,6 +842,58 @@ class RecleanHtmlTest(Base):
         self.assertIsNone(self.store.message(ALEX, message.id).body_html)
 
 
+class ContactsTest(Base):
+    """The people the To field suggests."""
+
+    def send(self, msgid, to, date):
+        return self.add(make("Hi", "Hello", msgid, to=to, date=date, frm="alex@example.com"),
+                        folder="[Gmail]/Sent Mail")
+
+    def contacts(self, store=None):
+        found = (store or self.store).contacts(ALEX, 10)
+        return [(contact.name, contact.email) for contact in found]
+
+    def test_people_written_to_come_newest_first(self):
+        self.send("1@x", "Dana Whitfield <Dana@example.com>", "Sat, 05 Dec 2026 09:00:00 +0000")
+        self.send("2@x", "sam@example.com", "Sun, 06 Dec 2026 09:00:00 +0000")
+        self.add(make("Hi", "Hello", "3@x", frm="stranger@example.com"))
+        self.assertEqual(self.contacts(),
+                         [("", "sam@example.com"), ("Dana Whitfield", "dana@example.com")])
+        self.assertEqual(len(self.store.contacts(ALEX, 1)), 1)
+        self.assertEqual(self.store.contacts(SAM, 10), [])
+
+    def test_the_newest_name_is_kept_when_older_mail_syncs_later(self):
+        self.send("1@x", "Dana Whitfield <dana@example.com>", "Sun, 06 Dec 2026 09:00:00 +0000")
+        self.send("2@x", "Dana Old <dana@example.com>", "Sat, 05 Dec 2026 09:00:00 +0000")
+        self.send("3@x", "dana@example.com", "Mon, 07 Dec 2026 09:00:00 +0000")
+        self.assertEqual(self.contacts(), [("Dana Whitfield", "dana@example.com")])
+
+    def test_a_trusted_sender_is_not_suggested(self):
+        self.store.trust_sender(ALEX, "news@example.com")
+        self.assertEqual(self.contacts(), [])
+
+    def test_names_are_sealed_and_survive_a_new_key(self):
+        self.send("1@x", "Dana Whitfield <dana@example.com>", "Sat, 05 Dec 2026 09:00:00 +0000")
+        row = self.store._row("SELECT name FROM contacts")
+        self.assertNotIn(b"Whitfield", row["name"])
+        from kevinmail.store.rekey import rekey
+        out = os.path.join(self.dir.name, "new.db")
+        new_keys = Keyring(bytes(32))
+        rekey(self.store, out, new_keys)
+        new = SqliteStore(out, new_keys)
+        self.addCleanup(new.close)
+        self.assertEqual(self.contacts(new), [("Dana Whitfield", "dana@example.com")])
+
+    def test_mail_sent_before_there_were_suggestions_is_collected_once(self):
+        self.send("1@x", "Dana Whitfield <dana@example.com>", "Sat, 05 Dec 2026 09:00:00 +0000")
+        # As an upgraded store: the address is known, its name and date are not.
+        self.store.db.execute("UPDATE contacts SET name=NULL, last_sent=0")
+        self.assertEqual(self.contacts(), [])
+        self.assertEqual(self.store.collect_contacts(), 1)
+        self.assertEqual(self.contacts(), [("Dana Whitfield", "dana@example.com")])
+        self.assertEqual(self.store.collect_contacts(), 0)
+
+
 class SettingsTest(Base):
     def test_settings(self):
         self.assertEqual(self.store.settings(ALEX), Settings())

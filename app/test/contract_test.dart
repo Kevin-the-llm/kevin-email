@@ -70,6 +70,12 @@ void main() {
     expect(memory.isOn, isFalse);
   });
 
+  test('ContactList', () {
+    final contacts = example('ContactList')['contacts'] as List;
+    final addresses = [for (final contact in contacts) Address.fromJson(contact as Map<String, dynamic>)];
+    expect(addresses.map((address) => address.shown), ['Dana Whitfield', 'sam@example.com']);
+  });
+
   test('every example has a test above', () {
     final names = Directory('../shared/api/examples')
         .listSync()
@@ -80,7 +86,7 @@ void main() {
       'ThreadPage.json', 'Thread.json', 'Event.json', 'Settings.json',
       'Connection.json', 'KevinSummary.json', 'Me.json', 'Briefing.json',
       'SearchPage.json', 'Draft.json', 'Fix.json', 'DebugReport.json',
-      'KevinMemory.json',
+      'KevinMemory.json', 'ContactList.json',
     });
   });
 }

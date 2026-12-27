@@ -264,6 +264,17 @@ class FakeStore:
     def is_known_sender(self, owner_id, email):
         return (owner_id, email.lower()) in self._trusted
 
+    def contacts(self, owner_id, limit):
+        newest_first = sorted(self._messages.values(), key=lambda m: m.date, reverse=True)
+        found = {}
+        for message in newest_first:
+            is_own = self._accounts[message.account_id].owner_id == owner_id
+            if not is_own or "sent" not in message.labels:
+                continue
+            for recipient in [*message.to, *message.cc]:
+                found.setdefault(recipient.email.lower(), recipient)
+        return list(found.values())[:limit]
+
     def set_sender_images(self, owner_id, email, always):
         if always:
             self._image_senders.add((owner_id, email.lower()))

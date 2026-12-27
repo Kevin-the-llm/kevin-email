@@ -46,6 +46,7 @@ from .uploads import TooLarge, Uploads
 
 MAX_JSON = 2 * 1024 * 1024
 KEEPALIVE_S = 25
+MAX_CONTACTS = 2000            # the app filters them as the person types
 MAX_STREAMS_PER_OWNER = 5      # phone, web, a tab or two
 MAX_CONNECTIONS = 200          # threads; past this, new connections are closed
 
@@ -125,6 +126,7 @@ ROUTES: list[tuple[str, str, str]] = [
     ("DELETE", "/v1/drafts/{draftId}", "delete_draft"),
     ("POST", "/v1/send", "send"),
     ("GET", "/v1/search", "search"),
+    ("GET", "/v1/contacts", "contacts"),
     ("POST", "/v1/kevin/summary", "kevin_summary"),
     ("POST", "/v1/kevin/replies", "kevin_replies"),
     ("POST", "/v1/kevin/write", "kevin_write"),
@@ -752,6 +754,10 @@ class Api(http.server.BaseHTTPRequestHandler):
         snip = getattr(self.parts.store, "snippet", None) or _store_snippet()
         self._json(200, {"hits": [convert.search_hit(h, q, snip) for h in page.items],
                          "next_cursor": page.next_cursor})
+
+    def h_contacts(self):
+        contacts = self.parts.store.contacts(self.owner.id, MAX_CONTACTS)
+        self._json(200, {"contacts": [convert.address(contact) for contact in contacts]})
 
     def _thread_from_body(self):
         body = validate.obj(self._read_json())
