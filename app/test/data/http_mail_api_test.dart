@@ -123,6 +123,14 @@ void main() {
         throwsA(isA<MailRefused>().having((e) => e.message, 'message', HttpMailApi.maybeSent)));
   });
 
+  test('a send that home is not sure of says it may have gone', () async {
+    http.on('/v1/send', (_) => FakeHomeHttp.json(409,
+        {'error': 'The connection broke while sending. Look in Sent.', 'code': 'maybe_sent'}));
+    final out = Outgoing(accountId: 'a', to: const [Address(email: 'd@example.com')], subject: 's', bodyText: 'b');
+    await expectLater(api.send(out),
+        throwsA(isA<MailRefused>().having((e) => e.message, 'message', HttpMailApi.maybeSent)));
+  });
+
   test('a 503 is told apart by its code, and never signs out', () async {
     http.on('/v1/kevin/summary', (_) => FakeHomeHttp.json(503,
         {'error': "Can't check your login right now. Try again in a minute.", 'code': 'login_check_down'}));

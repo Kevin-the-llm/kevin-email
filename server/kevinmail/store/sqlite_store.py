@@ -29,6 +29,7 @@ import os
 import re
 import sqlite3
 import threading
+import time
 import zlib
 from email import message_from_bytes
 from email import parser as email_parser
@@ -43,6 +44,8 @@ from ..models import (
 )
 from . import codec, schema, textindex
 from .crypto import Keyring, StoreKeyError
+
+SECONDS_SENDS_KEPT = 30 * 24 * 60 * 60
 
 VIEWS = ("for_you", "inbox", "archived", "all", "unread", "starred", "sent", "drafts",
          "kevin_spam", "folder")
@@ -1177,6 +1180,31 @@ class SqliteStore:
         with self._transaction() as db:
             db.execute("INSERT OR REPLACE INTO settings VALUES (?,?)",
                        (owner_id, json.dumps(dc.asdict(settings))))
+
+    def start_send(self, owner_id: str, key: str) -> dict | None:
+        """Marks a send as started. None: go on and send. Else the earlier send
+        with this key: {"state", "message_id", "thread_id"}."""
+        now = int(time.time())
+        with self._transaction() as db:
+            db.execute("DELETE FROM sends WHERE at < ?", (now - SECONDS_SENDS_KEPT,))
+            row = db.execute("SELECT state, message_id, thread_id FROM sends "
+                             "WHERE owner_id=? AND key=?", (owner_id, key)).fetchone()
+            if row is not None:
+                return dict(row)
+            db.execute("INSERT INTO sends VALUES (?,?,'started',NULL,NULL,?)",
+                       (owner_id, key, now))
+        return None
+
+    def finish_send(self, owner_id: str, key: str, message_id: str, thread_id: str) -> None:
+        """The mail server took it."""
+        with self._transaction() as db:
+            db.execute("UPDATE sends SET state='sent', message_id=?, thread_id=? "
+                       "WHERE owner_id=? AND key=?", (message_id, thread_id, owner_id, key))
+
+    def forget_send(self, owner_id: str, key: str) -> None:
+        """Nothing was sent, so the same key may try again."""
+        with self._transaction() as db:
+            db.execute("DELETE FROM sends WHERE owner_id=? AND key=?", (owner_id, key))
 
     def queue_for_memory(self, owner_id: str, message_id: str, change: str) -> None:
         """Put a message on the list for Kevin's inbox. The newest change counts."""

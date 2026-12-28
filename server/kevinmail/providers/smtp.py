@@ -9,7 +9,7 @@ import smtplib
 import ssl
 from typing import Callable
 
-from ..interfaces import LoginFailed, ProviderError
+from ..interfaces import LoginFailed, MaybeSent, ProviderError
 from ..logjson import log
 from ..models import Account
 from . import tls
@@ -17,6 +17,7 @@ from .google import GoogleLogin
 from .guard import GUARD, LoginGuard
 
 TIMEOUT = 60
+LINE_BROKE = "The connection broke while sending. Look in Sent."
 MAX_BYTES = 25 * 1024 * 1024     # Gmail's limit; the API answers 413 above it
 
 
@@ -105,6 +106,13 @@ def send(account: Account, password: str, rfc822: bytes, recipients: list[str],
             raise ProviderError("The mail server would not take any of the addresses.") from e
         except smtplib.SMTPDataError as e:
             raise ProviderError("The mail server would not take the message.") from e
+        except smtplib.SMTPServerDisconnected as e:
+            # The server can have taken it and lost the line before it said so.
+            raise MaybeSent(LINE_BROKE) from e
+        except smtplib.SMTPException:
+            raise                    # a clear no, handled below
+        except OSError as e:
+            raise MaybeSent(LINE_BROKE) from e
         if refused:
             log("smtp_some_refused", account=account.id, count=len(refused))
         log("smtp_sent", account=account.id, recipients=len(recipients),

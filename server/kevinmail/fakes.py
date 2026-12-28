@@ -47,6 +47,7 @@ class FakeStore:
         self._image_senders: set[tuple[str, str]] = set()
         self._settings: dict[str, Settings] = {}
         self._memory_queue: dict[str, tuple[str, str]] = {}
+        self._sends: dict[tuple[str, str], dict] = {}
 
     # accounts
     def add_account(self, account, password):
@@ -301,6 +302,20 @@ class FakeStore:
 
     def save_settings(self, owner_id, settings):
         self._settings[owner_id] = settings
+
+    # sends that came with an Idempotency-Key
+    def start_send(self, owner_id, key):
+        if (owner_id, key) in self._sends:
+            return self._sends[(owner_id, key)]
+        self._sends[(owner_id, key)] = {"state": "started", "message_id": None, "thread_id": None}
+        return None
+
+    def finish_send(self, owner_id, key, message_id, thread_id):
+        self._sends[(owner_id, key)] = {
+            "state": "sent", "message_id": message_id, "thread_id": thread_id}
+
+    def forget_send(self, owner_id, key):
+        self._sends.pop((owner_id, key), None)
 
     # what still has to go to Kevin's inbox
     def queue_for_memory(self, owner_id, message_id, change):

@@ -15,7 +15,7 @@ sys.path[:0] = [os.path.dirname(HERE), HERE]
 
 from imapd_for_tests import ImapServer, fixture  # noqa: E402
 from kevinmail.fakes import FakeEventBus, FakeStore, fake_account  # noqa: E402
-from kevinmail.interfaces import LoginFailed, Mailbox, NotFound  # noqa: E402
+from kevinmail.interfaces import LoginFailed, Mailbox, MaybeSent, NotFound  # noqa: E402
 from kevinmail.models import KEVIN_SPAM_LABEL, Address, Outgoing  # noqa: E402
 from kevinmail.providers import imap  # noqa: E402
 from kevinmail.providers.guard import LoginGuard  # noqa: E402
@@ -279,6 +279,17 @@ class Sending(Harness):
         self.assertEqual(rcpts, ["dana@example.com"])
         with self.assertRaises(ValueError):
             self.mb.send(OWNER, self.out(to=[Address("a@example.com\r\nBcc: x@y")]))
+
+    def test_only_a_fault_before_the_send_says_not_sent(self):
+        def breaks(*args):
+            raise RuntimeError("broken")
+        cases = ((self.store, "password", False), (self.prov, "send", True),
+                 (self.store, "thread_id_for", True))
+        for part, step, can_be_out in cases:
+            with self.subTest(step=step), mock.patch.object(part, step, breaks):
+                with self.assertRaises(Exception) as caught:
+                    self.mb.send(OWNER, self.out())
+                self.assertEqual(isinstance(caught.exception, MaybeSent), can_be_out)
 
     def test_drafts_save_replace_delete_and_send(self):
         d1 = self.mb.save_draft(OWNER, self.out())

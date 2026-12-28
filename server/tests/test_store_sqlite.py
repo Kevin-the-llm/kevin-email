@@ -126,6 +126,21 @@ class MemoryQueueTest(Base):
         self.assertEqual(self.store.memory_queue(), [(ALEX, "m1", "deleted")])
 
 
+class SendsTest(Base):
+    def test_a_key_is_started_once_for_each_person(self):
+        self.assertIsNone(self.store.start_send(ALEX, "k1"))
+        self.assertEqual(self.store.start_send(ALEX, "k1")["state"], "started")
+        self.assertIsNone(self.store.start_send(SAM, "k1"))
+        self.store.finish_send(ALEX, "k1", "m1", "t1")
+        self.assertEqual(self.store.start_send(ALEX, "k1"),
+                         {"state": "sent", "message_id": "m1", "thread_id": "t1"})
+
+    def test_a_forgotten_send_can_start_again(self):
+        self.store.start_send(ALEX, "k1")
+        self.store.forget_send(ALEX, "k1")
+        self.assertIsNone(self.store.start_send(ALEX, "k1"))
+
+
 class ContractTest(Base):
     def test_has_every_store_method_with_the_same_names(self):
         for name, fn in vars(interfaces.Store).items():

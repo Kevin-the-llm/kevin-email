@@ -98,9 +98,9 @@ class Parts:
 class Reply(Exception):
     """Stop here and answer with this status and JSON body."""
 
-    def __init__(self, code: int, error: str):
+    def __init__(self, code: int, error: str, error_code: str | None = None):
         super().__init__(error)
-        self.code, self.error = code, error
+        self.code, self.error, self.error_code = code, error, error_code
 
 
 ROUTES: list[tuple[str, str, str]] = [
@@ -224,7 +224,10 @@ class Api(http.server.BaseHTTPRequestHandler):
                     self._count_pq()
                 getattr(self, "h_" + handler)(**params)
         except Reply as r:
-            self._json(r.code, {"error": r.error})
+            body = {"error": r.error}
+            if r.error_code is not None:
+                body["code"] = r.error_code
+            self._json(r.code, body)
         except validate.Bad as e:
             self._json(400, {"error": str(e)})
         except i.NotFound:
@@ -708,17 +711,43 @@ class Api(http.server.BaseHTTPRequestHandler):
 
     def h_send(self):
         o = self._outgoing()
+        key = validate.idempotency_key(self.headers.get("Idempotency-Key"))
+        if key is not None:
+            earlier = self.parts.store.start_send(self.owner.id, key)
+            if earlier is not None:
+                self._answer_earlier_send(earlier)
+                return
         try:
             message_id, thread_id = self.parts.mailbox.send(self.owner.id, o)
+        except i.MaybeSent as e:
+            log("send_unclear", account=o.account_id)
+            raise Reply(409, _said(e), "maybe_sent") from None
         except i.ProviderError as e:
+            if key is not None:
+                self.parts.store.forget_send(self.owner.id, key)
             log("send_refused", account=o.account_id, error=type(e).__name__)
             raise Reply(502, _said(e) or "The mail server refused it. Nothing was sent.") from None
+        except Exception:
+            # The mailbox raises MaybeSent for all that can go wrong later.
+            if key is not None:
+                self.parts.store.forget_send(self.owner.id, key)
+            raise
+        if key is not None:
+            self.parts.store.finish_send(self.owner.id, key, message_id, thread_id)
         for uid in o.uploads:
             self.parts.uploads.drop(self.owner.id, uid)
         log("sent", account=o.account_id, message=hid(message_id),
             recipients=len(o.to) + len(o.cc) + len(o.bcc))
         self._publish("thread.updated", account_id=o.account_id, thread_id=thread_id)
         self._json(200, {"message_id": message_id, "thread_id": thread_id})
+
+    def _answer_earlier_send(self, earlier: dict):
+        """The answer when this key was used before. Nothing is sent now."""
+        if earlier["state"] == "sent":
+            self._json(200, {"message_id": earlier["message_id"],
+                             "thread_id": earlier["thread_id"]})
+            return
+        raise Reply(409, "It may have been sent already. Look in Sent.", "maybe_sent")
 
     def h_search(self):
         q = self._q("q") or ""
