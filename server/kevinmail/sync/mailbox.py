@@ -23,7 +23,9 @@ import threading
 import time
 from typing import Callable
 
-from ..interfaces import EventBus, MailProvider, NotFound, ProviderError, Store
+from ..interfaces import (
+    EventBus, MailProvider, MaybeSent, NotFound, ProviderError, Store,
+)
 from ..logjson import log
 from ..models import (
     KEVIN_SPAM_LABEL, Account, Event, Folder, KevinMark, Outgoing, RawMessage,
@@ -245,11 +247,29 @@ class ImapMailbox:
     # -- sending and drafts
 
     def send(self, owner_id: str, outgoing: Outgoing) -> tuple[str, str]:
+        """Sends, then files the copy. MaybeSent is the only error after which the
+        message can be out. Any other one means that nothing was sent."""
         account = self.store.account(owner_id, outgoing.account_id)
         built = compose.build(account, owner_id, outgoing, self.store, self.uploads)
         password = self.store.password(account.id)
+        provider = self._provider(account)
         with self._lock(account.id):
-            self._provider(account).send(account, password, built.rfc822, built.recipients)
+            try:
+                provider.send(account, password, built.rfc822, built.recipients)
+            except ProviderError:
+                raise
+            except Exception as e:
+                # Nobody knows how far it came.
+                raise MaybeSent("Something broke while sending. Look in Sent.") from e
+        try:
+            return self._file_sent(owner_id, account, outgoing, built)
+        except Exception as e:
+            log("sent_not_filed", account=account.id, error=type(e).__name__)
+            raise MaybeSent("It went out, but could not be filed. Do not send it again.") from e
+
+    def _file_sent(self, owner_id: str, account: Account, outgoing: Outgoing,
+                   built) -> tuple[str, str]:
+        """What comes after a send. Gives the message's id and its thread's."""
         mid = message_id_for(account.id, built.rfc822)
         raw = RawMessage(account.id, "", 0, built.rfc822, frozenset({"\\Seen"}),
                          gmail_labels=("\\Sent",) if self._is_gmail(account) else ())

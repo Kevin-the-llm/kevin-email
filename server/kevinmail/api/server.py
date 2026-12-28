@@ -727,13 +727,18 @@ class Api(http.server.BaseHTTPRequestHandler):
                 self.parts.store.forget_send(self.owner.id, key)
             log("send_refused", account=o.account_id, error=type(e).__name__)
             raise Reply(502, _said(e) or "The mail server refused it. Nothing was sent.") from None
+        except Exception:
+            # The mailbox raises MaybeSent for all that can go wrong later.
+            if key is not None:
+                self.parts.store.forget_send(self.owner.id, key)
+            raise
+        if key is not None:
+            self.parts.store.finish_send(self.owner.id, key, message_id, thread_id)
         for uid in o.uploads:
             self.parts.uploads.drop(self.owner.id, uid)
         log("sent", account=o.account_id, message=hid(message_id),
             recipients=len(o.to) + len(o.cc) + len(o.bcc))
         self._publish("thread.updated", account_id=o.account_id, thread_id=thread_id)
-        if key is not None:
-            self.parts.store.finish_send(self.owner.id, key, message_id, thread_id)
         self._json(200, {"message_id": message_id, "thread_id": thread_id})
 
     def _answer_earlier_send(self, earlier: dict):

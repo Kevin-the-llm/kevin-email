@@ -418,6 +418,15 @@ class SendTest(ApiCase, unittest.TestCase):
         self.mailbox.send = real_send
         self.assertEqual(self.send_with_key()[0], 200)
 
+    def test_a_fault_before_the_send_can_be_tried_again(self):
+        real_send = self.mailbox.send
+        def cannot_read_password(owner_id, outgoing):
+            raise ValueError("wrong store key")
+        self.mailbox.send = cannot_read_password
+        self.assertEqual(self.send_with_key()[0], 500)
+        self.mailbox.send = real_send
+        self.assertEqual(self.send_with_key()[0], 200)
+
     def test_send_refusals(self):
         up = self.parts.uploads.put("u_dana", "a.txt", b"x")["id"]
         for bad in (self.mail(account_id="a_dana"), self.mail(to=[]),

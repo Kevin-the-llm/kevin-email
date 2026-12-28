@@ -104,7 +104,8 @@ class Mailbox(Protocol):
               label: str | None = None) -> ThreadSummary: ...
 
     def send(self, owner_id: str, outgoing: Outgoing) -> tuple[str, str]:
-        """Returns (message_id, thread_id)."""
+        """Returns (message_id, thread_id). Raises MaybeSent when the message can
+        be out. After any other error nothing was sent."""
 
     def save_draft(self, owner_id: str, outgoing: Outgoing,
                    draft_id: str | None = None) -> str: ...
