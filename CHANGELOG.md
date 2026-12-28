@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.18.1](https://github.com/Kevin-the-llm/kevin-email/compare/v0.18.0...v0.18.1) (2026-12-28)
+
+
+### Bug Fixes
+
+* no email can freeze the mail service any more ([#106](https://github.com/Kevin-the-llm/kevin-email/issues/106)) ([0fff72b](https://github.com/Kevin-the-llm/kevin-email/commit/0fff72b6a603a52eee29213177e9c248a2770749))
+
 ## [0.18.0](https://github.com/Kevin-the-llm/kevin-email/compare/v0.17.1...v0.18.0) (2026-12-28)
 
 
