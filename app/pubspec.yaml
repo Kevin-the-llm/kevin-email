@@ -17,7 +17,7 @@ dependencies:
     git:
       url: https://github.com/kevin-the-llm/kevin-shared-login
       path: plugin
-      ref: ca043b4f12652407fbbdf0d0442b2cc7f04184fd
+      ref: 66d41e104d9cefdc524eeac7ca67fb73b65e8b0d
   # The web build's fetch (lib/data/home_http_web.dart). From the Dart team.
   # Android keeps Kevin's login and the cache key in its own Keystore
   # (android/.../Vault.kt), so no storage plugin is needed.
