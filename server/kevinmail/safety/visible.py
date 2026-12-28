@@ -116,7 +116,9 @@ def _close(a, b, within=24):
 
 # A <style> block can hide by class or id (.x{display:none} + class="x"). The
 # simple selectors are applied; anything fancier is ignored.
-_RULE = re.compile(r"([^{}]+)\{([^{}]*)\}")
+_BRACE = re.compile(r"([{}])")
+_STYLE_START = re.compile(r"<style", re.I)
+_STYLE_END = re.compile(r"</style\s*>", re.I)
 _SIMPLE = re.compile(r"^(?:[a-z0-9]+)?([.#])([\w-]+)$", re.I)
 
 
@@ -142,18 +144,71 @@ def top_level_css(css):
     return "".join(kept)
 
 
+def style_blocks(html):
+    """The text inside each <style>...</style> of the mail.
+
+    Found step by step, because one regex for the whole block reads the rest
+    of the mail again for each <style> that has no end."""
+    blocks = []
+    position = 0
+    while True:
+        start = _STYLE_START.search(html, position)
+        if start is None:
+            return blocks
+        tag_end = html.find(">", start.end())
+        if tag_end < 0:
+            return blocks
+        end = _STYLE_END.search(html, tag_end + 1)
+        if end is None:
+            return blocks
+        blocks.append(html[tag_end + 1:end.start()])
+        position = end.end()
+
+
+def without_comments(css):
+    """The CSS without its /* */ comments. One that never ends is kept."""
+    kept = []
+    position = 0
+    while True:
+        start = css.find("/*", position)
+        if start < 0:
+            break
+        end = css.find("*/", start + 2)
+        if end < 0:
+            break
+        kept.append(css[position:start])
+        position = end + 2
+    kept.append(css[position:])
+    return "".join(kept)
+
+
+def css_rules(css):
+    """[(selectors, body)] for each "selectors { body }" with no braces inside.
+
+    Cut at the braces, not matched with one regex: on long CSS with a missing
+    brace that took minutes, and Python runs nothing else during a regex."""
+    # Text and braces in turn: [text, brace, text, brace, ..., text].
+    pieces = _BRACE.split(css)
+    rules = []
+    for index in range(0, len(pieces) - 4, 2):
+        selectors, opening, body, closing = pieces[index:index + 4]
+        if selectors and opening == "{" and closing == "}":
+            rules.append((selectors, body))
+    return rules
+
+
 def style_rules(html, top_level_only=True):
     """{".class" or "#id": {property: value}} from the <style> blocks. With
     top_level_only=False, rules inside @media and other at-rules count too.
     A selector's !important declarations are also kept under ".class!"."""
     rules = {}
-    for block in re.findall(r"<style[^>]*>(.*?)</style\s*>", html or "", re.I | re.S):
-        block = re.sub(r"/\*.*?\*/", "", block, flags=re.S)
+    for block in style_blocks(html or ""):
+        block = without_comments(block)
         # Old mail wraps the whole sheet in <!-- -->; the browser ignores the markers.
         block = block.replace("<!--", " ").replace("-->", " ")
         if top_level_only:
             block = top_level_css(block)
-        for selectors, body in _RULE.findall(block):
+        for selectors, body in css_rules(block):
             decls = _style({"style": body})
             if not decls:
                 continue
@@ -368,7 +423,7 @@ def visible_text(html):
 # URLs, and any <...> autolink -- "Mr. X <x@school.example>", "<(555)%20010-0000>".
 # (Measured 2026-10-13 on 16 real mails: without the <...> rule, 4 real
 # contact lines were dropped as "not shown".)
-_URLISH = re.compile(r"<[^<>\n]{1,200}>|https?://\S+|mailto:\S+|\[image:[^\]]*\]", re.I)
+_URLISH = re.compile(r"<[^<>\n]{1,200}>|https?://\S+|mailto:\S+|\[image:[^\]]{0,500}\]", re.I)
 
 
 def _tokens(text):

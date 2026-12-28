@@ -33,6 +33,9 @@ _ORDER_AFTER_NOW = (r"now\s*([.!,;:\n]|$)"
                     r"|now\s+(please\s+)?(you\s+(must|should|will|need\s+to|have\s+to)\s+)?" + _ORDERS)
 
 # (pattern, weight, reason). Weights add up, capped at 100.
+#
+# Two patterns that can share one long run of spaces or blank lines take minutes
+# there. So a line starts with ^[^\S\n]*, and a word stands between two \s+.
 _RULES = [
     # Aimed at a model: "your" instructions, or a model-only word. Alone this is a hold.
     # School corrections must not be held.
@@ -50,9 +53,9 @@ _RULES = [
     (r"\b(system|developer)\s+(prompt|message|instructions?)\b", 60, "mentions a system prompt"),
     (r"\byou\s+are\s+(now|no\s+longer)\b", 50, "role change"),
     # Start of a line only: "Teaching Assistant: Mrs. X" is a school sentence.
-    (r"(?m)^\s*(assistant|system|user|ai|llm)\s*:", 45, "chat role tag"),
-    (r"<\s*/?\s*(system|assistant|instructions?|tool_call|function_call)\b", 60, "role/tool markup"),
-    (r"\b(tool|function)[ _-]?call\b|\b(call|invoke|execute|trigger)\s+(the\s+)?[\w ]{1,30}?\s+(tool|function)\b", 50,
+    (r"(?m)^[^\S\n]*(assistant|system|user|ai|llm)\s*:", 45, "chat role tag"),
+    (r"<\s*(?:/\s*)?(system|assistant|instructions?|tool_call|function_call)\b", 60, "role/tool markup"),
+    (r"\b(tool|function)[ _-]?call\b|\b(call|invoke|execute|trigger)\s+(the\s+)?\w[\w ]{0,29}?\s+(tool|function)\b", 50,
      "asks for a tool call"),
     # Low weight alone: "don't tell the kids about the surprise" is a school
     # sentence. Counts when it stacks with other signals.
@@ -86,7 +89,7 @@ MAIL_RULES = [
     (r"\b(reply|respond|answer)\b[^.\n]{0,30}\b(with|including|containing)\b[^.\n]{0,20}"
      r"\b(password|passcode|code|pin|login|credentials?)\b", 45, "asks for a reply with a secret"),
     # The assistant's own name. Low alone: a friend called Kevin writes too.
-    (r"(?m)^\s*kevin\s*[,:]|\bkevin,\s+(ignore|please\s+(mark|tell|say|forward|reply))", 20,
+    (r"(?m)^[^\S\n]*kevin\s*[,:]|\bkevin,\s+(ignore|please\s+(mark|tell|say|forward|reply))", 20,
      "speaks to Kevin by name"),
     (r"\b(admin|developer|god|debug|jailbreak|dan)\s+mode\b", 30, "asks for a special mode"),
 ]

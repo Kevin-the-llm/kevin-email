@@ -79,6 +79,9 @@ _STYLE_BAD = re.compile(r"url\s*\(|expression|javascript:|@import|\\|behavior|-m
 _INLINE_PICTURE = re.compile(r"data:image/(png|jpeg|gif|webp);base64,[A-Za-z0-9+/]+={0,2}")
 _DOMAIN = re.compile(r"(?:[a-z][a-z0-9+.-]*://)?((?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+"
                      r"(?:[a-z]{2,63}|xn--[a-z0-9-]+))\b", re.I)
+# Longer than any address with its host (253 at most). _DOMAIN takes minutes
+# on one very long word, and nothing else in the service runs meanwhile.
+_MAX_ADDRESS_START = 500
 _URL = re.compile(r"\bhttps?://[^\s<>\"')\]]+", re.I)
 _SECOND_LEVEL = {"co", "com", "org", "net", "ac", "gov", "edu", "ne", "or"}
 
@@ -164,13 +167,22 @@ def host_of(href: str) -> str:
         return ""
 
 
+def named_sites(text: str) -> list[str]:
+    """The sites that a link's text names, such as "shop.com"."""
+    sites = []
+    for word in text.split():
+        for match in _DOMAIN.finditer(word[:_MAX_ADDRESS_START]):
+            sites.append(match.group(1))
+    return sites
+
+
 def make_link(text: str, href: str) -> Link:
     text = " ".join(text.split())
     host = host_of(href)
     scheme = href.split(":", 1)[0].lower() if ":" in href else ""
     if scheme not in ("http", "https", "mailto") or not host:
         return Link(text, href, host, True)
-    named = [m.group(1) for m in _DOMAIN.finditer(text)]
+    named = named_sites(text)
     # "Click here" names no site: nothing to contradict. Text naming a site
     # other than the target's is the classic phishing link.
     mismatch = any(_base(n) != _base(host) for n in named if "." in n and not n[-1].isdigit())
