@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.18.0](https://github.com/Kevin-the-llm/kevin-email/compare/v0.17.1...v0.18.0) (2026-12-28)
+
+
+### Features
+
+* share the login with Kevin Tasks ([#104](https://github.com/Kevin-the-llm/kevin-email/issues/104)) ([13f6e23](https://github.com/Kevin-the-llm/kevin-email/commit/13f6e23ebfb408cbd92d7814f43b318f1a03ce78))
+
 ## [0.17.1](https://github.com/Kevin-the-llm/kevin-email/compare/v0.17.0...v0.17.1) (2026-12-28)
 
 
