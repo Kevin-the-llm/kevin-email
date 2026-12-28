@@ -462,6 +462,13 @@ paths:
   /v1/send:
     post:
       summary: Send a message. Only a person's tap calls this; Kevin never does.
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          description: >
+            Optional. A random text for this one send. A second call with it
+            sends nothing, and gets the answer of the first.
+          schema: {type: string, minLength: 1, maxLength: 100}
       requestBody:
         required: true
         content:
@@ -481,6 +488,13 @@ paths:
         "400": {$ref: "#/components/responses/Bad"}
         "401": {$ref: "#/components/responses/SignIn"}
         "503": {$ref: "#/components/responses/LoginCheckDown"}
+        "409":
+          description: >
+            It may have been sent already, or the line broke while it went out.
+            The body's code is maybe_sent. Look in Sent before sending again.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
         "502":
           description: The provider refused it. Nothing was sent.
           content:
@@ -925,7 +939,8 @@ components:
             For the app to act on, where one status can mean two things.
             login_check_down: the service couldn't check the login (503; keep
             the login, retry after Retry-After). kevin_busy: Kevin is busy or
-            down (503). More may be added; treat an unknown code as absent.
+            down (503). maybe_sent: a send may have gone out (409; never send
+            it again by itself). More may be added; treat an unknown code as absent.
 
     Me:
       type: object

@@ -436,8 +436,8 @@ class HttpMailApi implements MailApi {
 
   /// What the person sees when a send got no answer: it may have gone.
   static const maybeSent =
-      'No answer from home while sending. It may have gone: look in Sent '
-      'before you send it again.';
+      'No clear answer while sending. It may have gone: look in Sent before '
+      'you send it again.';
 
   @override
   Future<String> send(Outgoing outgoing) async {
@@ -449,6 +449,10 @@ class HttpMailApi implements MailApi {
       // Not "can't reach home": the mail may be out, and a second tap would
       // send it twice.
       throw const MailRefused(maybeSent);
+    } on MailError catch (problem) {
+      // Home lost the mail server's answer, so home does not know either.
+      if (problem.status == 409) throw const MailRefused(maybeSent);
+      rethrow;
     }
     return _obj(body)['message_id'] as String;
   }

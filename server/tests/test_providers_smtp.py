@@ -9,7 +9,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path[:0] = [os.path.dirname(HERE), HERE]
 
 from kevinmail.fakes import fake_account  # noqa: E402
-from kevinmail.interfaces import LoginFailed, ProviderError  # noqa: E402
+from kevinmail.interfaces import LoginFailed, MaybeSent, ProviderError  # noqa: E402
 from kevinmail.providers import smtp  # noqa: E402
 from kevinmail.providers.guard import LoginGuard  # noqa: E402
 
@@ -110,6 +110,22 @@ class Send(unittest.TestCase):
         for _ in range(30):
             self.send()
         self.guard.before(self.acc.id, "app-password", "imap")   # IMAP budget untouched
+
+    def test_a_line_that_breaks_while_sending_is_not_a_refusal(self):
+        class Breaks(FakeSMTP):
+            problem = None
+
+            def sendmail(self, frm, to, data):
+                raise self.problem
+        refused = smtplib.SMTPSenderRefused(550, b"no", "alex@example.com")
+        for problem, is_unclear in ((smtplib.SMTPServerDisconnected("gone"), True),
+                                    (TimeoutError(), True), (refused, False)):
+            with self.subTest(problem=problem):
+                Breaks.problem = problem
+                with self.assertRaises(ProviderError) as caught:
+                    smtp.send(self.acc, "app-password", b"x", ["a@example.com"],
+                              guard=self.guard, smtp_ssl=Breaks)
+                self.assertEqual(isinstance(caught.exception, MaybeSent), is_unclear)
 
     def test_too_large(self):
         with self.assertRaises(smtp.TooLarge):

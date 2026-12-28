@@ -30,6 +30,10 @@ class ProviderError(Exception):
     """The provider refused or could not be reached. Message is safe to show."""
 
 
+class MaybeSent(ProviderError):
+    """The connection broke while the message went out. It may have arrived."""
+
+
 class LoginFailed(ProviderError):
     """Wrong or revoked password (Gmail revokes app passwords without warning)."""
 
@@ -189,6 +193,14 @@ class Store(Protocol):
         """(owner id, message id, change) of all that waits, oldest first."""
     def leave_memory_queue(self, message_id: str, change: str) -> None:
         """Take a message off the list, unless another change came meanwhile."""
+
+    # sends that came with an Idempotency-Key, so a second try sends nothing
+    def start_send(self, owner_id: str, key: str) -> dict | None:
+        """None: go on and send. Else the earlier send with this key."""
+    def finish_send(self, owner_id: str, key: str, message_id: str,
+                    thread_id: str) -> None: ...
+    def forget_send(self, owner_id: str, key: str) -> None:
+        """Nothing was sent, so the same key may try again."""
 
 
 # ---- Kevin and safety ------------------------------------------------------

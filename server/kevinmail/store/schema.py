@@ -118,6 +118,13 @@ MIGRATIONS = [
     ALTER TABLE contacts ADD COLUMN last_sent INTEGER NOT NULL DEFAULT 0;
     ALTER TABLE contacts ADD COLUMN name BLOB;
     """,
+    # 4 -> 5: sends that came with an Idempotency-Key, so a second try does not
+    # send twice. No address and no words: only ids.
+    """
+    CREATE TABLE sends (owner_id TEXT NOT NULL, key TEXT NOT NULL,
+                        state TEXT NOT NULL, message_id TEXT, thread_id TEXT,
+                        at INTEGER NOT NULL, PRIMARY KEY (owner_id, key));
+    """,
 ]
 
 VERSION = len(MIGRATIONS)

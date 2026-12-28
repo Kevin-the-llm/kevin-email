@@ -17,6 +17,7 @@ from openapi_schema_validator import OAS30Validator
 from kevinmail.api.auth import AuthUnavailable
 from kevinmail.api.convert import same_mailbox_key
 from kevinmail.api.server import ROUTES
+from kevinmail import interfaces as i
 from kevinmail.interfaces import KevinBusy, LoginFailed
 from kevinmail.models import Address, Event, KevinMark, ProviderKind, RawMessage, Verdict
 from kevinmail.providers.google import GoogleKey
@@ -386,6 +387,36 @@ class SendTest(ApiCase, unittest.TestCase):
         check(self, "/v1/send", "POST", 200, body)
         self.assertEqual(body["thread_id"], "t_cabin")
         self.assertEqual(len(self.mailbox.sent), 1)
+
+    def send_with_key(self, key="k1"):
+        return self.call("POST", "/v1/send", self.mail(), headers={"Idempotency-Key": key})
+
+    def test_the_same_key_sends_once(self):
+        first, second = self.send_with_key(), self.send_with_key()
+        self.assertEqual((first[0], second[0]), (200, 200))
+        self.assertEqual(first[1], second[1])
+        self.assertEqual(len(self.mailbox.sent), 1)
+        self.assertEqual(self.send_with_key("k2")[0], 200)
+        self.assertEqual(len(self.mailbox.sent), 2)
+
+    def test_a_broken_line_is_never_tried_again(self):
+        real_send = self.mailbox.send
+        def breaks(owner_id, outgoing):
+            raise i.MaybeSent("The connection broke while sending.")
+        self.mailbox.send = breaks
+        self.assertEqual(self.send_with_key()[1]["code"], "maybe_sent")
+        self.mailbox.send = real_send
+        self.assertEqual(self.send_with_key()[0], 409)
+        self.assertEqual(self.mailbox.sent, [])
+
+    def test_a_clean_refusal_can_be_tried_again(self):
+        real_send = self.mailbox.send
+        def refuses(owner_id, outgoing):
+            raise i.ProviderError("No.")
+        self.mailbox.send = refuses
+        self.assertEqual(self.send_with_key()[0], 502)
+        self.mailbox.send = real_send
+        self.assertEqual(self.send_with_key()[0], 200)
 
     def test_send_refusals(self):
         up = self.parts.uploads.put("u_dana", "a.txt", b"x")["id"]

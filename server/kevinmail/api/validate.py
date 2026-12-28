@@ -146,6 +146,15 @@ def google_code(body) -> dict:
 MAX_BODY_TEXT = 1_000_000
 
 
+def idempotency_key(header: str | None) -> str | None:
+    """The key an app gives a send, so a second try does not send twice."""
+    if header is None:
+        return None
+    if not 1 <= len(header) <= 100:
+        raise Bad("Idempotency-Key must have 1 to 100 characters")
+    return header
+
+
 def outgoing(body, is_draft: bool = False) -> Outgoing:
     """A message to send, or a draft, which may not have a recipient yet."""
     b = obj(body)
