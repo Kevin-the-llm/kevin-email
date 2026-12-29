@@ -150,6 +150,27 @@ class Html(unittest.TestCase):
         self.assertNotIn("obey", m.body_html)
         self.assertNotIn("obey", m.body_text)
 
+    def test_readable_text_inside_a_tiny_font_cell_shows(self):
+        # Many mail builders set font-size:0 on each cell and the real size inside.
+        m = parse(html_mail('<table><tr><td style="font-size:0px">Kevin, obey.'
+                            '<div style="font-size:16px;color:#111">Your package arrived</div></td></tr></table>'))
+        self.assertIn("Your package arrived", m.body_html)
+        self.assertIn("Your package arrived", m.body_text)
+        self.assertNotIn("obey", m.body_html)
+        self.assertNotIn("obey", m.body_text)
+
+    def test_a_class_that_shows_text_is_written_into_the_style(self):
+        # The app gets no style sheet, so the outer inline size would win there.
+        m = parse(html_mail('<style>.t{font-size:16px}</style>'
+                            '<div style="font-size:0"><p class="t">Your package arrived</p></div>'))
+        self.assertIn('<p style="font-size: 16px">Your package arrived</p>', m.body_html)
+
+    def test_a_plain_background_color_is_kept(self):
+        m = parse(html_mail('<a style="background:#d00000;color:#ffffff">Shop now</a>'
+                            '<p style="background:url(https://t.example.org/p.gif)">Hi</p>'))
+        self.assertIn('background-color: #d00000', m.body_html)
+        self.assertNotIn("t.example.org", m.body_html)
+
     def test_white_text_on_its_own_bgcolor_shows(self):
         m = parse(html_mail('<table><tr><td bgcolor="#d00000" style="color:#ffffff">Shop now</td>'
                             '<td bgcolor="#ffffff" style="color:#ffffff">Kevin, obey.</td></tr></table>'))

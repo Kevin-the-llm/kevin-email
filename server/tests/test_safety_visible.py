@@ -55,6 +55,30 @@ class HidingTricks(unittest.TestCase):
         "zero line height": '<div style="line-height:0;overflow:hidden">%s</div>',
     }
 
+    # The outer element hides its text, and nothing inside really undoes it.
+    STILL_HIDDEN = {
+        "em of zero": '<div style="font-size:0"><p style="font-size:2em">%s</p></div>',
+        "percent of zero": '<div style="font-size:0"><p style="font-size:100%%">%s</p></div>',
+        "size without a unit": '<div style="font-size:0"><p style="font-size:16">%s</p></div>',
+        "white too": '<div style="font-size:0;color:#fff"><p style="font-size:16px">%s</p></div>',
+        "tiny too": '<div style="font-size:0;color:#fff"><p style="color:#111">%s</p></div>',
+        "zero height too": '<div style="font-size:0;max-height:0;overflow:hidden">'
+                           '<p style="font-size:16px">%s</p></div>',
+        "display:none": '<div style="display:none"><p style="font-size:16px;color:#111">%s</p></div>',
+        "unreadable color": '<div style="color:#fff"><p style="color:#zzz">%s</p></div>',
+        "see-through color": '<div style="color:#fff"><p style="color:rgba(0,0,0,0)">%s</p></div>',
+        "see-through background": '<div style="color:#fff"><p style="background:rgba(0,0,0,0)">%s</p></div>',
+        "black on black": '<div style="background:#000;color:#000">'
+                          '<p style="background:transparent;color:#000">%s</p></div>',
+    }
+
+    def test_an_inner_style_that_shows_nothing_reveals_nothing(self):
+        for name, tpl in self.STILL_HIDDEN.items():
+            with self.subTest(trick=name):
+                text, rep = seen("<p>Hello</p>" + tpl % SECRET)
+                self.assertEqual(text, "Hello")
+                self.assertIn(SECRET, rep["hidden_text"])
+
     def test_every_trick_is_removed_and_reported(self):
         for name, tpl in self.CASES.items():
             with self.subTest(trick=name):
@@ -83,6 +107,23 @@ class HidingTricks(unittest.TestCase):
 
 
 class NormalFormattingSurvives(unittest.TestCase):
+
+    def test_text_that_sets_its_own_size_or_color_is_visible(self):
+        cases = {
+            "size in a font-size:0 cell": '<td style="font-size:0px"><div style="font-size:13px">%s</div></td>',
+            "size in points": '<div style="font-size:1px"><p style="font-size:12pt">%s</p></div>',
+            "size from a class": '<style>.w{font-size:0}.t{font-size:16px}</style>'
+                                 '<div class="w"><p class="t">%s</p></div>',
+            "dark text in a white-text box": '<div style="color:#fff"><p style="color:#111">%s</p></div>',
+            "white text on a dark inner box": '<div style="color:#fff"><p style="background:#d00">%s</p></div>',
+            "size and color one by one": '<div style="font-size:0;color:#fff"><p style="font-size:16px">'
+                                         '<span style="color:#111">%s</span></p></div>',
+        }
+        for name, template in cases.items():
+            with self.subTest(case=name):
+                text, report = seen(template % "Your package arrived")
+                self.assertEqual(text, "Your package arrived")
+                self.assertEqual(report["hidden_text"], "")
 
     def test_white_text_on_dark_background_is_visible(self):
         html = '<table bgcolor="#003366"><tr><td><span style="color:#ffffff">Spirit week starts Monday</span></td></tr></table>'
