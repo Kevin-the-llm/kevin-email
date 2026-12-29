@@ -207,7 +207,7 @@ class _Sanitizer(HTMLParser):
         self.cids = cid_to_attachment
         self.sheet = sheet or {}
         self.out: list[str] = []
-        self.stack: list[tuple[str, visible.Look, bool]] = []  # tag, look, emitted
+        self.stack: list[tuple[str, visible.Look, str | None]] = []  # tag, look, emitted tag
         self.links: list[Link] = []
         self.remote_images = 0
         self._link: tuple[str, list[str]] | None = None
@@ -223,15 +223,23 @@ class _Sanitizer(HTMLParser):
         # A dropped tag hides everything in it, whatever its style says.
         if tag in _DROP_WITH_CONTENT:
             look = replace(look, reasons=("dropped",) + look.reasons)
-        emit = not look.hides_pictures() and tag in _ALLOWED
-        if emit:
-            if set(outer.reasons) - set(look.reasons):
+        shows_hidden_text = bool(set(outer.reasons) - set(look.reasons))
+        emitted_tag = None
+        if not look.hides_pictures():
+            if tag in _ALLOWED:
+                emitted_tag = tag
+            elif shows_hidden_text and tag not in _VOID:
+                # A <section> is left out, but the style that shows its text
+                # must reach the app, or only Kevin would see that text.
+                emitted_tag = "span"
+        if emitted_tag:
+            if shows_hidden_text:
                 a["style"] = self._style_that_shows(a)
-            self.out.append(self._open(tag, a))
+            self.out.append(self._open(emitted_tag, a))
             if tag == "a" and a.get("href"):
                 self._link = (a["href"], [])
         if tag not in _VOID:
-            self.stack.append((tag, look, emit))
+            self.stack.append((tag, look, emitted_tag))
 
     def _style_that_shows(self, a: dict) -> str:
         """The element's style, ending with the size and colors that made its
@@ -289,10 +297,10 @@ class _Sanitizer(HTMLParser):
     def handle_endtag(self, tag):
         for i in range(len(self.stack) - 1, -1, -1):
             if self.stack[i][0] == tag:
-                for t, _, emitted in reversed(self.stack[i:]):
-                    if emitted:
-                        self.out.append("</%s>" % t)
-                        if t == "a" and self._link:
+                for _, _, emitted_tag in reversed(self.stack[i:]):
+                    if emitted_tag:
+                        self.out.append("</%s>" % emitted_tag)
+                        if emitted_tag == "a" and self._link:
                             href, words = self._link
                             self.links.append(make_link("".join(words), href))
                             self._link = None
@@ -308,9 +316,9 @@ class _Sanitizer(HTMLParser):
             self._link[1].append(clean)
 
     def close_all(self) -> str:
-        for t, _, emitted in reversed(self.stack):
-            if emitted:
-                self.out.append("</%s>" % t)
+        for _, _, emitted_tag in reversed(self.stack):
+            if emitted_tag:
+                self.out.append("</%s>" % emitted_tag)
         self.stack.clear()
         return "".join(self.out)
 

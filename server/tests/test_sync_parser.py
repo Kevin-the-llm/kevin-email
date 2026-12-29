@@ -171,6 +171,13 @@ class Html(unittest.TestCase):
         self.assertIn("Hello there", m.body_text)
         self.assertIn('font-size: 16px !important">Hello there', m.body_html)
 
+    def test_text_shown_by_a_left_out_tag_keeps_its_readable_style(self):
+        m = parse(html_mail('<div style="font-size:0"><section style="font-size:16px">Big</section></div>'
+                            '<div style="color:#fff"><article style="color:#111">Dark</article></div>'))
+        self.assertIn('font-size: 16px !important">Big</span>', m.body_html)
+        self.assertIn('color: #111 !important">Dark</span>', m.body_html)
+        self.assertNotIn("<section", m.body_html)
+
     def test_a_plain_background_color_is_kept(self):
         m = parse(html_mail('<a style="background:#d00000;color:#ffffff">Shop now</a>'
                             '<p style="background:url(https://t.example.org/p.gif)">Hi</p>'))
