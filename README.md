@@ -113,8 +113,8 @@ mail. The person can then delete its app password at Google.
 
 Google contacts are suggested under To, in the web app too, for people who
 signed in with Google and allowed it. Who signed in with Google before this
-signs in once more in the Android app: Settings, **Add Gmail or another
-IMAP account**, **Log into Google**.
+logs in once more in the Android app: Settings, **Contacts**, **Log into
+Google**.
 
 ## Older mail
 

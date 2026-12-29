@@ -38,6 +38,9 @@ class FakeMailApi implements MailApi {
   /// The server's client at Google. The demo has none.
   String? googleClient;
 
+  /// Whether Google shares contacts. Null plays an older server.
+  bool? googleContactsShared = false;
+
   /// The codes from Google that home was given. Tests read it.
   final googleCodes = <String>[];
   final drafts = <String, Draft>{};
@@ -571,6 +574,12 @@ class FakeMailApi implements MailApi {
     if (code.isEmpty) throw const MailRefused('Google did not accept that login. Try again.');
     googleCodes.add(code);
     return _accounts.first;
+  }
+
+  @override
+  Future<bool?> sharesGoogleContacts() async {
+    _check();
+    return googleContactsShared;
   }
 
   @override

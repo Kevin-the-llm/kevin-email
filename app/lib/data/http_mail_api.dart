@@ -417,6 +417,16 @@ class HttpMailApi implements MailApi {
   }
 
   @override
+  Future<bool?> sharesGoogleContacts() async {
+    try {
+      return _obj(await _call('GET', '/v1/google/contacts'))['shared'] as bool;
+    } on MailError catch (e) {
+      if (e.status == 404) return null;
+      rethrow;
+    }
+  }
+
+  @override
   Future<void> removeAccount(String accountId) async {
     await _call('DELETE', '/v1/accounts/${_id(accountId)}');
   }

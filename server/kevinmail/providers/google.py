@@ -26,6 +26,7 @@ from . import tls
 
 TOKEN_URL = "https://oauth2.googleapis.com/token"
 MAIL_SCOPE = "https://mail.google.com/"
+CONTACTS_SCOPE = "https://www.googleapis.com/auth/contacts.readonly"
 SECRET_PREFIX = "google-oauth:"
 TIMEOUT = 20
 MAX_ANSWER = 64 * 1024
@@ -107,6 +108,8 @@ class GoogleSignIn:
         self._lock = threading.Lock()
         # refresh token -> (access token, when to replace it)
         self._access: dict[str, tuple[str, float]] = {}
+        # refresh token -> what the person allowed at Google
+        self._scopes: dict[str, list[str]] = {}
 
     def exchange(self, code: str) -> GoogleKey:
         """Swap the phone's one-time code for a lasting key."""
@@ -135,6 +138,12 @@ class GoogleSignIn:
             self._access[refresh_token] = (token, self._clock() + lifetime - EARLY)
             return token, True
 
+    def allows_contacts(self, refresh_token: str) -> bool:
+        """Whether the person allowed contacts when they logged into Google."""
+        self.access_token(refresh_token)
+        with self._lock:
+            return CONTACTS_SCOPE in self._scopes.get(refresh_token, [])
+
     def forget_access_token(self, refresh_token: str) -> None:
         """Ask Google for a new access token next time."""
         with self._lock:
@@ -152,6 +161,7 @@ class GoogleSignIn:
         token, lifetime = answer.get("access_token"), answer.get("expires_in")
         if not isinstance(token, str) or not token or not isinstance(lifetime, int):
             raise ProviderError("Google gave an answer that makes no sense.")
+        self._scopes[refresh_token] = str(answer.get("scope", "")).split()
         return token, lifetime
 
     def _ask(self, form: dict[str, str]) -> dict:

@@ -92,6 +92,10 @@ abstract class MailApi {
   /// there already keeps its mail and signs in with Google from now on. Throws
   /// [MailRefused] when Google refuses.
   Future<Account> addGoogleAccount(String code, {String? displayName});
+
+  /// Whether Google shares the person's contacts with home. Null when the
+  /// server is too old to say.
+  Future<bool?> sharesGoogleContacts();
   Future<void> removeAccount(String accountId);
 
   /// Saves to the account's Drafts folder; pass [draftId] to replace one.

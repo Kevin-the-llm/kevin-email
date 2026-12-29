@@ -113,6 +113,7 @@ ROUTES: list[tuple[str, str, str]] = [
     ("DELETE", "/v1/accounts/{accountId}", "remove_account"),
     ("GET", "/v1/google/sign-in", "google_sign_in"),
     ("POST", "/v1/google/sign-in", "add_google_account"),
+    ("GET", "/v1/google/contacts", "google_contacts_shared"),
     ("GET", "/v1/accounts/{accountId}/folders", "folders"),
     ("GET", "/v1/threads", "threads"),
     ("GET", "/v1/threads/{threadId}", "thread"),
@@ -795,10 +796,20 @@ class Api(http.server.BaseHTTPRequestHandler):
         """The Google contacts of all of this person's accounts."""
         if self.parts.google_contacts is None:
             return []
+        return self.parts.google_contacts.of(self._secrets_of_accounts())
+
+    def h_google_contacts_shared(self):
+        shared = False
+        if self.parts.google_contacts is not None:
+            shared = self.parts.google_contacts.are_shared(self._secrets_of_accounts())
+        self._json(200, {"shared": shared})
+
+    def _secrets_of_accounts(self) -> list[str]:
+        """The app password or Google key of each of this person's accounts."""
         secrets_of_accounts = []
         for account in self.parts.store.accounts(self.owner.id):
             secrets_of_accounts.append(self.parts.store.password(account.id))
-        return self.parts.google_contacts.of(secrets_of_accounts)
+        return secrets_of_accounts
 
     def _thread_from_body(self):
         body = validate.obj(self._read_json())
