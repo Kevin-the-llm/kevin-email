@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.19.1](https://github.com/Kevin-the-llm/kevin-email/compare/v0.19.0...v0.19.1) (2026-12-29)
+
+
+### Bug Fixes
+
+* show email text that was missing between the pictures ([#110](https://github.com/Kevin-the-llm/kevin-email/issues/110)) ([9e0501a](https://github.com/Kevin-the-llm/kevin-email/commit/9e0501ae87b2bc26b36be1f76ddb528002103529))
+
 ## [0.19.0](https://github.com/Kevin-the-llm/kevin-email/compare/v0.18.1...v0.19.0) (2026-12-29)
 
 
