@@ -17,7 +17,7 @@ Settings, all from the environment:
   KEVINMAIL_TRUSTED_AUTHSERV mail servers whose Authentication-Results are believed
                          besides Gmail's mx.google.com (same setting as the sync)
   KEVINMAIL_GOOGLE_CLIENT_ID, KEVINMAIL_GOOGLE_CLIENT_SECRET  this server's web
-                         client at Google, for "Sign in with Google" (both or none)
+                         client at Google, for "Log into Google" (both or none)
   KEVINMAIL_DB           the store's file (default /data/kevinmail.db)
   KEVINMAIL_STORE_KEY    the store's key
   KEVINMAIL_DEBUG_DIR    where the app's debug reports are kept (default

@@ -404,11 +404,11 @@ class Api(http.server.BaseHTTPRequestHandler):
     def h_add_google_account(self):
         b = validate.google_code(self._read_json())
         if self.parts.google is None:
-            raise validate.Bad("this server is not set up for Google's sign-in")
+            raise validate.Bad("this server is not set up for logging into Google")
         try:
             key = self.parts.google.exchange(b["code"])
         except i.ProviderError as e:
-            raise Reply(422, _said(e) or "Google refused the sign-in.") from None
+            raise Reply(422, _said(e) or "Google refused the login.") from None
         existing = self._account_with_address(key.email)
         if existing is not None:
             self._switch_to_google(existing, key)

@@ -94,8 +94,8 @@ packages:
     dependency: "direct main"
     description:
       path: plugin
-      ref: 66d41e104d9cefdc524eeac7ca67fb73b65e8b0d
-      resolved-ref: 66d41e104d9cefdc524eeac7ca67fb73b65e8b0d
+      ref: "66d41e104d9cefdc524eeac7ca67fb73b65e8b0d"
+      resolved-ref: "66d41e104d9cefdc524eeac7ca67fb73b65e8b0d"
       url: "https://github.com/kevin-the-llm/kevin-shared-login"
     source: git
     version: "0.1.0"

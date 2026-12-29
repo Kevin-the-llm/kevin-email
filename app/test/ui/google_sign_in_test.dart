@@ -8,7 +8,7 @@ import 'package:kevinmail/platform/google_sign_in.dart';
 import 'package:kevinmail/ui/look.dart';
 import 'package:kevinmail/ui/sign_in.dart';
 
-const _button = 'Sign in with Google';
+const _button = 'Log into Google';
 
 class _Google implements GoogleSignIn {
   String? code = 'one-time';
@@ -84,12 +84,12 @@ void main() {
     google.fails = true;
     await openScreen(tester, api);
     await signIn(tester);
-    expect(find.textContaining("Google's sign-in didn't work on this phone"), findsOneWidget);
+    expect(find.textContaining("Logging into Google didn't work on this phone"), findsOneWidget);
 
     google.fails = false;
     google.code = '';
     await signIn(tester);
-    expect(find.text('Google did not accept that sign-in. Try again.'), findsOneWidget);
+    expect(find.text('Google did not accept that login. Try again.'), findsOneWidget);
 
     google.code = 'one-time';
     await signIn(tester);

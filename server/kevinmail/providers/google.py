@@ -116,13 +116,13 @@ class GoogleSignIn:
             answer = self._ask(form)
         except TokenRefused as refused:
             if refused.error == "invalid_grant":
-                raise LoginFailed("Google did not accept that sign-in. Try again.") from None
+                raise LoginFailed("Google did not accept that login. Try again.") from None
             raise self._setup_trouble(refused) from None
         if MAIL_SCOPE not in str(answer.get("scope", "")).split():
-            raise LoginFailed("Google gave no access to Gmail. Sign in again and allow it.")
+            raise LoginFailed("Google gave no access to Gmail. Log into Google again and allow it.")
         refresh_token = answer.get("refresh_token")
         if not isinstance(refresh_token, str) or not refresh_token:
-            raise ProviderError("Google gave no lasting key. Sign in again.")
+            raise ProviderError("Google gave no lasting key. Log into Google again.")
         return GoogleKey(self._address(answer.get("id_token")), refresh_token)
 
     def access_token(self, refresh_token: str) -> tuple[str, bool]:
@@ -147,7 +147,7 @@ class GoogleSignIn:
         except TokenRefused as refused:
             self._access.pop(refresh_token, None)
             if refused.error == "invalid_grant":
-                raise LoginFailed("Google ended this sign-in. Sign in with Google again.") from None
+                raise LoginFailed("Google ended this login. Log into Google again.") from None
             raise self._setup_trouble(refused) from None
         token, lifetime = answer.get("access_token"), answer.get("expires_in")
         if not isinstance(token, str) or not token or not isinstance(lifetime, int):
@@ -184,7 +184,7 @@ class GoogleLogin:
 
     def __init__(self, sign_in: GoogleSignIn | None, secret: str):
         if sign_in is None:
-            raise ProviderError("This server is not set up for Google's sign-in.")
+            raise ProviderError("This server is not set up for logging into Google.")
         self._sign_in = sign_in
         self._refresh_token = secret.removeprefix(SECRET_PREFIX)
         self._access_token, self._is_new = sign_in.access_token(self._refresh_token)

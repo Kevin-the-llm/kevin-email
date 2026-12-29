@@ -30,7 +30,7 @@ class FakeGoogle:
 
     def exchange(self, code):
         if code != "good-code":
-            raise LoginFailed("Google did not accept that sign-in. Try again.")
+            raise LoginFailed("Google did not accept that login. Try again.")
         return GoogleKey(self.address, "lasting-key")
 
 

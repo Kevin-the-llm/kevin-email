@@ -405,7 +405,7 @@ class _AddAccountScreenState extends State<AddAccountScreen> {
       if (mounted) setState(() => _error = e.message);
     } on GoogleSignInFailed {
       if (mounted) {
-        setState(() => _error = "Google's sign-in didn't work on this phone. Try again, or use an app password.");
+        setState(() => _error = "Logging into Google didn't work on this phone. Try again, or use an app password.");
       }
     } on SignInAgain {
       if (mounted) SignInNeeded.of(context)?.call();
@@ -432,7 +432,7 @@ class _AddAccountScreenState extends State<AddAccountScreen> {
   /// Google's sign-in, above the form for an app password.
   List<Widget> _googleChoice(MailPalette p) => [
     AccentButton(
-      label: 'Sign in with Google',
+      label: 'Log into Google',
       height: 52,
       onPressed: _busy ? null : _signInWithGoogle,
     ),

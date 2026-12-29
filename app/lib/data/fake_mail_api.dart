@@ -568,7 +568,7 @@ class FakeMailApi implements MailApi {
   @override
   Future<Account> addGoogleAccount(String code, {String? displayName}) async {
     _check();
-    if (code.isEmpty) throw const MailRefused('Google did not accept that sign-in. Try again.');
+    if (code.isEmpty) throw const MailRefused('Google did not accept that login. Try again.');
     googleCodes.add(code);
     return _accounts.first;
   }

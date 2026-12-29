@@ -488,7 +488,7 @@ class _SettingsViewState extends State<SettingsView> {
     final (status, kind) = switch (a.status) {
       AccountStatus.connected => ('Connected', PillKind.good),
       AccountStatus.syncing => ('Syncing', PillKind.kevin),
-      AccountStatus.loginFailed => ('Sign in again', PillKind.danger),
+      AccountStatus.loginFailed => ('Log in again', PillKind.danger),
       AccountStatus.offline => ('Offline', PillKind.danger),
     };
     return _row(
