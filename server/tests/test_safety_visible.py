@@ -111,6 +111,8 @@ class NormalFormattingSurvives(unittest.TestCase):
     def test_text_that_sets_its_own_size_or_color_is_visible(self):
         cases = {
             "size in a font-size:0 cell": '<td style="font-size:0px"><div style="font-size:13px">%s</div></td>',
+            "size below two font-size:0 boxes": '<td style="font-size:0px"><div style="font-size:0">'
+                                                '<p style="font-size:15px">%s</p></div></td>',
             "size in points": '<div style="font-size:1px"><p style="font-size:12pt">%s</p></div>',
             "size from a class": '<style>.w{font-size:0}.t{font-size:16px}</style>'
                                  '<div class="w"><p class="t">%s</p></div>',
