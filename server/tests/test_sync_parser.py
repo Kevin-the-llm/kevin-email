@@ -163,7 +163,13 @@ class Html(unittest.TestCase):
         # The app gets no style sheet, so the outer inline size would win there.
         m = parse(html_mail('<style>.t{font-size:16px}</style>'
                             '<div style="font-size:0"><p class="t">Your package arrived</p></div>'))
-        self.assertIn('<p style="font-size: 16px">Your package arrived</p>', m.body_html)
+        self.assertIn('<p style="font-size: 16px !important">Your package arrived</p>', m.body_html)
+
+    def test_text_kevin_gets_always_has_its_readable_style(self):
+        # A browser reads one odd declaration here, and the checker reads two.
+        m = parse(html_mail('<div style="font-size:0"><p style="x:(;font-size:16px;)">Hello there</p></div>'))
+        self.assertIn("Hello there", m.body_text)
+        self.assertIn('font-size: 16px !important">Hello there', m.body_html)
 
     def test_a_plain_background_color_is_kept(self):
         m = parse(html_mail('<a style="background:#d00000;color:#ffffff">Shop now</a>'

@@ -68,6 +68,13 @@ class HidingTricks(unittest.TestCase):
         "unreadable color": '<div style="color:#fff"><p style="color:#zzz">%s</p></div>',
         "see-through color": '<div style="color:#fff"><p style="color:rgba(0,0,0,0)">%s</p></div>',
         "see-through background": '<div style="color:#fff"><p style="background:rgba(0,0,0,0)">%s</p></div>',
+        "space in the size": '<div style="font-size:0"><p style="font-size:16 px">%s</p></div>',
+        "space in the color": '<div style="color:#fff"><p style="color:#1 11">%s</p></div>',
+        "zero, then a skipped size": '<p style="font-size:0;font-size:16 px">%s</p>',
+        "zero, then no unit": '<p style="font-size:0;font-size:16">%s</p>',
+        "digits of another script": '<div style="font-size:0"><p style="font-size:\uff11\uff16px">%s</p></div>',
+        "broken alpha": '<div style="color:#fff"><p style="color:rgba(0,0,0,1.2.3)">%s</p></div>',
+        "important inside a size": '<div style="font-size:0"><p style="font-size:16!importantpx">%s</p></div>',
         "black on black": '<div style="background:#000;color:#000">'
                           '<p style="background:transparent;color:#000">%s</p></div>',
     }
@@ -126,6 +133,11 @@ class NormalFormattingSurvives(unittest.TestCase):
                 text, report = seen(template % "Your package arrived")
                 self.assertEqual(text, "Your package arrived")
                 self.assertEqual(report["hidden_text"], "")
+
+    def test_spaces_a_browser_allows_are_fine(self):
+        html = ('<div style="font-size:0;color:#fff"><p style="font-size: 16px ! important; '
+                'color: rgb( 17, 17 , 17 )">Your package arrived</p></div>')
+        self.assertEqual(seen(html)[0], "Your package arrived")
 
     def test_white_text_on_dark_background_is_visible(self):
         html = '<table bgcolor="#003366"><tr><td><span style="color:#ffffff">Spirit week starts Monday</span></td></tr></table>'

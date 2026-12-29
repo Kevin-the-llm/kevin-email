@@ -52,29 +52,70 @@ TEXT_ONLY_REASONS = COLOR_REASONS | {"tiny font", "aria-hidden"}
 _WHITE = {"#fff", "#ffffff", "white", "rgb(255,255,255)", "rgba(255,255,255,1)"}
 
 
+_IMPORTANT = re.compile(r"!\s*important$")
+_FONT_SIZE_WORDS = {"xx-small", "x-small", "small", "medium", "large", "x-large",
+                    "xx-large", "smaller", "larger", "inherit", "initial", "unset"}
+_FONT_SIZE = re.compile(r"\+?([0-9]*\.)?[0-9]+(e[+-]?[0-9]+)?([a-z]+|%)")
+_HEX_COLOR = re.compile(r"#([0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})")
+
+
+def _browser_keeps(name, value):
+    """False for a size or color that a browser skips, such as "16 px". The
+    text then keeps the size or color it had, which may be a hiding one."""
+    if name == "font-size":
+        is_zero = value in ("0", "0.0")
+        is_function = value.endswith(")")
+        return bool(is_zero or is_function or value in _FONT_SIZE_WORDS
+                    or _FONT_SIZE.fullmatch(value))
+    if name in ("color", "background-color"):
+        if value.startswith("#"):
+            return _HEX_COLOR.fullmatch(value) is not None
+        return " " not in value or value.endswith(")")
+    return True
+
+
+def _declarations(css):
+    """[(name, value, important)] of a CSS body, without what a browser skips.
+    Only size and color values keep the spaces that make them wrong."""
+    found = []
+    for declaration in (css or "").split(";"):
+        name, colon, value = declaration.partition(":")
+        if not colon:
+            continue
+        name = name.strip().lower()
+        value = value.strip().lower()
+        important = _IMPORTANT.search(value) is not None
+        value = _IMPORTANT.sub("", value).strip()
+        if name in ("font-size", "color", "background-color", "background"):
+            # Spaces are fine beside a comma and just inside brackets.
+            value = re.sub(r"\s+", " ", value)
+            value = value.replace("( ", "(").replace(" )", ")")
+            value = value.replace(" ,", ",").replace(", ", ",")
+        else:
+            value = re.sub(r"\s+", "", value)
+        if _browser_keeps(name, value):
+            found.append((name, value, important))
+    return found
+
+
 def _style(attrs):
-    out = {}
-    for decl in (attrs.get("style") or "").split(";"):
-        k, sep, v = decl.partition(":")
-        if sep:
-            out[k.strip().lower()] = re.sub(r"\s+", "", v.strip().lower().replace("!important", ""))
-    return out
+    """{property: value} of an element's own style."""
+    return {name: value for name, value, _ in _declarations(attrs.get("style"))}
 
 
 def _important(body):
     """The declarations in a CSS body that are marked !important."""
     out = {}
-    for decl in (body or "").split(";"):
-        k, sep, v = decl.partition(":")
-        if sep and "!important" in v.lower():
-            out[k.strip().lower()] = re.sub(r"\s+", "", v.strip().lower().replace("!important", ""))
+    for name, value, important in _declarations(body):
+        if important:
+            out[name] = value
     return out
 
 
 def _px(value):
     """Font size in px, or None. 0.5em/50% are relative and left alone, but
     zero is zero in any unit (0em, 0%, 0rem)."""
-    m = re.match(r"^(\d*\.?\d+)(px|pt|em|rem|%|ex|ch|vw|vh)?$", value or "")
+    m = re.match(r"^([0-9]*\.?[0-9]+)(px|pt|em|rem|%|ex|ch|vw|vh)?$", value or "")
     if not m:
         return None
     n = float(m.group(1))
@@ -109,7 +150,7 @@ def _rgb(value):
         if len(h) == 3:
             h = "".join(c * 2 for c in h)
         return tuple(int(h[i:i + 2], 16) for i in (0, 2, 4))
-    m = re.fullmatch(r"rgba?\((\d{1,6}),(\d{1,6}),(\d{1,6})(?:,[\d.]+)?\)", v)
+    m = re.fullmatch(r"rgba?\(([0-9]{1,6}),([0-9]{1,6}),([0-9]{1,6})(?:,[0-9]*\.?[0-9]+)?\)", v)
     if m:
         return tuple(min(255, int(x)) for x in m.groups())
     return None
@@ -117,7 +158,7 @@ def _rgb(value):
 
 def _alpha(value):
     """How solid a color is: 0 can't be seen at all, 1 is solid."""
-    m = re.fullmatch(r"rgba?\(.*,(\d*\.?\d+)\)", value or "")
+    m = re.fullmatch(r"rgba?\(.*,([0-9]*\.?[0-9]+)\)", value or "")
     if m is None or (value or "").count(",") != 3:
         return 1.0
     return float(m.group(1))
@@ -337,14 +378,14 @@ def _own_reasons(tag, attrs, st, bg):
     return reasons
 
 
-_FONT_SIZE_WORDS = {"x-small", "small", "medium", "large", "x-large", "xx-large"}
+_READABLE_SIZE_WORDS = {"x-small", "small", "medium", "large", "x-large", "xx-large"}
 
 
 def _sets_readable_font(st):
     """True if the font size is readable whatever the outer one is. Not for
     em and %: a share of zero is zero. Not without a unit: browsers skip it."""
     size = st.get("font-size") or ""
-    if size in _FONT_SIZE_WORDS:
+    if size in _READABLE_SIZE_WORDS:
         return True
     if not size.endswith(("px", "pt")):
         return False

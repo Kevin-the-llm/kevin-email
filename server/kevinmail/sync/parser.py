@@ -194,7 +194,7 @@ def _clean_style(value: str) -> str:
         k, sep, v = decl.partition(":")
         k, v = k.strip().lower(), v.strip()
         # Without this, white text on "background: #d00" is white on white.
-        if k == "background" and visible.plain_color(v):
+        if k == "background" and visible.plain_color(v.replace("!important", "").strip()):
             k = "background-color"
         if sep and _STYLE_PROPS.match(k) and v and not _STYLE_BAD.search(v):
             keep.append("%s: %s" % (k, v))
@@ -234,14 +234,14 @@ class _Sanitizer(HTMLParser):
             self.stack.append((tag, look, emit))
 
     def _style_that_shows(self, a: dict) -> str:
-        """The element's style, plus what its classes say about its text. The
-        app gets no classes, so the text would stay as hidden as around it."""
-        inline = visible.merged_style({"style": a.get("style", "")})
+        """The element's style, ending with the size and colors that made its
+        text count as readable. So the person always sees what Kevin gets,
+        also when a class set them (the app gets no classes)."""
         merged = visible.merged_style(a, self.sheet)
         declarations = [a.get("style", "")]
         for name in ("font-size", "color", "background", "background-color"):
-            if name in merged and merged[name] != inline.get(name):
-                declarations.append("%s: %s" % (name, merged[name]))
+            if name in merged:
+                declarations.append("%s: %s !important" % (name, merged[name]))
         return "; ".join(declarations)
 
     def handle_startendtag(self, tag, attrs):
