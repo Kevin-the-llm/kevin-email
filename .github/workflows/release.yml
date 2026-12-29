@@ -86,7 +86,7 @@ jobs:
       attestations: write
       artifact-metadata: write
       packages: write
-    uses: kevin-the-llm/.github/.github/workflows/attest-oci.yml@afb5337afc3303a759ec6aa64353bb5e571bf954 # main
+    uses: kevin-the-llm/.github/.github/workflows/attest-oci.yml@3a218d30bc7a827995487f9ff281a22a9900f4b1 # main
     with:
       images: ${{ needs.images.outputs.images }}
 
@@ -156,7 +156,7 @@ jobs:
     permissions:
       id-token: write
       attestations: write
-    uses: kevin-the-llm/.github/.github/workflows/attest-files.yml@afb5337afc3303a759ec6aa64353bb5e571bf954 # main
+    uses: kevin-the-llm/.github/.github/workflows/attest-files.yml@3a218d30bc7a827995487f9ff281a22a9900f4b1 # main
     with:
       artifact-name: apk
       # Every file: the APK, the AAB and their checksums.
@@ -212,7 +212,7 @@ jobs:
     needs: [release]
     if: ${{ !cancelled() && needs.release.result == 'success' }}
     permissions: {}
-    uses: kevin-the-llm/.github/.github/workflows/update-fdroid.yml@afb5337afc3303a759ec6aa64353bb5e571bf954 # main
+    uses: kevin-the-llm/.github/.github/workflows/update-fdroid.yml@3a218d30bc7a827995487f9ff281a22a9900f4b1 # main
     secrets:
       RELEASE_BOT_CLIENT_ID: ${{ secrets.RELEASE_BOT_CLIENT_ID }}
       RELEASE_BOT_PRIVATE_KEY: ${{ secrets.RELEASE_BOT_PRIVATE_KEY }}
