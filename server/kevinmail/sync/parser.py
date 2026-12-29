@@ -36,6 +36,7 @@ import hashlib
 import html
 import os
 import re
+from dataclasses import replace
 from email.message import EmailMessage
 from html.parser import HTMLParser
 from urllib.parse import unquote, urlsplit
@@ -49,10 +50,6 @@ ROLE_LABEL = {"inbox": "inbox", "sent": "sent", "drafts": "drafts", "trash": "tr
               "spam": "spam", "kevin_spam": KEVIN_SPAM_LABEL, "archive": None,
               "starred": None}
 
-# Reasons that hide only text. Mail puts pictures in cells with font-size:0
-# (to close gaps) or white text, and those pictures are plainly seen.
-TEXT_ONLY_REASONS = {"tiny font", "transparent text", "text color = background",
-                     "white text", "aria-hidden"}
 _DROP_WITH_CONTENT = {"script", "style", "head", "title", "template", "object",
                       "iframe", "embed", "svg", "math", "form", "noscript", "frameset",
                       "frame", "applet", "audio", "video", "canvas", "select", "textarea",
@@ -196,6 +193,9 @@ def _clean_style(value: str) -> str:
     for decl in value.split(";"):
         k, sep, v = decl.partition(":")
         k, v = k.strip().lower(), v.strip()
+        # Without this, white text on "background: #d00" is white on white.
+        if k == "background" and visible.plain_color(v.replace("!important", "").strip()):
+            k = "background-color"
         if sep and _STYLE_PROPS.match(k) and v and not _STYLE_BAD.search(v):
             keep.append("%s: %s" % (k, v))
     return "; ".join(keep)
@@ -207,46 +207,50 @@ class _Sanitizer(HTMLParser):
         self.cids = cid_to_attachment
         self.sheet = sheet or {}
         self.out: list[str] = []
-        self.stack: list[tuple[str, str | None, str | None, bool]] = []  # tag, hidden, bg, emitted
+        self.stack: list[tuple[str, visible.Look, str | None]] = []  # tag, look, emitted tag
         self.links: list[Link] = []
         self.remote_images = 0
         self._link: tuple[str, list[str]] | None = None
 
-    def _hidden(self) -> bool:
-        """True inside anything hidden: its text is not shown."""
-        return any(h for _, h, _, _ in self.stack)
-
-    def _elements_hidden(self) -> bool:
-        """True inside something hidden whole. Inside text that is only hard
-        to read (a tiny font, white on white), pictures still show."""
-        for _, why, _, _ in self.stack:
-            if why and why not in TEXT_ONLY_REASONS:
-                return True
-        return False
-
-    def _bg(self):
-        for _, _, bg, _ in reversed(self.stack):
-            if bg:
-                return bg
-        return None
+    def _look(self) -> visible.Look:
+        """How things look at this point of the mail."""
+        return self.stack[-1][1] if self.stack else visible.Look()
 
     def handle_starttag(self, tag, attrs):
         a = {k.lower(): (v or "") for k, v in attrs}
-        elements_hidden = self._elements_hidden()
-        why = None if elements_hidden else visible.hidden_reason(tag, a, self._bg(), self.sheet)
+        outer = self._look()
+        look = visible.look_inside(tag, a, outer, self.sheet)
         # A dropped tag hides everything in it, whatever its style says.
-        if tag in _DROP_WITH_CONTENT and (why is None or why in TEXT_ONLY_REASONS):
-            why = "dropped"
-        hides_whole = why is not None and why not in TEXT_ONLY_REASONS
-        emit = not elements_hidden and not hides_whole and tag in _ALLOWED
-        if emit:
-            self.out.append(self._open(tag, a))
+        if tag in _DROP_WITH_CONTENT:
+            look = replace(look, reasons=("dropped",) + look.reasons)
+        shows_hidden_text = bool(set(outer.reasons) - set(look.reasons))
+        emitted_tag = None
+        if not look.hides_pictures():
+            if tag in _ALLOWED:
+                emitted_tag = tag
+            elif shows_hidden_text and tag not in _VOID:
+                # A <section> is left out, but the style that shows its text
+                # must reach the app, or only Kevin would see that text.
+                emitted_tag = "span"
+        if emitted_tag:
+            if shows_hidden_text:
+                a["style"] = self._style_that_shows(a)
+            self.out.append(self._open(emitted_tag, a))
             if tag == "a" and a.get("href"):
                 self._link = (a["href"], [])
         if tag not in _VOID:
-            st = visible.merged_style(a, self.sheet)
-            bg = st.get("background-color") or st.get("background") or visible.bgcolor_of(tag, a)
-            self.stack.append((tag, why, bg, emit))
+            self.stack.append((tag, look, emitted_tag))
+
+    def _style_that_shows(self, a: dict) -> str:
+        """The element's style, ending with the size and colors that made its
+        text count as readable. So the person always sees what Kevin gets,
+        also when a class set them (the app gets no classes)."""
+        merged = visible.merged_style(a, self.sheet)
+        declarations = [a.get("style", "")]
+        for name in ("font-size", "color", "background", "background-color"):
+            if name in merged:
+                declarations.append("%s: %s !important" % (name, merged[name]))
+        return "; ".join(declarations)
 
     def handle_startendtag(self, tag, attrs):
         self.handle_starttag(tag, attrs)
@@ -293,10 +297,10 @@ class _Sanitizer(HTMLParser):
     def handle_endtag(self, tag):
         for i in range(len(self.stack) - 1, -1, -1):
             if self.stack[i][0] == tag:
-                for t, _, _, emitted in reversed(self.stack[i:]):
-                    if emitted:
-                        self.out.append("</%s>" % t)
-                        if t == "a" and self._link:
+                for _, _, emitted_tag in reversed(self.stack[i:]):
+                    if emitted_tag:
+                        self.out.append("</%s>" % emitted_tag)
+                        if emitted_tag == "a" and self._link:
                             href, words = self._link
                             self.links.append(make_link("".join(words), href))
                             self._link = None
@@ -304,7 +308,7 @@ class _Sanitizer(HTMLParser):
                 return
 
     def handle_data(self, data):
-        if self._hidden():
+        if self._look().reasons:
             return
         clean, _ = visible.strip_invisible(data)
         self.out.append(html.escape(clean, quote=False))
@@ -312,9 +316,9 @@ class _Sanitizer(HTMLParser):
             self._link[1].append(clean)
 
     def close_all(self) -> str:
-        for t, _, _, emitted in reversed(self.stack):
-            if emitted:
-                self.out.append("</%s>" % t)
+        for _, _, emitted_tag in reversed(self.stack):
+            if emitted_tag:
+                self.out.append("</%s>" % emitted_tag)
         self.stack.clear()
         return "".join(self.out)
 
@@ -337,7 +341,8 @@ def sanitize(html_text: str, cid_to_attachment: dict[str, str] | None = None):
 
 # Bump when sanitize() keeps more of a mail than before, so stored mail is
 # cleaned again from its original (SqliteStore.reclean_html). 2: pictures.
-CLEANER_VERSION = 2
+# 3: readable text inside a tiny-font or white-text element, and "background".
+CLEANER_VERSION = 3
 
 
 def clean_html(rfc822: bytes) -> tuple[str | None, list[Link], int]:
