@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.19.0](https://github.com/Kevin-the-llm/kevin-email/compare/v0.18.1...v0.19.0) (2026-12-29)
+
+
+### Features
+
+* log into Google from the settings, also for contacts ([#108](https://github.com/Kevin-the-llm/kevin-email/issues/108)) ([66727b4](https://github.com/Kevin-the-llm/kevin-email/commit/66727b4df93fb9e1a8a11893d9753f783afb0b2a))
+
 ## [0.18.1](https://github.com/Kevin-the-llm/kevin-email/compare/v0.18.0...v0.18.1) (2026-12-28)
 
 
