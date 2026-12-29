@@ -868,7 +868,7 @@ class ImapProvider:
             if google_login is not None and not google_login.refused_for_good():
                 self.metrics.inc("kevinmail_imap_login_total", {"account": account.id, "result": "error"})
                 log("imap_access_token_ended", account=account.id)
-                raise ProviderError("Google's sign-in needs a new start. Try again.") from e
+                raise ProviderError("Google's login needs a new start. Try again.") from e
             self.guard.refused(account.id, password)
             self.metrics.inc("kevinmail_imap_login_total", {"account": account.id, "result": "refused"})
             log("imap_login_refused", account=account.id, user=hid(account.username))

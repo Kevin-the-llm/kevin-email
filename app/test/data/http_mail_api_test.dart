@@ -49,6 +49,13 @@ void main() {
     expect(await api.googleClientId(), isNull);
   });
 
+  test('whether Google shares contacts, and an older server', () async {
+    http.on('/v1/google/contacts', (_) => FakeHomeHttp.json(200, {'shared': true}));
+    expect(await api.sharesGoogleContacts(), isTrue);
+    http.answers['/v1/google/contacts'] = [(_) => FakeHomeHttp.json(404, {'error': 'not found'})];
+    expect(await api.sharesGoogleContacts(), isNull);
+  });
+
   test("Google's code goes home once, with a name only when there is one", () async {
     final account = {
       'id': 'a1',

@@ -14,6 +14,7 @@ import urllib.parse
 import urllib.request
 from typing import Callable
 
+from ..interfaces import ProviderError
 from ..logjson import log
 from ..models import Address
 from . import tls
@@ -62,6 +63,15 @@ def addresses_in(page: dict) -> list[Address]:
     return found
 
 
+def _refresh_tokens_in(secrets: list[str]) -> list[str]:
+    """Google's lasting keys among these secrets. App passwords are left out."""
+    refresh_tokens = []
+    for secret in secrets:
+        if is_google_secret(secret):
+            refresh_tokens.append(secret.removeprefix(SECRET_PREFIX))
+    return refresh_tokens
+
+
 class GoogleContacts:
     """Reads contacts with the lasting keys the store keeps, about once an hour."""
 
@@ -79,10 +89,7 @@ class GoogleContacts:
         """The contacts of the accounts with these secrets. None for an app
         password, or when the person did not allow contacts. Google gets
         MAX_WAIT in all; what comes later is there the next time."""
-        refresh_tokens = []
-        for secret in secrets:
-            if is_google_secret(secret):
-                refresh_tokens.append(secret.removeprefix(SECRET_PREFIX))
+        refresh_tokens = _refresh_tokens_in(secrets)
         refreshes = [self._start_refresh(token) for token in refresh_tokens]
         deadline = time.monotonic() + MAX_WAIT
         for refresh in refreshes:
@@ -94,6 +101,16 @@ class GoogleContacts:
                 kept, _ask_again_at = self._kept.get(token, ([], 0))
                 contacts.extend(kept)
         return contacts
+
+    def are_shared(self, secrets: list[str]) -> bool:
+        """Whether one of the accounts with these secrets shares its contacts."""
+        for refresh_token in _refresh_tokens_in(secrets):
+            try:
+                if self._sign_in.allows_contacts(refresh_token):
+                    return True
+            except ProviderError as error:
+                log("google_contacts_unknown", error=type(error).__name__)
+        return False
 
     def _start_refresh(self, refresh_token: str) -> threading.Thread | None:
         """The thread that asks Google now, one per account at a time. None

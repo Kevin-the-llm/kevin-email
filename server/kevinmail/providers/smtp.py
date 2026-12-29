@@ -95,7 +95,7 @@ def send(account: Account, password: str, rfc822: bytes, recipients: list[str],
                 raise ProviderError("The outgoing mail server can't sign in right now.") from e
             if google_login is not None and not google_login.refused_for_good():
                 log("smtp_access_token_ended", account=account.id)
-                raise ProviderError("Google's sign-in needs a new start. Try again.") from e
+                raise ProviderError("Google's login needs a new start. Try again.") from e
             guard.refused(account.id, password)
             log("smtp_login_refused", account=account.id)
             raise LoginFailed("The outgoing mail server refused the password.") from e

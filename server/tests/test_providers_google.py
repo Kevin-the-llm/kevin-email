@@ -39,6 +39,7 @@ class GoogleForTests:
         self.asked = []
         self.refusal = None
         self.tokens_made = 0
+        self.allowed = google.MAIL_SCOPE
         self.code_answer = {"access_token": "first", "expires_in": 3599,
                             "refresh_token": "lasting-key", "id_token": id_token(),
                             "scope": "openid email " + google.MAIL_SCOPE}
@@ -50,7 +51,8 @@ class GoogleForTests:
         if form["grant_type"] == "authorization_code":
             return self.code_answer
         self.tokens_made += 1
-        return {"access_token": "access-%d" % self.tokens_made, "expires_in": 3599}
+        return {"access_token": "access-%d" % self.tokens_made, "expires_in": 3599,
+                "scope": self.allowed}
 
 
 class Case(unittest.TestCase):
@@ -107,6 +109,14 @@ class AccessToken(Case):
     def test_each_account_has_its_own(self):
         self.sign_in.access_token("one")
         self.assertEqual(self.sign_in.access_token("two"), ("access-2", True))
+
+
+    def test_whether_contacts_were_allowed(self):
+        self.assertFalse(self.sign_in.allows_contacts("lasting-key"))
+        self.google.allowed += " " + google.CONTACTS_SCOPE
+        self.assertTrue(self.sign_in.allows_contacts("after-another-login"))
+        self.assertTrue(self.sign_in.allows_contacts("after-another-login"))
+        self.assertEqual(self.google.tokens_made, 2)
 
 
 class Post(unittest.TestCase):

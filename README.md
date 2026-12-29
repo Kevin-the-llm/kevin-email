@@ -87,7 +87,7 @@ Every setting is an environment variable.
 | `KEVINMAIL_DEBUG_DIR` | Where debug reports from the app are kept, default `debug-reports` next to the store's file |
 | `KEVINMAIL_PORT`, `KEVINMAIL_METRICS_PORT` | The API (8080) and Prometheus `/metrics` (9100). `/metrics` has no login and names account ids: never publish 9100, and put 8080 behind your ingress (the kevin-deploy chart does both) |
 
-## Sign in with Google
+## Log into Google
 
 Gmail works with an app password and needs no setup. To use Google's own
 sign-in instead, the server needs a client of its own at Google:
@@ -113,8 +113,8 @@ mail. The person can then delete its app password at Google.
 
 Google contacts are suggested under To, in the web app too, for people who
 signed in with Google and allowed it. Who signed in with Google before this
-signs in once more in the Android app: Settings, **Add Gmail or another
-IMAP account**, **Sign in with Google**.
+logs in once more in the Android app: Settings, **Contacts**, **Log into
+Google**.
 
 ## Older mail
 

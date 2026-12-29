@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 
 import '../data/mail_api.dart';
 import '../data/models.dart';
+import '../platform/google_sign_in.dart';
 import 'debug_log.dart';
 import 'look.dart';
 import 'sign_in.dart';
@@ -68,6 +69,13 @@ class _SettingsViewState extends State<SettingsView> {
   KevinMemory? _memory;
   bool _failed = false, _connFailed = false, _signingOut = false;
 
+  /// The server's client at Google, or null while nobody can log into Google here.
+  String? _googleClientId;
+
+  /// Null until it is known. An older server never says.
+  bool? _sharesGoogleContacts;
+  bool _isLoggingIntoGoogle = false;
+
   @override
   void initState() {
     super.initState();
@@ -86,6 +94,7 @@ class _SettingsViewState extends State<SettingsView> {
       _failed = _s == null || _me == null;
     });
     _loadMemory();
+    _loadGoogleContacts();
     try {
       final c = await widget.api.connection();
       if (mounted) setState(() => _conn = c);
@@ -100,6 +109,43 @@ class _SettingsViewState extends State<SettingsView> {
       final memory = await widget.api.kevinMemory();
       if (mounted) setState(() => _memory = memory);
     } catch (_) {}
+  }
+
+  /// Without an answer there is no contacts row, and the other settings still work.
+  Future<void> _loadGoogleContacts() async {
+    if (!googleSignIn.isOffered) return;
+    try {
+      final clientId = await widget.api.googleClientId();
+      if (clientId == null) return;
+      final isShared = await widget.api.sharesGoogleContacts();
+      if (!mounted) return;
+      setState(() {
+        _googleClientId = clientId;
+        _sharesGoogleContacts = isShared;
+      });
+    } catch (_) {}
+  }
+
+  /// The same login as in [AddAccountScreen], for a person who has mail here already.
+  Future<void> _logIntoGoogle() async {
+    setState(() => _isLoggingIntoGoogle = true);
+    final account = await _askGoogleForAccount();
+    if (!mounted) return;
+    setState(() => _isLoggingIntoGoogle = false);
+    if (account != null) _load();
+  }
+
+  /// Null when the person said no, or when it failed and they were told why.
+  Future<Account?> _askGoogleForAccount() async {
+    final String? code;
+    try {
+      code = await googleSignIn.askForCode(_googleClientId!);
+    } on GoogleSignInFailed {
+      if (mounted) say(context, "Logging into Google didn't work on this phone. Try again.");
+      return null;
+    }
+    if (code == null || !mounted) return null;
+    return guarded(context, () => widget.api.addGoogleAccount(code!));
   }
 
   Future<void> _changeMemory(bool isOn) async {
@@ -270,6 +316,10 @@ class _SettingsViewState extends State<SettingsView> {
                         trailing: const Pill('Coming later', kind: PillKind.plain),
                       ),
                     ]),
+                    if (_sharesGoogleContacts != null) ...[
+                      const SectionTitle('Contacts'),
+                      _group([_googleContactsRow(isShared: _sharesGoogleContacts!)]),
+                    ],
                     const SectionTitle('Kevin'),
                     _group([
                       _switch(
@@ -482,13 +532,32 @@ class _SettingsViewState extends State<SettingsView> {
     ),
   );
 
+  Widget _googleContactsRow({required bool isShared}) {
+    if (isShared) {
+      return _row(
+        title: 'Google contacts',
+        subtitle: 'Suggested when you fill in To.',
+        trailing: const Pill('Connected', kind: PillKind.good),
+      );
+    }
+    return _row(
+      title: 'Google contacts',
+      subtitle: 'Allow contacts at Google, and they are suggested when you fill in To. '
+          'The same login covers your Gmail.',
+      trailing: SoftButton(
+        label: 'Log into Google',
+        onPressed: _isLoggingIntoGoogle ? null : _logIntoGoogle,
+      ),
+    );
+  }
+
   Widget _accountRow(Account a) {
     final p = context.mail;
     final ago = a.lastSync == null ? '' : ' Synced ${_ago(a.lastSync!)}.';
     final (status, kind) = switch (a.status) {
       AccountStatus.connected => ('Connected', PillKind.good),
       AccountStatus.syncing => ('Syncing', PillKind.kevin),
-      AccountStatus.loginFailed => ('Sign in again', PillKind.danger),
+      AccountStatus.loginFailed => ('Log in again', PillKind.danger),
       AccountStatus.offline => ('Offline', PillKind.danger),
     };
     return _row(

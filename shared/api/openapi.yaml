@@ -172,6 +172,22 @@ paths:
             application/json:
               schema: {$ref: "#/components/schemas/Error"}
 
+  /v1/google/contacts:
+    get:
+      summary: Whether Google shares the person's contacts with this server.
+      description: >
+        True when at least one of the person's accounts logged into Google and
+        allowed contacts there. When it is false, or Google can't be asked, the app
+        offers the login of /v1/google/sign-in, which covers mail and contacts.
+      responses:
+        "200":
+          description: Whether contacts are shared.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/GoogleContacts"}
+        "401": {$ref: "#/components/responses/SignIn"}
+        "503": {$ref: "#/components/responses/LoginCheckDown"}
+
   /v1/accounts/{accountId}/folders:
     parameters:
       - {$ref: "#/components/parameters/AccountId"}
@@ -1039,6 +1055,12 @@ components:
           description: >
             The server's own client at Google. It is not a secret. Null when the
             server has none; the app then offers the app password only.
+
+    GoogleContacts:
+      type: object
+      required: [shared]
+      properties:
+        shared: {type: boolean}
 
     GoogleSignInCode:
       type: object

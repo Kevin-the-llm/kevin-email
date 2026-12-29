@@ -6,9 +6,10 @@ import 'package:kevinmail/data/http_mail_api.dart';
 import 'package:kevinmail/data/mail_api.dart';
 import 'package:kevinmail/platform/google_sign_in.dart';
 import 'package:kevinmail/ui/look.dart';
+import 'package:kevinmail/ui/settings.dart';
 import 'package:kevinmail/ui/sign_in.dart';
 
-const _button = 'Sign in with Google';
+const _button = 'Log into Google';
 
 class _Google implements GoogleSignIn {
   String? code = 'one-time';
@@ -84,12 +85,12 @@ void main() {
     google.fails = true;
     await openScreen(tester, api);
     await signIn(tester);
-    expect(find.textContaining("Google's sign-in didn't work on this phone"), findsOneWidget);
+    expect(find.textContaining("Logging into Google didn't work on this phone"), findsOneWidget);
 
     google.fails = false;
     google.code = '';
     await signIn(tester);
-    expect(find.text('Google did not accept that sign-in. Try again.'), findsOneWidget);
+    expect(find.text('Google did not accept that login. Try again.'), findsOneWidget);
 
     google.code = 'one-time';
     await signIn(tester);
@@ -114,5 +115,61 @@ void main() {
     google.isOffered = false;
     await openScreen(tester, api);
     expect(find.text(_button), findsNothing);
+  });
+
+  group('contacts in the settings', () {
+    Future<void> openSettings(WidgetTester tester) async {
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(
+        MaterialApp(
+          key: UniqueKey(),
+          theme: mailTheme(Brightness.light),
+          home: SettingsScreen(api: api),
+        ),
+      );
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('the button logs in, and then says that contacts are connected', (tester) async {
+      await openSettings(tester);
+      api.googleContactsShared = true;
+      await signIn(tester);
+      expect(api.googleCodes, ['one-time']);
+      expect(find.text(_button), findsNothing);
+      expect(find.text('Google contacts'), findsOneWidget);
+    });
+
+    testWidgets('a no or a failure leaves the button', (tester) async {
+      await openSettings(tester);
+      google.code = null;
+      await signIn(tester);
+      expect(api.googleCodes, isEmpty);
+      expect(find.text(_button), findsOneWidget);
+
+      google.fails = true;
+      await signIn(tester);
+      expect(find.textContaining("Logging into Google didn't work"), findsOneWidget);
+      expect(find.text(_button), findsOneWidget);
+    });
+
+    testWidgets('no row on other builds, without a client, or with an older server', (
+      tester,
+    ) async {
+      api.googleContactsShared = null;
+      await openSettings(tester);
+      expect(find.text('Google contacts'), findsNothing);
+
+      api.googleContactsShared = false;
+      api.googleClient = null;
+      await openSettings(tester);
+      expect(find.text('Google contacts'), findsNothing);
+
+      api.googleClient = 'home-client';
+      google.isOffered = false;
+      await openSettings(tester);
+      expect(find.text('Google contacts'), findsNothing);
+    });
   });
 }

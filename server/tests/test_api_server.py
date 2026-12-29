@@ -10,6 +10,7 @@ import json
 import socket
 import time
 import unittest
+from unittest import mock
 
 from test_api_helpers import DANA, ALEX, SPEC, ApiCase, check, message
 from openapi_schema_validator import OAS30Validator
@@ -30,7 +31,7 @@ class FakeGoogle:
 
     def exchange(self, code):
         if code != "good-code":
-            raise LoginFailed("Google did not accept that sign-in. Try again.")
+            raise LoginFailed("Google did not accept that login. Try again.")
         return GoogleKey(self.address, "lasting-key")
 
 
@@ -175,6 +176,17 @@ class GoogleSignInTest(ApiCase, unittest.TestCase):
         self.assertEqual((code, body), (200, {"client_id": None}))
         check(self, self.PATH, "GET", 200, body)
         self.assertEqual(self.sign_in()[0], 400)
+
+    def test_whether_contacts_are_shared(self):
+        path = "/v1/google/contacts"
+        code, body, _, _ = self.call("GET", path)
+        self.assertEqual((code, body), (200, {"shared": False}))
+        self.parts.google_contacts = mock.Mock()
+        self.parts.google_contacts.are_shared.return_value = True
+        code, body, _, _ = self.call("GET", path)
+        self.assertEqual((code, body), (200, {"shared": True}))
+        check(self, path, "GET", 200, body)
+        self.parts.google_contacts.are_shared.assert_called_once_with(["app-password"])
 
     def test_a_new_account_takes_its_address_from_google(self):
         self.google.address = "new@example.com"

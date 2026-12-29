@@ -9,6 +9,7 @@ from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
+from kevinmail.interfaces import ProviderError  # noqa: E402
 from kevinmail.models import Address  # noqa: E402
 from kevinmail.providers import google_contacts  # noqa: E402
 from kevinmail.providers.google_contacts import GoogleContacts, merge_contacts  # noqa: E402
@@ -31,9 +32,9 @@ class GoogleContactsTest(unittest.TestCase):
         self.now = 0
         self.asked = []
         self.failure = None
-        sign_in = mock.Mock()
-        sign_in.access_token.return_value = ("access", True)
-        self.contacts = GoogleContacts(sign_in, get=self.get, clock=lambda: self.now)
+        self.sign_in = mock.Mock()
+        self.sign_in.access_token.return_value = ("access", True)
+        self.contacts = GoogleContacts(self.sign_in, get=self.get, clock=lambda: self.now)
         patcher = mock.patch.object(google_contacts, "log")
         patcher.start()
         self.addCleanup(patcher.stop)
@@ -56,6 +57,12 @@ class GoogleContactsTest(unittest.TestCase):
     def test_an_app_password_never_asks_google(self):
         self.assertEqual(self.contacts.of(["app-password"]), [])
         self.assertEqual(self.asked, [])
+
+    def test_shared_when_one_account_allowed_it(self):
+        self.sign_in.allows_contacts.side_effect = [ProviderError("no route"), False, True]
+        self.assertTrue(self.contacts.are_shared(["app-password", SECRET, SECRET, SECRET]))
+        self.sign_in.allows_contacts.side_effect = [False]
+        self.assertFalse(self.contacts.are_shared(["app-password", SECRET]))
 
     def test_a_refusal_gives_none_and_is_not_repeated_at_once(self):
         self.failure = urllib.error.HTTPError("url", 403, "Forbidden", {}, None)
