@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.20.0](https://github.com/Kevin-the-llm/kevin-email/compare/v0.19.1...v0.20.0) (2026-12-30)
+
+
+### Features
+
+* share the login with Kevin Maps ([#113](https://github.com/Kevin-the-llm/kevin-email/issues/113)) ([1977c28](https://github.com/Kevin-the-llm/kevin-email/commit/1977c2819011304ed27c4a0e22e82ed3473c3eea))
+
 ## [0.19.1](https://github.com/Kevin-the-llm/kevin-email/compare/v0.19.0...v0.19.1) (2026-12-29)
 
 
