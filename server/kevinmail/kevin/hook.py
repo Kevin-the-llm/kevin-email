@@ -18,6 +18,8 @@ never waits on Kevin. The job:
      off. Kevin himself never moves anything: this code does, on his word.
   5. Mail that Kevin read and found good goes on the list for his memory
      (memory/feed.py). With background reading off nothing does.
+     A calendar file in mail that is not marked spam or phishing goes on the
+     list for Kevin Calendar (invitations/feed.py).
   6. Triage (needs you / can wait) for mail that is not marked spam or
      phishing, when background reading is on.
 
@@ -31,6 +33,7 @@ import threading
 from typing import Callable
 
 from ..interfaces import EventBus, KevinBusy, Mailbox, NewMessageHook, Safety, Store
+from ..invitations.feed import InvitationFeed
 from ..logjson import hid, log
 from ..memory.feed import MemoryFeed
 from ..models import (KEVIN_SPAM_LABEL, Event, KevinMark, Message, Priority, SafetyReport, Signal,
@@ -102,12 +105,14 @@ class NewMail:
     def __init__(self, store: Store, safety: Safety, kevin, mailbox: Mailbox,
                  gpu: GpuQueue, events: EventBus | None = None, meter: Meter | None = None,
                  later: Callable[[float, Callable[[], None]], None] = _later,
-                 memory: MemoryFeed | None = None):
+                 memory: MemoryFeed | None = None,
+                 invitations: InvitationFeed | None = None):
         self.store, self.safety, self.kevin, self.mailbox = store, safety, kevin, mailbox
         self.gpu, self.events = gpu, events
         self.meter = meter or NullMeter()
         self.later = later
         self.memory = memory
+        self.invitations = invitations
 
     @property
     def hook(self) -> NewMessageHook:
@@ -125,13 +130,16 @@ class NewMail:
 
     def process(self, owner_id: str, message: Message, attempt: int = 1) -> KevinMark:
         try:
-            return self._process(owner_id, message)
+            mark = self._process(owner_id, message)
         except KevinBusy:
             if attempt < TRIES:
                 self.later(RETRY_AFTER_S * attempt, lambda: self._queue(owner_id, message, attempt + 1))
             else:
                 log("new_mail_gave_up", message=hid(message.id), tries=attempt)
             return self.store.mark(message.id)
+        if self.invitations is not None:
+            self.invitations.checked(owner_id, message, mark.verdict)
+        return mark
 
     def _process(self, owner_id: str, message: Message) -> KevinMark:
         settings = self.store.settings(owner_id)

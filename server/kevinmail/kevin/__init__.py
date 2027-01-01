@@ -20,7 +20,8 @@ from __future__ import annotations
 import os
 
 
-def build(store, mailbox, events=None, meter=None, env=os.environ, transport=None, memory=None):
+def build(store, mailbox, events=None, meter=None, env=os.environ, transport=None, memory=None,
+          invitations=None):
     """-> (RuleSafety, MailKevin, NewMail), sharing one GPU line."""
     from ..safety.check import RuleSafety
     from .client import LibreChat
@@ -35,4 +36,4 @@ def build(store, mailbox, events=None, meter=None, env=os.environ, transport=Non
     gpu = GpuQueue(threads=1, meter=meter, shared_gpu=shared_gpu)
     kevin = MailKevin(transport or LibreChat.from_env(env), safety, store, gpu, meter)
     return safety, kevin, NewMail(store, safety, kevin, mailbox, gpu, events, meter,
-                                  memory=memory)
+                                  memory=memory, invitations=invitations)
