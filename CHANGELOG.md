@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.23.0](https://github.com/Kevin-the-llm/kevin-email/compare/v0.22.0...v0.23.0) (2027-01-01)
+
+
+### Features
+
+* add flights, stays, tables and tickets in mail to Kevin Calendar ([#123](https://github.com/Kevin-the-llm/kevin-email/issues/123)) ([1fe48a1](https://github.com/Kevin-the-llm/kevin-email/commit/1fe48a10c06a056736e8f1c22f067082413f9df4))
+* point out sent mail that nobody answered, with a follow-up from Kevin ([#126](https://github.com/Kevin-the-llm/kevin-email/issues/126)) ([e118462](https://github.com/Kevin-the-llm/kevin-email/commit/e118462825bfe211f6e716be1cc2a33a277284a1))
+
 ## [0.22.0](https://github.com/Kevin-the-llm/kevin-email/compare/v0.21.1...v0.22.0) (2027-01-01)
 
 
