@@ -130,6 +130,11 @@ MIGRATIONS = [
     """
     CREATE TABLE calendar_queue (message_id TEXT PRIMARY KEY, owner_id TEXT NOT NULL);
     """,
+    # 6 -> 7: what Kevin said about sent mail that nobody answered (nudges.py).
+    """
+    CREATE TABLE follow_ups (message_id TEXT PRIMARY KEY, owner_id TEXT NOT NULL,
+                             data BLOB NOT NULL);
+    """,
 ]
 
 VERSION = len(MIGRATIONS)

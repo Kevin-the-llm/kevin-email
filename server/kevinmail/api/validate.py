@@ -218,7 +218,15 @@ def settings(body, current: Settings) -> Settings:
                     spam_level=spam_level(b, current),
                     phishing_level=phishing_level(b, current),
                     briefing=boolean(b, "briefing"), briefing_time=t,
-                    theme=string(b, "theme", allowed=("system", "light", "dark")))
+                    theme=string(b, "theme", allowed=("system", "light", "dark")),
+                    nudges=nudges(b, current))
+
+
+def nudges(b: dict, current: Settings) -> bool:
+    """The nudges switch. An app older than it keeps the saved one."""
+    if "nudges" in b:
+        return boolean(b, "nudges")
+    return current.nudges
 
 
 def spam_level(b: dict, current: Settings) -> str:

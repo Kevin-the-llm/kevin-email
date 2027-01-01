@@ -39,14 +39,16 @@ from cryptography.exceptions import InvalidTag
 
 from ..interfaces import NotFound
 from ..models import (
-    Account, Address, Folder, KevinMark, Message, Page, Priority, QuickAction, RawMessage,
-    Settings, SyncState, Thread, ThreadSummary, Triage, Verdict,
+    Account, Address, Folder, FollowUp, KevinMark, Message, Page, Priority, QuickAction,
+    RawMessage, Settings, SyncState, Thread, ThreadSummary, Triage, Verdict,
 )
 from ..quick_actions import may_have_button, quick_action_for
 from . import codec, schema, textindex
 from .crypto import Keyring, StoreKeyError
 
 SECONDS_SENDS_KEPT = 30 * 24 * 60 * 60
+# A draft or a deleted reply answers nobody.
+_NOT_IN_CONVERSATION = schema.DEAD | schema.DRAFTS
 
 VIEWS = ("for_you", "inbox", "archived", "all", "unread", "starred", "sent", "drafts",
          "kevin_spam", "folder")
@@ -292,6 +294,8 @@ class SqliteStore:
             db.execute("DELETE FROM msg_refs WHERE mrow IN "
                        "(SELECT rowid FROM messages WHERE account_id=?)", (account_id,))
             db.execute("DELETE FROM marks WHERE message_id IN "
+                       "(SELECT id FROM messages WHERE account_id=?)", (account_id,))
+            db.execute("DELETE FROM follow_ups WHERE message_id IN "
                        "(SELECT id FROM messages WHERE account_id=?)", (account_id,))
             db.execute("DELETE FROM triage WHERE thread_id IN "
                        "(SELECT id FROM threads WHERE account_id=?)", (account_id,))
@@ -614,6 +618,7 @@ class SqliteStore:
             db.execute("DELETE FROM msg_refs WHERE mrow=?", (row["rowid"],))
             db.execute("DELETE FROM messages WHERE rowid=?", (row["rowid"],))
             db.execute("DELETE FROM marks WHERE message_id=?", (message_id,))
+            db.execute("DELETE FROM follow_ups WHERE message_id=?", (message_id,))
             self._refresh_thread(db, row["thread_id"])
 
     def _refresh_thread(self, db, thread_id: str) -> None:
@@ -696,8 +701,16 @@ class SqliteStore:
 
     def thread(self, owner_id: str, thread_id: str) -> Thread:
         """A whole thread, oldest message first."""
+        return self._thread_without(owner_id, thread_id, left_out_roles=0)
+
+    def conversation(self, owner_id: str, thread_id: str) -> Thread:
+        """The thread without its drafts, trash and spam."""
+        return self._thread_without(owner_id, thread_id, _NOT_IN_CONVERSATION)
+
+    def _thread_without(self, owner_id: str, thread_id: str, left_out_roles: int) -> Thread:
         rows = self._rows("SELECT * FROM messages WHERE thread_id=? AND owner_id=? "
-                          "ORDER BY date, rowid", (thread_id, owner_id))
+                          "AND roles & ? = 0 ORDER BY date, rowid",
+                          (thread_id, owner_id, left_out_roles))
         if not rows:
             raise NotFound(thread_id)
         messages = [self._message_from_row(row) for row in rows]
@@ -1221,6 +1234,47 @@ class SqliteStore:
         """Nothing was sent, so the same key may try again."""
         with self._transaction() as db:
             db.execute("DELETE FROM sends WHERE owner_id=? AND key=?", (owner_id, key))
+
+    def unanswered(self, owner_id: str, sent_after: dt.datetime,
+                   sent_before: dt.datetime) -> list[Message]:
+        """Sent messages from that time that are still the newest in their
+        thread, newest first."""
+        rows = self._rows(
+            "SELECT * FROM messages m WHERE m.owner_id=? AND m.date>=? AND m.date<=? "
+            "AND m.roles & ? AND m.roles & ? = 0 AND NOT EXISTS "
+            "(SELECT 1 FROM messages newer WHERE newer.thread_id=m.thread_id "
+            "AND (newer.date>m.date OR (newer.date=m.date AND newer.rowid>m.rowid)) "
+            "AND newer.roles & ? = 0) ORDER BY m.date DESC, m.rowid DESC",
+            (owner_id, int(sent_after.timestamp()), int(sent_before.timestamp()),
+             schema.SENT, _NOT_IN_CONVERSATION, _NOT_IN_CONVERSATION))
+        return [self._message_from_row(row) for row in rows]
+
+    def follow_up(self, owner_id: str, message_id: str) -> FollowUp | None:
+        """What Kevin said about this sent message, or None."""
+        row = self._row("SELECT data FROM follow_ups WHERE message_id=? AND owner_id=?",
+                        (message_id, owner_id))
+        if row is None:
+            return None
+        return FollowUp(**self._open(row["data"], self._follow_up_where(owner_id, message_id)))
+
+    def save_follow_up(self, owner_id: str, message_id: str, follow_up: FollowUp) -> None:
+        """Save what Kevin said about a sent message of this person."""
+        self._owned_row(owner_id, message_id)
+        sealed = self._seal(dc.asdict(follow_up), self._follow_up_where(owner_id, message_id))
+        with self._transaction() as db:
+            db.execute("INSERT OR REPLACE INTO follow_ups VALUES (?,?,?)",
+                       (message_id, owner_id, sealed))
+
+    def dismiss_follow_up(self, owner_id: str, message_id: str) -> None:
+        """The person doesn't want to be asked about this message."""
+        follow_up = self.follow_up(owner_id, message_id)
+        if follow_up is None:
+            raise NotFound(message_id)
+        self.save_follow_up(owner_id, message_id, dc.replace(follow_up, is_dismissed=True))
+
+    @staticmethod
+    def _follow_up_where(owner_id: str, message_id: str) -> str:
+        return "follow_ups:%s:%s:data" % (owner_id, message_id)
 
     def queue_for_memory(self, owner_id: str, message_id: str, change: str) -> None:
         """Put a message on the list for Kevin's inbox. The newest change counts."""

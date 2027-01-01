@@ -22,7 +22,9 @@ from kevinmail.api.server import ROUTES
 from kevinmail import interfaces as i
 from kevinmail.bookings.booking import Booking
 from kevinmail.interfaces import KevinBusy, LoginFailed
-from kevinmail.models import Address, Briefing, Event, KevinMark, ProviderKind, RawMessage, Verdict
+from kevinmail.models import (
+    Address, Briefing, Event, FollowUp, KevinMark, Nudge, ProviderKind, RawMessage, Verdict,
+)
 from kevinmail.providers.google import GoogleKey
 
 
@@ -650,6 +652,39 @@ class BookingsTest(ApiCase, unittest.TestCase):
         self.parts.bookings.find.side_effect = KevinBusy("busy")
         code, body, _, _ = self.call("GET", self.PATH)
         self.assertEqual((code, body["code"]), (503, "kevin_busy"))
+
+
+class NudgesTest(ApiCase, unittest.TestCase):
+    def setUp(self):
+        super().setUp()
+        sent = message("m_sent", "t_fence", subject="Fence", sender="alex@example.com")
+        self.parts.nudges = mock.Mock()
+        self.parts.nudges.open_nudges.return_value = [
+            Nudge(sent, FollowUp(True, "You asked Sam", "Any news on the fence?"))]
+
+    def test_list(self):
+        code, body, _, _ = self.call("GET", "/v1/nudges")
+        check(self, "/v1/nudges", "GET", 200, body)
+        self.assertEqual((code, body["nudges"][0]["text"]), (200, "Any news on the fence?"))
+        self.parts.nudges.open_nudges.assert_called_once_with("u_alex")
+
+    def test_dismiss(self):
+        self.assertEqual(self.call("DELETE", "/v1/nudges/m_sent")[0], 204)
+        self.parts.nudges.dismiss.assert_called_once_with("u_alex", "m_sent")
+        self.parts.nudges.dismiss.side_effect = i.NotFound("m_sent")
+        self.assertEqual(self.call("DELETE", "/v1/nudges/m_sent")[0], 404)
+
+    def test_a_server_without_them_has_none(self):
+        self.parts.nudges = None
+        self.assertEqual(self.call("GET", "/v1/nudges")[1], {"nudges": []})
+        self.assertEqual(self.call("DELETE", "/v1/nudges/m_sent")[0], 404)
+
+    def test_an_older_app_keeps_the_switch(self):
+        body = self.call("GET", "/v1/settings")[1]
+        self.assertTrue(body["nudges"])
+        self.call("PUT", "/v1/settings", dict(body, nudges=False))
+        older_app = {name: value for name, value in body.items() if name != "nudges"}
+        self.assertFalse(self.call("PUT", "/v1/settings", older_app)[1]["nudges"])
 
 
 class SettingsTest(ApiCase, unittest.TestCase):

@@ -381,6 +381,7 @@ class _InboxScreenState extends State<InboxScreen> {
                 api: widget.api,
                 view: _view,
                 onOpen: _open,
+                onCompose: (seed) => _push(ComposeScreen(api: widget.api, seed: seed)),
               ),
             ),
           ],

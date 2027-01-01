@@ -401,6 +401,21 @@ class HttpMailApi implements MailApi {
     }
   }
 
+  @override
+  Future<List<Nudge>> nudges() async {
+    try {
+      final answer = _obj(await _call('GET', '/v1/nudges'));
+      return [for (final nudge in answer['nudges'] as List) Nudge.fromJson(nudge as Map<String, dynamic>)];
+    } on MailError catch (e) {
+      // A server from before nudges.
+      if (e.status == 404) return const [];
+      rethrow;
+    }
+  }
+
+  @override
+  Future<void> dismissNudge(String messageId) => _call('DELETE', '/v1/nudges/${_id(messageId)}');
+
   // ----- Settings and the person -----
 
   @override

@@ -10,7 +10,7 @@ import re
 
 from ..bookings.booking import Booking
 from ..models import (
-    Account, Address, Briefing, Event, Folder, KevinMark, KEVIN_SPAM_LABEL, Message, Settings,
+    Account, Address, Briefing, Event, Folder, KevinMark, KEVIN_SPAM_LABEL, Message, Nudge, Settings,
     Thread, ThreadSummary, Triage, Verdict,
 )
 
@@ -201,7 +201,16 @@ def settings(s: Settings) -> dict:
             "spam_protection": s.spam_level != "off",
             "phishing_level": s.phishing_level,
             "briefing": s.briefing,
-            "briefing_time": s.briefing_time, "theme": s.theme}
+            "briefing_time": s.briefing_time, "theme": s.theme,
+            "nudges": s.nudges}
+
+
+def nudge(n: Nudge) -> dict:
+    message = n.message
+    return {"message_id": message.id, "thread_id": message.thread_id,
+            "account_id": message.account_id, "subject": message.subject,
+            "to": [address(a) for a in message.to], "sent_at": when(message.date),
+            "why": n.follow_up.why, "text": n.follow_up.text}
 
 
 def event(id_: int | str, at: dt.datetime, e: Event) -> dict:

@@ -904,6 +904,32 @@ paths:
         "503": {$ref: "#/components/responses/LoginCheckDown"}
         "404": {$ref: "#/components/responses/NotFound"}
 
+  /v1/nudges:
+    get:
+      summary: >-
+        Mail the person sent that still waits for an answer after 4 days,
+        newest first, with a follow-up Kevin suggests. Empty when the nudges
+        or background_reading setting is off. An answer takes a nudge away.
+      responses:
+        "200":
+          description: The nudges.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/NudgeList"}
+        "401": {$ref: "#/components/responses/SignIn"}
+        "503": {$ref: "#/components/responses/LoginCheckDown"}
+
+  /v1/nudges/{messageId}:
+    parameters:
+      - {name: messageId, in: path, required: true, schema: {type: string}}
+    delete:
+      summary: The person doesn't want this nudge. It does not come back.
+      responses:
+        "204": {description: Gone.}
+        "401": {$ref: "#/components/responses/SignIn"}
+        "503": {$ref: "#/components/responses/LoginCheckDown"}
+        "404": {$ref: "#/components/responses/NotFound"}
+
   /v1/service/needs-you:
     get:
       summary: The mail of the last day that needs a person, for Kevin's other services.
@@ -1713,6 +1739,31 @@ components:
         can_wait: {type: integer}
         spam: {type: integer}
 
+    Nudge:
+      type: object
+      required: [message_id, thread_id, account_id, subject, to, sent_at, why, text]
+      properties:
+        message_id: {type: string, description: The sent message that nobody answered.}
+        thread_id: {type: string}
+        account_id: {type: string}
+        subject: {type: string}
+        to:
+          type: array
+          items: {$ref: "#/components/schemas/Address"}
+        sent_at: {type: string, format: date-time}
+        why: {type: string, description: "Kevin's reason in a few words. Can be empty."}
+        text:
+          type: string
+          description: A follow-up the person can edit and send. No greeting and no name.
+
+    NudgeList:
+      type: object
+      required: [nudges]
+      properties:
+        nudges:
+          type: array
+          items: {$ref: "#/components/schemas/Nudge"}
+
     NeedsYou:
       type: object
       required: [count, threads]
@@ -1756,6 +1807,12 @@ components:
         briefing: {type: boolean}
         briefing_time: {type: string, pattern: "^([01][0-9]|2[0-3]):[0-5][0-9]$", example: "08:00"}
         theme: {type: string, enum: [system, light, dark]}
+        nudges:
+          type: boolean
+          description: >
+            Whether Kevin points out sent mail that nobody answered. Always
+            sent by the server; older servers leave it out. An app that
+            leaves it out keeps the saved value.
 
     Event:
       type: object
