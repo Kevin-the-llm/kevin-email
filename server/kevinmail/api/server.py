@@ -3,7 +3,8 @@
 Standard library only (http.server), like errand-runner. Two listeners:
 
   * the API (default port 8080), behind the ingress at https://mail.example.com.
-    Every call but /v1/health needs a Kevin login (auth.py).
+    Every call but /v1/health needs a Kevin login (auth.py). /v1/service/
+    needs the secret that Kevin's services share.
   * /metrics (default port 9100), for the ServiceMonitor only. Not routed by
     the ingress.
 
@@ -37,12 +38,12 @@ from ..logjson import hid, log
 from ..memory import InboxDown, SharedLogin
 from ..models import (
     Account, AccountStatus, Address, Briefing, Event, KevinMark, KEVIN_SPAM_LABEL, Outgoing,
-    Owner, ProviderKind, Verdict,
+    Owner, ProviderKind, ThreadSummary, Verdict,
 )
 from ..providers.google import GoogleKey, GoogleSignIn
 from ..providers.google_contacts import GoogleContacts, merge_contacts
-from . import convert, images, validate
-from .auth import AuthUnavailable
+from . import convert, images, needs_you, validate
+from .auth import AuthUnavailable, owner_id_for
 from .hosts import PrivateHost, UnknownHost, check_mail_host
 from .connection import DEFAULT_VPN_NETS, describe, parse_nets
 from .prom import REGISTRY, Registry
@@ -75,6 +76,10 @@ class Parts:
     # Told when an account's secret changed, so sync signs in with the new one.
     on_account_switched: Callable[[Account], None] = lambda a: None
     todays_briefing: Callable[[str], Briefing | None] = lambda owner_id: None
+    # The threads that need a person now, for Kevin's morning summary.
+    needs_you_now: Callable[[str], list[ThreadSummary]] = lambda owner_id: []
+    # Proves a call from Kevin's other services. None refuses them all.
+    service_secret: str | None = None
     google: GoogleSignIn | None = None        # None: app passwords only
     google_contacts: GoogleContacts | None = None
     # Mail servers whose Authentication-Results we believe (sender_verified).
@@ -114,6 +119,9 @@ class Reply(Exception):
         self.code, self.error, self.error_code = code, error, error_code
 
 
+# For Kevin's other services, not for the app.
+NEEDS_YOU_PATH = "/v1/service/needs-you"
+
 ROUTES: list[tuple[str, str, str]] = [
     # (method, path template, handler name)
     ("GET", "/v1/health", "health"),
@@ -150,6 +158,7 @@ ROUTES: list[tuple[str, str, str]] = [
     ("POST", "/v1/kevin/proofread", "kevin_proofread"),
     ("POST", "/v1/kevin/ask", "kevin_ask"),
     ("GET", "/v1/briefing", "briefing"),
+    ("GET", NEEDS_YOU_PATH, "needs_you"),
     ("POST", "/v1/debug-reports", "send_debug_report"),
     ("GET", "/v1/debug-reports", "debug_reports"),
     ("GET", "/v1/kevin/memory", "get_memory"),
@@ -158,7 +167,8 @@ ROUTES: list[tuple[str, str, str]] = [
     ("PUT", "/v1/settings", "put_settings"),
     ("GET", "/v1/events", "events"),
 ]
-NO_LOGIN = {"/v1/health"}
+# h_needs_you looks at a secret instead.
+NO_LOGIN = {"/v1/health", NEEDS_YOU_PATH}
 
 
 def _compile(template: str):
@@ -925,6 +935,15 @@ class Api(http.server.BaseHTTPRequestHandler):
         if briefing is None:
             raise Reply(404, "No briefing yet.")
         self._json(200, convert.briefing(briefing))
+
+    def h_needs_you(self):
+        if not needs_you.has_secret(self.headers.get("X-MCP-Secret", ""),
+                                    self.parts.service_secret):
+            raise Reply(401, "sign in again")
+        owner_id = owner_id_for(self.headers.get("X-User-Email", ""))
+        own_addresses = {account.email.lower() for account in self.parts.store.accounts(owner_id)}
+        threads = self.parts.needs_you_now(owner_id)
+        self._json(200, needs_you.answer(threads, own_addresses))
 
     def h_send_debug_report(self):
         """Keeps the app's log, then asks Kevin what went wrong. The report

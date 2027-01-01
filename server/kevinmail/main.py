@@ -13,6 +13,8 @@ Settings, all from the environment:
   KEVINMAIL_HOST         listen address (default 0.0.0.0)
   KEVINMAIL_PORT         the API (default 8080)
   KEVINMAIL_METRICS_PORT /metrics (default 9100)
+  KEVINMAIL_CALENDAR_WEB_URL  optional; where a browser opens Kevin Calendar, for
+                         "Add to calendar" on mail with a booking
   KEVINMAIL_VPN_NETS     VPN client networks, for /v1/connection (10.13.13.0/24)
   KEVINMAIL_TRUSTED_AUTHSERV mail servers whose Authentication-Results are believed
                          besides Gmail's mx.google.com (same setting as the sync)
@@ -27,8 +29,8 @@ Settings, all from the environment:
   KEVINMAIL_INBOX_URL    optional; Kevin's inbox, which makes memories and reminders of
                          mail for each person who turned that on
   KEVINMAIL_INBOX_SECRET the secret that Kevin's services share, needed with the URL
-  KEVINMAIL_CALENDAR_WEB_URL  optional; where a browser opens Kevin Calendar, for
-                         "Add to calendar" on mail with a booking
+  KEVINMAIL_SERVICE_SECRET optional; the secret that Kevin's services share. With it,
+                         Kevin's morning summary may ask which mail needs a person
   KEVINMAIL_CALENDAR_URL  optional; Kevin Calendar, which gets the invitations in mail
                          and keeps the person's answers
   KEVINMAIL_CALENDAR_SECRET  its KEVINCAL_SERVICE_SECRET, needed with the URL
@@ -305,6 +307,8 @@ def build_real_service(env) -> Service:
     parts.calendar = calendar
     briefings = DailyBriefing(store, mail_kevin, new_mail.gpu, bus)
     parts.todays_briefing = briefings.todays
+    parts.needs_you_now = briefings.needs_you_now
+    parts.service_secret = env.get("KEVINMAIL_SERVICE_SECRET")
     briefings.start()
     service = Service(parts, collectors=[store.stats], sync=sync)
     service.closers = [briefings.stop, new_mail.gpu.stop, mailbox.close, store.close]
