@@ -271,6 +271,13 @@ class SafetyReport:
     quarantined: bool      # too hostile to show Kevin at all
 
 
+@dc.dataclass(frozen=True)
+class CalendarPart:
+    """An invitation, or an answer to one, that goes with a mail (RFC 6047)."""
+    method: str            # REQUEST|CANCEL|REPLY
+    ics: str
+
+
 @dc.dataclass
 class Outgoing:
     account_id: str
@@ -283,6 +290,7 @@ class Outgoing:
     forward_of: str | None = None
     uploads: list[str] = dc.field(default_factory=list)
     draft_id: str | None = None
+    calendar: CalendarPart | None = None
 
 
 # How readily Kevin calls mail spam, and how readily phishing. The two are

@@ -1232,6 +1232,22 @@ class SqliteStore:
             db.execute("DELETE FROM memory_queue WHERE message_id=? AND change=?",
                        (message_id, change))
 
+    def queue_for_calendar(self, owner_id: str, message_id: str) -> None:
+        """Put a message on the list for Kevin Calendar."""
+        with self._transaction() as db:
+            db.execute("INSERT OR REPLACE INTO calendar_queue VALUES (?,?)",
+                       (message_id, owner_id))
+
+    def calendar_queue(self) -> list[tuple[str, str]]:
+        """(owner id, message id) of all that waits, oldest first."""
+        rows = self._rows("SELECT owner_id, message_id FROM calendar_queue ORDER BY rowid")
+        return [(row["owner_id"], row["message_id"]) for row in rows]
+
+    def leave_calendar_queue(self, message_id: str) -> None:
+        """Take a message off the list."""
+        with self._transaction() as db:
+            db.execute("DELETE FROM calendar_queue WHERE message_id=?", (message_id,))
+
     def reclean_html(self, cleaner_version: int, clean) -> int:
         """Clean every stored message's HTML again from its original mail,
         once per cleaner_version. clean(rfc822) gives (HTML, its links,

@@ -77,6 +77,7 @@ Every setting is an environment variable.
 | `KEVINMAIL_OLLAMA_URL` | Optional. For a graphics card that Kevin shares with another program, when Ollama keeps Kevin's model loaded (`OLLAMA_KEEP_ALIVE=-1`): while Ollama has no model in memory, checks of new mail wait, at most 15 minutes. Taps never wait |
 | `KEVINMAIL_INBOX_URL`, `KEVINMAIL_INBOX_SECRET` | Optional: Kevin's inbox (a part of kevin-server) and the secret Kevin's services share. With it, each person can turn on **Kevin's memory** in Settings, and Kevin makes memories and reminders of their new mail. It is off until they do |
 | `KEVINMAIL_SERVICE_SECRET` | Optional: the secret Kevin's services share. With it, Kevin's morning summary can ask which mail needs a person. It gets a count, up to three names and a few of Kevin's words, for each person whose **Daily briefing** is on |
+| `KEVINMAIL_CALENDAR_URL`, `KEVINMAIL_CALENDAR_SECRET` | Optional: [Kevin Calendar](https://github.com/kevin-the-llm/kevin-calendar)'s address in the cluster and its `KEVINCAL_SERVICE_SECRET`. With them, invitations in mail show **Yes**, **Maybe** and **No**, and go to the person's calendar once they passed their spam check |
 | `KEVINMAIL_CA_FILE` | Optional: a CA file for LibreChat, if its certificate is not public |
 | `KEVINMAIL_TZ` | Your time zone, default `TZ`, then UTC |
 | `KEVINMAIL_VPN_NETS` | Your VPN's client networks, so Settings can say how a phone connected |

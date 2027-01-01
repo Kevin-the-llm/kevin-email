@@ -156,7 +156,98 @@ class Attachment {
         contentType: j['content_type'] as String,
         size: j['size'] as int,
       );
+
+  /// It may hold an invitation.
+  bool get isCalendarFile =>
+      contentType == 'text/calendar' ||
+      contentType == 'application/ics' ||
+      filename.toLowerCase().endsWith('.ics');
 }
+
+/// Someone who is invited, with their answer: needs_action, accepted,
+/// tentative or declined.
+class InvitedGuest {
+  const InvitedGuest({required this.address, this.answer = 'needs_action', this.note = ''});
+  final Address address;
+  final String answer, note;
+
+  factory InvitedGuest.fromJson(Map<String, dynamic> j) => InvitedGuest(
+        address: _calendarPerson(j),
+        answer: (j['answer'] as String?) ?? 'needs_action',
+        note: (j['note'] as String?) ?? '',
+      );
+}
+
+/// What an invitation in a message says.
+class Invitation {
+  const Invitation({
+    required this.method,
+    required this.title,
+    required this.start,
+    required this.end,
+    this.location = '',
+    this.allDay = false,
+    this.timeZone,
+    this.isRepeating = false,
+    this.organizer,
+    this.guests = const [],
+    this.myAnswer,
+    this.isOutdated = false,
+  });
+
+  /// REQUEST, CANCEL, REPLY or COUNTER.
+  final String method;
+  final String title, location;
+  final bool allDay, isRepeating;
+
+  /// 2027-01-08T19:00, a clock time in [timeZone], or 2027-01-08 for whole
+  /// days. Then [end] is the day after the last one.
+  final String start, end;
+  final String? timeZone;
+  final Address? organizer;
+  final List<InvitedGuest> guests;
+  final String? myAnswer;
+
+  /// A newer message about the event came since.
+  final bool isOutdated;
+
+  factory Invitation.fromJson(Map<String, dynamic> j) {
+    final organizer = j['organizer'] as Map<String, dynamic>?;
+    return Invitation(
+      method: j['method'] as String,
+      title: j['title'] as String,
+      location: j['location'] as String,
+      allDay: j['all_day'] as bool,
+      start: j['start'] as String,
+      end: j['end'] as String,
+      timeZone: j['time_zone'] as String?,
+      isRepeating: j['rrule'] != null,
+      organizer: organizer == null ? null : _calendarPerson(organizer),
+      guests: _list(j['guests'], InvitedGuest.fromJson),
+      myAnswer: j['my_answer'] as String?,
+      isOutdated: j['is_outdated'] as bool,
+    );
+  }
+
+  Invitation withMyAnswer(String answer) => Invitation(
+        method: method,
+        title: title,
+        location: location,
+        allDay: allDay,
+        start: start,
+        end: end,
+        timeZone: timeZone,
+        isRepeating: isRepeating,
+        organizer: organizer,
+        guests: guests,
+        myAnswer: answer,
+        isOutdated: isOutdated,
+      );
+}
+
+/// A person as Kevin Calendar writes them.
+Address _calendarPerson(Map<String, dynamic> j) =>
+    Address(email: j['address'] as String, name: (j['name'] as String?) ?? '');
 
 class Message {
   const Message({

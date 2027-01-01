@@ -408,6 +408,7 @@ def attachment_parts(rfc822: bytes | EmailMessage) -> list[tuple[Attachment, byt
         h, p = _body_parts(msg)
         out = []
         skip = 0
+        calendar_part = _only_calendar_part(msg)
         for n, part in enumerate(msg.walk()):
             if skip:                     # inside an attached email: not ours
                 skip -= 1
@@ -425,15 +426,30 @@ def attachment_parts(rfc822: bytes | EmailMessage) -> list[tuple[Attachment, byt
             disp = part.get_content_disposition()
             filename = _filename(part)
             cid = _header(part, "Content-ID").strip("<> ") or None
-            if not (disp == "attachment" or filename or cid or not ctype.startswith("text/")):
+            if not (disp == "attachment" or filename or cid or not ctype.startswith("text/")
+                    or part is calendar_part):
                 continue
             data = part.get_payload(decode=True) or b""
             ext = re.sub(r"[^a-z0-9]", "", ctype.split("/")[-1].split("+")[0])[:10] or "bin"
-            name = safe_filename(filename, "part-%d.%s" % (n, ext))
+            fallback = "invite.ics" if part is calendar_part else "part-%d.%s" % (n, ext)
+            name = safe_filename(filename, fallback)
             out.append((Attachment("part-%d" % n, name, _safe_type(ctype), len(data)), data, cid))
         return out
     except (RecursionError, Exception):  # noqa: BLE001 -- hostile structure
         return []
+
+
+def _only_calendar_part(msg):
+    """An invitation that is only beside the text, as Outlook sends it. Google
+    also attaches it as a file, and the person needs to see it just once."""
+    beside_the_text = None
+    for part in msg.walk():
+        filename = _filename(part) or ""
+        if part.get_content_type() == "application/ics" or filename.lower().endswith(".ics"):
+            return None
+        if part.get_content_type() == "text/calendar" and beside_the_text is None:
+            beside_the_text = part
+    return beside_the_text
 
 
 def _filename(part) -> str | None:
