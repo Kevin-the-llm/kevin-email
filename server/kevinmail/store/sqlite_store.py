@@ -39,9 +39,10 @@ from cryptography.exceptions import InvalidTag
 
 from ..interfaces import NotFound
 from ..models import (
-    Account, Address, Folder, KevinMark, Message, Page, Priority, RawMessage,
+    Account, Address, Folder, KevinMark, Message, Page, Priority, QuickAction, RawMessage,
     Settings, SyncState, Thread, ThreadSummary, Triage, Verdict,
 )
+from ..quick_actions import quick_action_for
 from . import codec, schema, textindex
 from .crypto import Keyring, StoreKeyError
 
@@ -51,6 +52,8 @@ VIEWS = ("for_you", "inbox", "archived", "all", "unread", "starred", "sent", "dr
          "kevin_spam", "folder")
 MIN_SQLITE = (3, 43, 0)      # FTS5 contentless_delete
 
+# A thread gets its button only with one of these marks.
+_TRUSTED_VERDICTS = (Verdict.OK, Verdict.SAFE, Verdict.NONE)
 _SEVERITY = {Verdict.PHISHING: 2, Verdict.SPAM: 1}
 _HOSTILE = (Verdict.SPAM.value, Verdict.PHISHING.value)
 _PRIORITY_RANK = {Priority.NEEDS_YOU.value: 0, Priority.CAN_WAIT.value: 1}
@@ -463,6 +466,9 @@ class SqliteStore:
         folder_key = self._folder_key(account_id, raw.folder_id)
         head = {"from": dc.asdict(sender), "subject": message.subject or "",
                 "snippet": " ".join((message.body_text or "").split())[:140]}
+        quick_action = quick_action_for(message)
+        if quick_action is not None:
+            head["quick_action"] = dc.asdict(quick_action)
 
         def sealed(value, column):
             return self._seal(value, self._message_where(owner_id, message.id, column))
@@ -657,7 +663,7 @@ class SqliteStore:
                                self._message_where(last["owner_id"], last["id"], "head"))
         return {"subject": last_head["subject"], "snippet": last_head["snippet"],
                 "participants": list(participants.values()), "labels": sorted(labels),
-                "last_message": last["id"]}
+                "last_message": last["id"], "quick_action": last_head.get("quick_action")}
 
     def _message_from_row(self, row) -> Message:
         """Decrypt a messages row, with its current flags and labels."""
@@ -838,6 +844,12 @@ class SqliteStore:
         participants = []
         for person in summary["participants"]:
             participants.append(Address(person["email"], person.get("name", "")))
+        mark = self._thread_mark(thread_id, summary["last_message"])
+        quick_action = None
+        # Mail that may be a trick gets no button. Neither does mail from
+        # before the buttons existed, which has none stored.
+        if mark.verdict in _TRUSTED_VERDICTS and summary.get("quick_action"):
+            quick_action = QuickAction(**summary["quick_action"])
         return ThreadSummary(
             id=thread_id, account_id=row["account_id"], subject=summary["subject"],
             participants=participants, snippet=summary["snippet"],
@@ -845,8 +857,7 @@ class SqliteStore:
             unread=bool(row["unread"]), starred=bool(row["starred"]),
             has_attachment=bool(row["has_att"]), message_count=row["count"],
             labels=summary["labels"],
-            kevin=self._thread_mark(thread_id, summary["last_message"]),
-            triage=self._triage(thread_id))
+            kevin=mark, triage=self._triage(thread_id), quick_action=quick_action)
 
     def _thread_mark(self, thread_id, last_message_id) -> KevinMark:
         """The most serious open verdict in the thread, else the newest message's."""

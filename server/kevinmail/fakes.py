@@ -430,6 +430,10 @@ class FakeKevin:
         self._check()
         return Triage(Priority.CAN_WAIT)
 
+    def brief(self, threads):
+        self._check()
+        return "Start with %s." % threads[0].subject
+
     def explain_crash(self, owner_id, report):
         self._check()
         return "The log has %d lines and no clear error." % len(report["lines"])
