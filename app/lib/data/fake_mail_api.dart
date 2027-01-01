@@ -23,6 +23,12 @@ class FakeMailApi implements MailApi {
   /// Make every Kevin call fail, to test the "Kevin is busy" state.
   bool kevinBusy;
 
+  /// What [invitation] finds, by message id. Tests fill it.
+  final invitations = <String, Invitation>{};
+
+  /// What [answerInvitation] was given, as "messageId/answer/note". Tests read it.
+  final invitationAnswers = <String>[];
+
   /// Make every call fail with [SignInAgain], to test the sign-in screen.
   bool signedOut;
 
@@ -266,6 +272,13 @@ class FakeMailApi implements MailApi {
     _ => s.snippet,
   };
 
+  List<Attachment> _files(ThreadSummary thread, String messageId) => [
+    if (thread.hasAttachment)
+      const Attachment(id: 'att1', filename: 'bill-december.pdf', contentType: 'application/pdf', size: 48213),
+    if (invitations.containsKey(messageId))
+      const Attachment(id: 'att2', filename: 'invite.ics', contentType: 'text/calendar', size: 1200),
+  ];
+
   @override
   Future<Thread> thread(String threadId) async {
     _check();
@@ -294,9 +307,7 @@ class FakeMailApi implements MailApi {
               ),
             ]
           : const [],
-      attachments: s.hasAttachment
-          ? const [Attachment(id: 'att1', filename: 'bill-december.pdf', contentType: 'application/pdf', size: 48213)]
-          : const [],
+      attachments: _files(s, 'm_${s.id}_$i'),
       seen: !s.unread,
       starred: s.starred,
       labels: s.labels,
@@ -437,6 +448,19 @@ class FakeMailApi implements MailApi {
   Future<Uint8List> attachment(String messageId, String attachmentId) async {
     _check();
     return utf8.encode('The file $attachmentId of $messageId');
+  }
+
+  @override
+  Future<Invitation?> invitation(String messageId) async {
+    _check();
+    return invitations[messageId];
+  }
+
+  @override
+  Future<void> answerInvitation(String messageId, String answer, {String note = ''}) async {
+    _check();
+    invitationAnswers.add('$messageId/$answer/$note');
+    invitations[messageId] = invitations[messageId]!.withMyAnswer(answer);
   }
 
   @override

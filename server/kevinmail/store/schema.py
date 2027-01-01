@@ -125,6 +125,11 @@ MIGRATIONS = [
                         state TEXT NOT NULL, message_id TEXT, thread_id TEXT,
                         at INTEGER NOT NULL, PRIMARY KEY (owner_id, key));
     """,
+    # 5 -> 6: mail with a calendar file that Kevin Calendar still has to see
+    # (invitations/feed.py).
+    """
+    CREATE TABLE calendar_queue (message_id TEXT PRIMARY KEY, owner_id TEXT NOT NULL);
+    """,
 ]
 
 VERSION = len(MIGRATIONS)

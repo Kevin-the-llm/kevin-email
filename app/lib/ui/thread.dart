@@ -7,6 +7,7 @@ import '../data/mail_api.dart';
 import '../data/models.dart';
 import 'attachments.dart';
 import 'compose.dart';
+import 'invitation_card.dart';
 import 'links.dart';
 import 'look.dart';
 import 'message_body.dart';
@@ -715,6 +716,8 @@ class MessageCard extends StatelessWidget {
             ],
           ),
           const SizedBox(height: 10),
+          if (api != null && !collapsed && m.attachments.any((file) => file.isCalendarFile))
+            InvitationCard(key: ValueKey('invitation ${m.id}'), api: api!, messageId: m.id),
           _body(context),
           for (final attachment in m.attachments)
             AttachmentRow(key: ValueKey(attachment.id), api: api, messageId: m.id, attachment: attachment),

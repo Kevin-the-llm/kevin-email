@@ -144,6 +144,16 @@ void main() {
         throwsA(isA<MailRefused>().having((e) => e.message, 'message', HttpMailApi.maybeSent)));
   });
 
+  test('an invitation is read and answered', () async {
+    http.on('/v1/messages/m1/invitation', (_) => FakeHomeHttp.json(200, {'invitation': null}));
+    expect(await api.invitation('m1'), isNull);
+    http.on('/v1/messages/m1/invitation/answer', (_) => FakeHomeHttp.json(200, {'message_id': 'm2'}));
+    await api.answerInvitation('m1', 'accepted', note: 'I bring wine');
+    expect(http.sent.last.json, {'answer': 'accepted', 'note': 'I bring wine'});
+    await api.answerInvitation('m1', 'declined');
+    expect(http.sent.last.json, {'answer': 'declined'});
+  });
+
   test('a send that home is not sure of says it may have gone', () async {
     http.on('/v1/send', (_) => FakeHomeHttp.json(409,
         {'error': 'The connection broke while sending. Look in Sent.', 'code': 'maybe_sent'}));

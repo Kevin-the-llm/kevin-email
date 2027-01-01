@@ -150,6 +150,18 @@ class MemoryQueueTest(Base):
         self.assertEqual(self.store.memory_queue(), [(ALEX, "m1", "deleted")])
 
 
+class CalendarQueueTest(Base):
+    def test_waiting_mail_survives_a_restart(self):
+        self.store.queue_for_calendar(ALEX, "m1")
+        self.store.queue_for_calendar(SAM, "m2")
+        self.store.queue_for_calendar(ALEX, "m1")
+        self.store.close()
+        self.store = SqliteStore(self.path, Keyring(KEY))
+        self.assertEqual(self.store.calendar_queue(), [(SAM, "m2"), (ALEX, "m1")])
+        self.store.leave_calendar_queue("m2")
+        self.assertEqual(self.store.calendar_queue(), [(ALEX, "m1")])
+
+
 class SendsTest(Base):
     def test_a_key_is_started_once_for_each_person(self):
         self.assertIsNone(self.store.start_send(ALEX, "k1"))
@@ -785,9 +797,11 @@ class OwnerMoveTest(Base):
         self.store.trust_sender(ALEX, "dana@example.com")
         self.store.save_settings(ALEX, Settings(briefing_time="06:00"))
         self.store.queue_for_memory(ALEX, m.id, "deleted")
+        self.store.queue_for_calendar(ALEX, m.id)
         counts = self.move()
         self.assertEqual((counts["accounts"], counts["messages"]), (2, 1))
         self.assertEqual(self.store.memory_queue(), [(self.NEW_ALEX, m.id, "deleted")])
+        self.assertEqual(self.store.calendar_queue(), [(self.NEW_ALEX, m.id)])
         self.assertEqual(self.store.password("a_j"), "alex-app-password-123")
         self.assertEqual(self.store.accounts(ALEX), [])
         self.assertEqual([a.id for a in self.store.accounts(self.NEW_ALEX)], ["a_j"])
