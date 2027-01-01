@@ -111,6 +111,7 @@
             android:value="2" />
     </application>
     <queries>
+        <package android:name="io.github.kevin_the_llm.kevincalendar"/>
         <intent>
             <action android:name="android.intent.action.PROCESS_TEXT"/>
             <data android:mimeType="text/plain"/>

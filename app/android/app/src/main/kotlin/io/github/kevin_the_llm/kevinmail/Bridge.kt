@@ -129,6 +129,7 @@ class Bridge(private val context: Context, messenger: BinaryMessenger) :
             }
             "report" -> result.success(report(call.argument<String>("address") ?: ""))
             "openLink" -> result.success(openLink(call.argument<String>("address") ?: ""))
+            "addToCalendar" -> result.success(addToCalendar(call.argument<String>("details") ?: ""))
             "openFile" -> openFile(call, result)
             "saveFile" -> saveFile(call, result)
             "askGoogleForCode" -> askGoogleForCode(call, result)
@@ -330,6 +331,22 @@ class Bridge(private val context: Context, messenger: BinaryMessenger) :
         if (link.scheme != "https" && link.scheme != "http") return false
         val screen = activity ?: return false
         val intent = Intent(Intent.ACTION_VIEW, link).addCategory(Intent.CATEGORY_BROWSABLE)
+        return try {
+            screen.startActivity(intent)
+            true
+        } catch (e: ActivityNotFoundException) {
+            false
+        }
+    }
+
+    /**
+     * Opens Kevin Calendar with a new event filled in. Nothing is saved until
+     * the person does that there. False when the app is not on this phone.
+     */
+    private fun addToCalendar(details: String): Boolean {
+        val screen = activity ?: return false
+        val intent = Intent(Intent.ACTION_VIEW, Uri.parse("kevincalendar:add?$details"))
+            .setPackage("io.github.kevin_the_llm.kevincalendar")
         return try {
             screen.startActivity(intent)
             true

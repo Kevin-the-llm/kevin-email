@@ -80,6 +80,7 @@ Every setting is an environment variable.
 | `KEVINMAIL_CALENDAR_URL`, `KEVINMAIL_CALENDAR_SECRET` | Optional: [Kevin Calendar](https://github.com/kevin-the-llm/kevin-calendar)'s address in the cluster and its `KEVINCAL_SERVICE_SECRET`. With them, invitations in mail show **Yes**, **Maybe** and **No**, and go to the person's calendar once they passed their spam check |
 | `KEVINMAIL_CA_FILE` | Optional: a CA file for LibreChat, if its certificate is not public |
 | `KEVINMAIL_TZ` | Your time zone, default `TZ`, then UTC |
+| `KEVINMAIL_CALENDAR_WEB_URL` | Optional: where a browser opens Kevin Calendar, such as `https://calendar.example.com`. With it, mail with a flight, stay, table or ticket shows **Add to calendar**, which opens the calendar with the event filled in. Nothing is added until the person saves it there |
 | `KEVINMAIL_TASKS_URL`, `KEVINMAIL_TASKS_SECRET`, `KEVINMAIL_WEBSITE` | Optional: Kevin Tasks, the secret Kevin's services share, and where a browser opens this service, like `https://mail.example.com`. With them, an email has the button **Add to Kevin Tasks**, and the task links back to the email |
 | `KEVINMAIL_VPN_NETS` | Your VPN's client networks, so Settings can say how a phone connected |
 | `KEVINMAIL_TRUSTED_AUTHSERV` | Mail servers whose `Authentication-Results` are believed, besides Gmail's |

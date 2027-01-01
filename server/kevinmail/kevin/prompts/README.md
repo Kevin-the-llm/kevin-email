@@ -13,6 +13,7 @@ lines).
 | `replies.txt` | Suggested replies | 3 lines |
 | `write.txt` | Help me write: Write | the email body |
 | `rewrite.txt` | Shorter, Friendlier, More formal | the email body |
+| `booking.txt` | Add to calendar | `NONE`, or nine lines for each booking |
 | `proofread.txt` | Proofread | a JSON list of fixes |
 | `ask_words.txt` | Ask your inbox: what to search for (holds no mail) | one line of words with commas |
 | `ask.txt` | Ask your inbox: the answer | the answer, then `MESSAGES:` with their numbers, or `NOT FOUND` |

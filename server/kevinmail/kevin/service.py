@@ -7,7 +7,8 @@ ahead of background work):
   write            Help me write: write, shorter, friendlier, more_formal
   proofread        fixes with character offsets, accepted one by one
   ask              a question about the whole inbox, answered from a few emails
-plus explain_crash, for the debug logs the app sends (not mail),
+plus find_bookings, for "Add to calendar" when a thread opens,
+and explain_crash, for the debug logs the app sends (not mail),
 and four background ones, called from inside the line:
   screen           spam / phishing / ok, with the rules' signals (hook.py)
   triage           needs you / can wait, for the For you view (hook.py)
@@ -24,6 +25,8 @@ import datetime as dt
 import time
 from typing import Callable
 
+from ..bookings import words as booking_words
+from ..bookings.booking import Booking
 from ..interfaces import KevinBusy, NotFound, Safety, Store
 from ..logjson import hid, log
 from ..models import (FollowUp, KevinMark, Message, SafetyReport, Signal, Thread, ThreadSummary,
@@ -265,6 +268,20 @@ class MailKevin:
             return []
         prompt = prompts.fill("proofread", draft=prompts.angle_safe(text))
         return self._ask("proofread", prompt, lambda a: guard.parse_fixes(a, text))
+
+    def find_bookings(self, owner_id: str, message: Message, home_zone: str) -> list[Booking]:
+        """What is booked in one message. Days and times that are not in the
+        message are left out. Kevin doesn't read a message that is held."""
+        report = self._check(owner_id, message)
+        if report.quarantined:
+            return []
+        prompt = prompts.fill("booking", now=self._now(),
+                              mail=prompts.mail_block([(message, report)], set(), with_headers=True))
+        mail_text = "%s\n%s" % (message.subject, message.body_text)
+
+        def parse(answer: str):
+            return booking_words.parse_answer(answer, mail_text, message.date.date(), home_zone)
+        return self._ask("booking", prompt, parse)
 
     def ask(self, owner_id: str, question: str, account_id: str | None = None) -> tuple[str, list[Message]]:
         """The answer to a question about the person's mail, and the emails

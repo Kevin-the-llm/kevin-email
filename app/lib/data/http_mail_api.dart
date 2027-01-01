@@ -324,6 +324,11 @@ class HttpMailApi implements MailApi {
           body: {'thread_id': threadId}, kevin: true, timeout: _kevinWait)));
 
   @override
+  Future<BookingList> bookings(String threadId) async =>
+      BookingList.fromJson(_obj(await _call('GET', '/v1/threads/${_id(threadId)}/bookings',
+          kevin: true, timeout: _kevinWait)));
+
+  @override
   Future<List<String>> suggestReplies(String threadId) async {
     final j = _obj(await _call('POST', '/v1/kevin/replies',
         body: {'thread_id': threadId}, kevin: true, timeout: _kevinWait));

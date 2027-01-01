@@ -78,6 +78,14 @@ void main() {
     expect(memory.isOn, isFalse);
   });
 
+  test('BookingList', () {
+    final found = BookingList.fromJson(example('BookingList'));
+    expect(found.calendarAddress!.host, 'calendar.example.com');
+    final [flight, stay] = found.bookings;
+    expect((flight.start, flight.endTimeZone, flight.byKevin), ('2027-03-04T20:15', 'America/New_York', false));
+    expect((stay.allDay, stay.end, stay.timeZone), (true, '2027-03-08', null));
+  });
+
   test('ContactList', () {
     final contacts = example('ContactList')['contacts'] as List;
     final addresses = [for (final contact in contacts) Address.fromJson(contact as Map<String, dynamic>)];
@@ -103,7 +111,7 @@ void main() {
       'Connection.json', 'KevinSummary.json', 'Me.json', 'Briefing.json',
       'SearchPage.json', 'Draft.json', 'Fix.json', 'DebugReport.json',
       'KevinMemory.json', 'MessageInvitation.json', 'ContactList.json', 'NudgeList.json',
-      'EmailTask.json',
+      'EmailTask.json', 'BookingList.json',
     });
   });
 }

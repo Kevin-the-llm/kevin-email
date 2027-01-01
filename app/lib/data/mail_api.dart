@@ -81,6 +81,10 @@ abstract class MailApi {
   Future<KevinSummary> summarize(String threadId);
   Future<List<String>> suggestReplies(String threadId);
 
+  /// Flights, stays, tables and tickets in a thread. Kevin may have to read
+  /// the mail for it, which takes a while.
+  Future<BookingList> bookings(String threadId);
+
   /// instruction: write, shorter, friendlier, more_formal.
   Future<String> write(String instruction, {String? prompt, String? draft, String? threadId});
   Future<List<Map<String, dynamic>>> proofread(String text);

@@ -398,6 +398,13 @@ class ThreadTest(Base):
         with self.assertRaises(interfaces.NotFound):
             self.store.remove_message("a_j", first.id)
 
+    def test_raw_message(self):
+        raw = make("bill", "see pdf", "a@example.com")
+        m = self.add(raw)
+        self.assertEqual(self.store.raw_message(ALEX, m.id), raw)
+        with self.assertRaises(interfaces.NotFound):
+            self.store.raw_message(SAM, m.id)
+
     def test_attachment(self):
         m = self.add(make("bill", "see pdf", "a@example.com", attachment=("bill.pdf", b"%PDF-1")))
         self.assertEqual(self.store.attachment(ALEX, m.id, "att0"),

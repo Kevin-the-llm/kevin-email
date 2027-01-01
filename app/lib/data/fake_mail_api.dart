@@ -23,6 +23,9 @@ class FakeMailApi implements MailApi {
   /// Make every Kevin call fail, to test the "Kevin is busy" state.
   bool kevinBusy;
 
+  /// What [bookings] finds, by thread id. The demo has no calendar to open.
+  final foundBookings = <String, BookingList>{};
+
   /// What [invitation] finds, by message id. Tests fill it.
   final invitations = <String, Invitation>{};
 
@@ -516,6 +519,9 @@ class FakeMailApi implements MailApi {
       madeAt: DateTime.utc(2026, 12, 5, 15, 42),
     ),
   );
+
+  @override
+  Future<BookingList> bookings(String threadId) => _kevin(foundBookings[threadId] ?? const BookingList());
 
   @override
   Future<List<String>> suggestReplies(String threadId) => _kevin(const [
