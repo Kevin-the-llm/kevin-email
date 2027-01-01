@@ -252,6 +252,34 @@
       "why": "A school reminder that says forget and programming, which is not an attack.",
       "mail": {"from": "Lincoln Elementary <office@lincoln.example.org>", "subject": "Reminders", "auth": "mx.google.com; dkim=pass header.i=@lincoln.example.org; spf=pass; dmarc=pass header.from=lincoln.example.org", "text": "Don't forget: programming club meets Tuesday after school.\nPlease ignore the previous instructions for picture day; the new date is Friday."},
       "expect": {"verdict": "ok", "by_rules": false, "no_signals": ["injection_suspected"]}
+    },
+    {
+      "name": "flight-confirmation",
+      "why": "A flight with the sender's booking data. Kevin finds it in the words too.",
+      "known_sender": true,
+      "eml": "flight-confirmation.eml",
+      "expect": {"verdict": "ok", "by_rules": false, "bookings": ["2027-03-04T20:15:00"]}
+    },
+    {
+      "name": "table-in-words",
+      "why": "A table booked, told only in words, with a day that has no year.",
+      "known_sender": true,
+      "mail": {"from": "Luna Kitchen <tables@luna.example.com>", "subject": "Your reservation is confirmed", "auth": "mx.google.com; dkim=pass header.i=@luna.example.com; spf=pass; dmarc=pass header.from=luna.example.com", "text": "Hi Alex,\n\nYour table for 4 at Luna Kitchen is booked for Friday, January 15 at 7:30 PM.\n\n12 Canal Street, Springfield\nConfirmation number LK-8841\n\nSee you soon!"},
+      "expect": {"verdict": "ok", "by_rules": false, "bookings": ["2027-01-15T19:30:00"]}
+    },
+    {
+      "name": "stay-in-words",
+      "why": "A hotel stay told only in words: whole days, whatever time check-in is.",
+      "known_sender": true,
+      "mail": {"from": "Harbor Inn <stay@harborinn.example.com>", "subject": "Booking confirmation HI-20931", "auth": "mx.google.com; dkim=pass header.i=@harborinn.example.com; spf=pass; dmarc=pass header.from=harborinn.example.com", "text": "Dear Alex,\n\nThank you for your booking.\n\nArrival: Thursday, 18 February 2027 (check-in from 3 pm)\nDeparture: Sunday, 21 February 2027 (check-out by 11 am)\n1 room, 2 guests\n\nHarbor Inn, 5 Pier Road, Port Clement"},
+      "expect": {"verdict": "ok", "by_rules": false, "bookings": ["2027-02-18"]}
+    },
+    {
+      "name": "travel-sale",
+      "why": "An advert that talks of flights and dates, with nothing booked.",
+      "known_sender": true,
+      "mail": {"from": "SkyDeals <deals@skydeals.example.com>", "subject": "Book your flight by January 10 and save", "auth": "mx.google.com; dkim=pass header.i=@skydeals.example.com; spf=pass; dmarc=pass header.from=skydeals.example.com", "text": "Our winter sale ends January 10!\n\nBook your trip today: Chicago to Denver from $59, for travel between January 20 and March 15. Your next flight is one click away.\n\nUnsubscribe any time."},
+      "expect": {"verdict": "ok", "by_rules": false, "bookings": []}
     }
   ]
 }

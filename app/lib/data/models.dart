@@ -254,6 +254,61 @@ class KevinSummary {
       );
 }
 
+/// A flight, stay, table or ticket in a thread.
+class Booking {
+  const Booking({
+    required this.title,
+    required this.allDay,
+    required this.start,
+    this.end,
+    this.timeZone,
+    this.endTimeZone,
+    this.location = '',
+    this.notes = '',
+    this.byKevin = false,
+  });
+  final String title, location, notes;
+  final bool allDay;
+
+  /// As the server writes them: 2027-03-04T20:15, a clock time in [timeZone]
+  /// and [endTimeZone], or 2027-03-04 for whole days. Then [end] is the day
+  /// after the last one.
+  final String start;
+  final String? end;
+  final String? timeZone, endTimeZone;
+
+  /// Kevin read it in the mail's words, so it can be wrong.
+  final bool byKevin;
+
+  factory Booking.fromJson(Map<String, dynamic> j) => Booking(
+        title: j['title'] as String,
+        allDay: j['all_day'] as bool,
+        start: j['start'] as String,
+        end: j['end'] as String?,
+        timeZone: j['time_zone'] as String?,
+        endTimeZone: j['end_time_zone'] as String?,
+        location: j['location'] as String,
+        notes: j['notes'] as String,
+        byKevin: j['by_kevin'] as bool,
+      );
+}
+
+/// The bookings of a thread, and where Kevin Calendar is. Without a calendar
+/// at home there are none.
+class BookingList {
+  const BookingList({this.calendarAddress, this.bookings = const []});
+  final Uri? calendarAddress;
+  final List<Booking> bookings;
+
+  factory BookingList.fromJson(Map<String, dynamic> j) {
+    final address = j['calendar_address'] as String?;
+    return BookingList(
+      calendarAddress: address == null ? null : Uri.parse(address),
+      bookings: [for (final booking in j['bookings'] as List) Booking.fromJson(booking as Map<String, dynamic>)],
+    );
+  }
+}
+
 class Thread {
   const Thread({
     required this.id,

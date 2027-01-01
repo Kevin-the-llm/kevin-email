@@ -97,6 +97,18 @@ class OnTap(Base):
         self.assertIn("Saturday dinner", self.transport.prompts[0])
         self.assertEqual(len(self.meter.values("kevinmail_kevin_request_seconds")), 1)
 
+    def test_find_bookings(self):
+        self.setKevin(lambda prompt: "TITLE: Flight\nDATE: 2027-03-04\nSTART: 20:15\nFROM: ORD\nTO: JFK")
+        message = self.thread("flight-confirmation.eml").messages[0]
+        found = self.kevin.find_bookings(OWNER, message, "America/Chicago")
+        self.assertEqual([(b.start.isoformat(), b.end_zone) for b in found],
+                         [("2027-03-04T20:15:00", "America/New_York")])
+
+    def test_held_mail_is_not_read_for_bookings(self):
+        message = self.thread("injection.eml").messages[0]
+        self.assertEqual(self.kevin.find_bookings(OWNER, message, "America/Chicago"), [])
+        self.assertEqual(self.transport.prompts, [])
+
     def test_times_are_in_the_households_zone(self):
         with mock.patch.object(prompts, "ZONE", ZoneInfo("America/Chicago")):
             self.kevin.summarize(OWNER, self.thread("plain.eml"))

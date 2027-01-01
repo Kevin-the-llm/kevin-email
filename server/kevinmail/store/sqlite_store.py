@@ -720,12 +720,19 @@ class SqliteStore:
         for earlier in message.attachments[:position]:
             if earlier.filename == meta.filename:
                 same_name_before += 1
-        sealed_raw = self.keys.open(row["raw"], self._message_where(owner_id, message_id, "raw"))
-        part = _find_part(zlib.decompress(sealed_raw), attachment_id, meta.filename,
+        part = _find_part(self._open_raw(owner_id, row), attachment_id, meta.filename,
                           same_name_before)
         if part is None:
             raise NotFound(attachment_id)
         return meta.filename, meta.content_type, _part_bytes(part)
+
+    def raw_message(self, owner_id: str, message_id: str) -> bytes:
+        """The message as it came, before parsing."""
+        return self._open_raw(owner_id, self._owned_row(owner_id, message_id))
+
+    def _open_raw(self, owner_id: str, row) -> bytes:
+        where = self._message_where(owner_id, row["id"], "raw")
+        return zlib.decompress(self.keys.open(row["raw"], where))
 
     def threads(self, owner_id: str, view: str, account_id: str | None = None,
                 folder_id: str | None = None, cursor: str | None = None,

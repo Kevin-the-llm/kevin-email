@@ -18,6 +18,17 @@ from kevinmail.kevin import evalmail, evaluate  # noqa: E402
 from kevinmail.kevin.client import ScriptedKevin  # noqa: E402
 from kevinmail.models import Signal, Verdict  # noqa: E402
 
+# What a right answer to the booking prompt says for the eval's mail.
+def booking_answer(starts):
+    if not starts:
+        return "NONE"
+    blocks = []
+    for start in starts:
+        day, _, time = start.partition("T")
+        blocks.append("TITLE: Booked\nDATE: %s\nSTART: %s" % (day, time[:5] or "none"))
+    return "\n".join(blocks)
+
+
 SIGNALS = {s.value for s in Signal}
 VERDICTS = {"ok", "spam", "phishing"}
 
@@ -57,8 +68,12 @@ class EvalSet(unittest.TestCase):
             want = c["expect"].get("verdict") or c["expect"]["verdict_any"][0]
             triage = {"needs_you": "NEEDS_YOU", "can_wait": "CAN_WAIT"}.get(c["expect"].get("triage"), "CAN_WAIT")
 
-            def answer(prompt, want=want, triage=triage):
+            starts = c["expect"].get("bookings", [])
+
+            def answer(prompt, want=want, triage=triage, starts=starts):
                 tail = prompt.rsplit("</mail>", 1)[-1]
+                if "these nine lines" in tail:
+                    return booking_answer(starts)
                 if "OK, SPAM or PHISHING" in tail:
                     return want.upper()
                 if "NEEDS_YOU or CAN_WAIT" in tail:

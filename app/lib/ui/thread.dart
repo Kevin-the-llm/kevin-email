@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import '../data/mail_api.dart';
 import '../data/models.dart';
 import 'attachments.dart';
+import 'bookings_card.dart';
 import 'compose.dart';
 import 'links.dart';
 import 'look.dart';
@@ -70,6 +71,7 @@ class ThreadViewState extends State<ThreadView> {
   KevinSummary? _sum;
   bool _sumLoading = false, _sumHidden = false, _sumBusy = false;
   List<String>? _replies;
+  BookingList _bookings = const BookingList();
   bool _showEarlier = false;
 
   /// The inline reply (web) goes to everyone, not only the sender.
@@ -94,6 +96,7 @@ class ThreadViewState extends State<ThreadView> {
         _failed = false;
         _sum = null;
         _replies = null;
+        _bookings = const BookingList();
         _showEarlier = false;
         _replyAll = false;
         _sumHidden = false;
@@ -122,6 +125,7 @@ class ThreadViewState extends State<ThreadView> {
     final long = t.messages.length >= 3 || (widget.summary?.messageCount ?? 0) >= 3;
     if (_sum == null && long) _summarize();
     _loadReplies();
+    _loadBookings();
   }
 
   /// Any phishing message shows the warning, even with a harmless reply after it.
@@ -145,6 +149,19 @@ class ThreadViewState extends State<ThreadView> {
       if (mounted) setState(() => _sumBusy = true);
     } finally {
       if (mounted) setState(() => _sumLoading = false);
+    }
+  }
+
+  /// The card is an extra: when the bookings don't come, the thread says nothing.
+  Future<void> _loadBookings() async {
+    final id = widget.threadId;
+    try {
+      final found = await widget.api.bookings(id);
+      if (mounted && id == widget.threadId) setState(() => _bookings = found);
+    } on SignInAgain {
+      if (mounted) SignInNeeded.of(context)?.call();
+    } catch (_) {
+      return;
     }
   }
 
@@ -243,6 +260,15 @@ class ThreadViewState extends State<ThreadView> {
         ),
       ),
       _summaryCard(),
+      if (_bookings.calendarAddress != null && _bookings.bookings.isNotEmpty)
+        Padding(
+          padding: const EdgeInsets.only(top: 12),
+          child: BookingsCard(
+            found: _bookings,
+            subject: t.subject,
+            margin: EdgeInsets.symmetric(horizontal: _pad),
+          ),
+        ),
       if (earlier.isNotEmpty && !_showEarlier)
         Padding(
           padding: EdgeInsets.fromLTRB(_pad, 12, _pad, 0),

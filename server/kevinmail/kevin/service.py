@@ -6,7 +6,8 @@ ahead of background work):
   suggest_replies  three short replies; a tap puts one in the compose box
   write            Help me write: write, shorter, friendlier, more_formal
   proofread        fixes with character offsets, accepted one by one
-plus explain_crash, for the debug logs the app sends (not mail),
+plus find_bookings, for "Add to calendar" when a thread opens,
+and explain_crash, for the debug logs the app sends (not mail),
 and two background ones, called by the new-message hook (hook.py), which
 is already in the line:
   screen           spam / phishing / ok, with the rules' signals
@@ -22,6 +23,8 @@ import datetime as dt
 import time
 from typing import Callable
 
+from ..bookings import words as booking_words
+from ..bookings.booking import Booking
 from ..interfaces import KevinBusy, NotFound, Safety, Store
 from ..logjson import hid, log
 from ..models import KevinMark, Message, SafetyReport, Signal, Thread, Triage, Verdict
@@ -253,6 +256,20 @@ class MailKevin:
             return []
         prompt = prompts.fill("proofread", draft=prompts.angle_safe(text))
         return self._ask("proofread", prompt, lambda a: guard.parse_fixes(a, text))
+
+    def find_bookings(self, owner_id: str, message: Message, home_zone: str) -> list[Booking]:
+        """What is booked in one message. Days and times that are not in the
+        message are left out. Kevin doesn't read a message that is held."""
+        report = self._check(owner_id, message)
+        if report.quarantined:
+            return []
+        prompt = prompts.fill("booking", now=self._now(),
+                              mail=prompts.mail_block([(message, report)], set(), with_headers=True))
+        mail_text = "%s\n%s" % (message.subject, message.body_text)
+
+        def parse(answer: str):
+            return booking_words.parse_answer(answer, mail_text, message.date.date(), home_zone)
+        return self._ask("booking", prompt, parse)
 
     def explain_crash(self, owner_id: str, report: dict) -> str:
         """A few plain lines on what went wrong, from a debug report's log."""

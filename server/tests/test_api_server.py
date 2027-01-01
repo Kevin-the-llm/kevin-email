@@ -5,6 +5,7 @@ checked against shared/api/openapi.yaml.
 Run: python3 -m unittest discover -s server/tests   (needs requirements-dev.txt)
 """
 import dataclasses as dc
+import datetime as dt
 import http.client
 import json
 import socket
@@ -19,6 +20,7 @@ from kevinmail.api.auth import AuthUnavailable
 from kevinmail.api.convert import same_mailbox_key
 from kevinmail.api.server import ROUTES
 from kevinmail import interfaces as i
+from kevinmail.bookings.booking import Booking
 from kevinmail.interfaces import KevinBusy, LoginFailed
 from kevinmail.models import Address, Event, KevinMark, ProviderKind, RawMessage, Verdict
 from kevinmail.providers.google import GoogleKey
@@ -606,6 +608,42 @@ class KevinTest(ApiCase, unittest.TestCase):
         code, body, _, _ = self.call("GET", "/v1/briefing")
         self.assertEqual(code, 404)
         check(self, "/v1/briefing", "GET", 404, body)
+
+
+class BookingsTest(ApiCase, unittest.TestCase):
+    PATH = "/v1/threads/t_cabin/bookings"
+    SPEC_PATH = "/v1/threads/{threadId}/bookings"
+
+    def find(self, *found):
+        """Turns the calendar on, with a finder that finds these."""
+        self.parts.calendar_address = "https://calendar.example.com"
+        self.parts.bookings = mock.Mock()
+        self.parts.bookings.find.return_value = list(found)
+
+    def test_no_calendar(self):
+        code, body, _, _ = self.call("GET", self.PATH)
+        check(self, self.SPEC_PATH, "GET", code, body)
+        self.assertEqual((code, body), (200, {"calendar_address": None, "bookings": []}))
+
+    def test_times_and_whole_days(self):
+        self.find(Booking("Flight", dt.datetime(2027, 3, 4, 20, 15), None, "America/Chicago", "America/New_York"),
+                  Booking("Stay", dt.date(2027, 3, 4), dt.date(2027, 3, 7)))
+        code, body, _, _ = self.call("GET", self.PATH)
+        check(self, self.SPEC_PATH, "GET", code, body)
+        flight, stay = body["bookings"]
+        self.assertEqual((flight["start"], flight["end"]), ("2027-03-04T20:15", None))
+        self.assertEqual((stay["start"], stay["end"]), ("2027-03-04", "2027-03-08"))
+
+    def test_someone_elses_thread(self):
+        self.find()
+        self.assertEqual(self.call("GET", "/v1/threads/t_dana/bookings")[0], 404)
+        self.parts.bookings.find.assert_not_called()
+
+    def test_busy(self):
+        self.find()
+        self.parts.bookings.find.side_effect = KevinBusy("busy")
+        code, body, _, _ = self.call("GET", self.PATH)
+        self.assertEqual((code, body["code"]), (503, "kevin_busy"))
 
 
 class SettingsTest(ApiCase, unittest.TestCase):

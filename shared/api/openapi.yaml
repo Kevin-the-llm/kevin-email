@@ -250,6 +250,25 @@ paths:
         "503": {$ref: "#/components/responses/LoginCheckDown"}
         "404": {$ref: "#/components/responses/NotFound"}
 
+  /v1/threads/{threadId}/bookings:
+    parameters:
+      - {$ref: "#/components/parameters/ThreadId"}
+    get:
+      summary: >
+        Flights, stays, tables and tickets in a thread, for "Add to calendar".
+        Nothing is added here: the app opens Kevin Calendar with one filled in,
+        and the person saves it there. Kevin reads the mail only when the
+        sender put no booking data in it, and then this can take a minute.
+      responses:
+        "200":
+          description: The bookings to come, the earliest first. Often none.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/BookingList"}
+        "401": {$ref: "#/components/responses/SignIn"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "503": {$ref: "#/components/responses/KevinBusy"}
+
   /v1/threads/{threadId}/sender-logo:
     parameters:
       - {$ref: "#/components/parameters/ThreadId"}
@@ -1339,6 +1358,33 @@ components:
         asks_you: {type: string, nullable: true, description: "The question put to the person, if any."}
         message_count: {type: integer}
         made_at: {type: string, format: date-time}
+
+    BookingList:
+      type: object
+      required: [calendar_address, bookings]
+      properties:
+        calendar_address:
+          type: string
+          nullable: true
+          description: Where a browser opens Kevin Calendar. Null at a home without one, and then bookings is empty.
+        bookings: {type: array, items: {$ref: "#/components/schemas/Booking"}}
+
+    Booking:
+      type: object
+      required: [title, all_day, start, end, time_zone, end_time_zone, location, notes, by_kevin]
+      properties:
+        title: {type: string, example: "Flight to New York (UA 110)"}
+        all_day: {type: boolean, description: "A stay or a rental car: whole days."}
+        start: {type: string, description: "2027-03-04T20:15, a clock time in time_zone. 2027-03-04 when all_day."}
+        end:
+          type: string
+          nullable: true
+          description: As start, in end_time_zone. The day after the last one when all_day. Null when the mail doesn't say.
+        time_zone: {type: string, nullable: true, example: America/Chicago}
+        end_time_zone: {type: string, nullable: true, example: America/New_York}
+        location: {type: string}
+        notes: {type: string, description: "Lines such as the booking number and the seat."}
+        by_kevin: {type: boolean, description: "Kevin read it in the mail's words, so it can be wrong. Else it is the sender's own data."}
 
     WriteRequest:
       type: object

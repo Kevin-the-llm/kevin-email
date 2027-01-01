@@ -8,6 +8,7 @@ import base64
 import datetime as dt
 import re
 
+from ..bookings.booking import Booking
 from ..models import (
     Account, Address, Event, Folder, KevinMark, KEVIN_SPAM_LABEL, Message, Settings,
     Thread, ThreadSummary, Triage, Verdict,
@@ -152,6 +153,24 @@ def thread(t: Thread, marks: dict[str, KevinMark], kevin_summary: dict | None,
     if kevin_summary is not None:
         out["summary"] = kevin_summary
     return out
+
+
+def booking(b: Booking) -> dict:
+    """Booking as in openapi.yaml. Whole days end on the day after the last
+    one there, as in Kevin Calendar."""
+    end = b.end
+    if b.all_day and end is not None:
+        end += dt.timedelta(days=1)
+    return {"title": b.title, "all_day": b.all_day, "start": _day_or_clock_time(b.start),
+            "end": None if end is None else _day_or_clock_time(end),
+            "time_zone": b.zone, "end_time_zone": b.end_zone,
+            "location": b.location, "notes": b.notes, "by_kevin": b.by_kevin}
+
+
+def _day_or_clock_time(moment: dt.date | dt.datetime) -> str:
+    if isinstance(moment, dt.datetime):
+        return moment.strftime("%Y-%m-%dT%H:%M")
+    return moment.isoformat()
 
 
 def images_may_always_show(m: Message, km: KevinMark,

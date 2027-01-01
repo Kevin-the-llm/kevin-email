@@ -1,0 +1,19 @@
+$fence $now
+
+<mail>
+$mail
+</mail>
+
+Does this email say that something is booked for $me at a set day: a flight, train, hotel, table, show or appointment? Adverts, offers, parcels and bills do not count.
+If nothing is booked, answer with the one word NONE.
+If something is booked, answer with these nine lines, and again for each further booking, such as the flight back:
+TITLE: a few words, for example "Flight to New York (UA 110)", "Stay at Hotel Luna", "Table at Luna" or "Dentist"
+DATE: the day it starts, as YYYY-MM-DD
+START: the time it starts, as HH:MM on a 24-hour clock, or "none". For a hotel always "none"
+END DATE: the day it ends, as YYYY-MM-DD, or "none"
+END: the time it ends, as HH:MM on a 24-hour clock, or "none"
+FROM: for a flight the three-letter code of the airport it leaves from, else "none"
+TO: for a flight the three-letter code of the airport it goes to, else "none"
+WHERE: the name and address of the place, or "none"
+NUMBER: the booking number, or "none"
+Copy days and times from the email. Never guess one: write "none".

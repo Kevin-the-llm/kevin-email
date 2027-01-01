@@ -61,7 +61,8 @@ class Harness(unittest.TestCase):
 
 class GmailLoop(Harness):
     def test_first_sync_stores_everything_and_screens_recent_mail(self):
-        for raw in fixtures().values():
+        mails = fixtures()
+        for raw in mails.values():
             self.srv.deliver(raw)
         old = b"From: a@example.com\r\nSubject: Old\r\nDate: Mon, 01 Jan 2024 00:00:00 +0000\r\nMessage-ID: <old@x>\r\n\r\nold\r\n"
         self.srv.deliver(old)
@@ -69,14 +70,15 @@ class GmailLoop(Harness):
         self.loop.now = lambda: now
         self.loop.step()
         page = self.store.threads("u_alex", "all")
-        self.assertEqual(len(page.items), 6)
+        self.assertEqual(len(page.items), len(mails) + 1)
         subjects = [s for _, s in self.hooked]
         self.assertNotIn("Old", subjects)                   # backfill older than 3 days
         a = self.account()
         self.assertEqual(a.status, AccountStatus.CONNECTED)
         self.assertIsNotNone(a.provider_tls_group)
         self.assertIsNotNone(a.last_sync)
-        self.assertEqual(self.metrics.get("kevinmail_sync_messages_total", {"account": self.acc.id}), 6)
+        self.assertEqual(self.metrics.get("kevinmail_sync_messages_total", {"account": self.acc.id}),
+                         len(mails) + 1)
         self.assertGreater(self.metrics.get("kevinmail_idle_heartbeat_seconds", {"account": self.acc.id}), 0)
         types = {e.type for _, e in self.bus.events}
         self.assertTrue({"thread.new", "account.status"} <= types)

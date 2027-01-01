@@ -18,6 +18,7 @@ from __future__ import annotations
 import datetime as dt
 from typing import Callable, Iterable, Iterator, Protocol, runtime_checkable
 
+from .bookings.booking import Booking
 from .models import (
     Account, Address, Event, Folder, KevinMark, Message, Outgoing, Owner, Page, RawMessage,
     SafetyReport, Settings, SyncState, Thread, ThreadSummary, Triage,
@@ -165,6 +166,8 @@ class Store(Protocol):
     def message(self, owner_id: str, message_id: str) -> Message: ...
     def attachment(self, owner_id: str, message_id: str, attachment_id: str) -> tuple[str, str, bytes]:
         """(filename, content_type, bytes)."""
+    def raw_message(self, owner_id: str, message_id: str) -> bytes:
+        """The message as it came, before parsing."""
     def search(self, owner_id: str, query: str, filters: dict,
                cursor: str | None = None, limit: int = 50) -> Page: ...
 
@@ -233,6 +236,8 @@ class Kevin(Protocol):
         models.SPAM_LEVELS and models.PHISHING_LEVELS. The verdict is Kevin's
         own; the caller drops one the person's level does not allow."""
     def triage(self, owner_id: str, thread: Thread) -> Triage: ...
+    def find_bookings(self, owner_id: str, message: Message, home_zone: str) -> list[Booking]:
+        """Flights, stays, tables and tickets that the message's words tell of."""
     def explain_crash(self, owner_id: str, report: dict) -> str:
         """What most likely went wrong, from a debug report the app sent
         (its log lines, never mail)."""

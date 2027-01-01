@@ -41,6 +41,7 @@ class FakeStore:
         self._sync: dict[tuple[str, str], SyncState] = {}
         self._messages: dict[str, Message] = {}
         self._where: dict[str, tuple[str, int]] = {}
+        self._raw: dict[str, bytes] = {}
         self._marks: dict[str, KevinMark] = {}
         self._triage: dict[str, Triage] = {}
         self._trusted: set[tuple[str, str]] = set()
@@ -119,6 +120,7 @@ class FakeStore:
         # As the real store: Message.hidden is never kept.
         self._messages[message.id] = dc.replace(message, hidden=None)
         self._where[message.id] = (raw.folder_id, raw.uid)
+        self._raw[message.id] = raw.rfc822
         self._marks.setdefault(message.id, KevinMark())
         return new
 
@@ -237,6 +239,10 @@ class FakeStore:
 
     def message(self, owner_id, message_id):
         return self._owned(owner_id, message_id)
+
+    def raw_message(self, owner_id, message_id):
+        self._owned(owner_id, message_id)
+        return self._raw[message_id]
 
     def attachment(self, owner_id, message_id, attachment_id):
         self._owned(owner_id, message_id)
@@ -429,6 +435,10 @@ class FakeKevin:
     def triage(self, owner_id, thread):
         self._check()
         return Triage(Priority.CAN_WAIT)
+
+    def find_bookings(self, owner_id, message, home_zone):
+        self._check()
+        return []
 
     def explain_crash(self, owner_id, report):
         self._check()

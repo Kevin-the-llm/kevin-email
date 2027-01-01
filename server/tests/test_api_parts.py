@@ -310,6 +310,13 @@ class MainTest(unittest.TestCase):
         self.assertIsInstance(parts.auth, LibreChatAuth)
         self.assertEqual(parts.mail_host_allow, {"qa-mail"})
 
+    def test_calendar_address(self):
+        self.assertIsNone(main.calendar_address({}))
+        env = {"KEVINMAIL_CALENDAR_WEB_URL": "https://calendar.example.com/"}
+        self.assertEqual(main.calendar_address(env), "https://calendar.example.com")
+        with self.assertRaises(SystemExit):
+            main.calendar_address({"KEVINMAIL_CALENDAR_WEB_URL": "calendar.example.com"})
+
     def real_env(self, folder: str) -> dict:
         """The settings production sets, with a throwaway store."""
         return {"KEVINMAIL_CHAT_URL": "https://kevin.example.com",

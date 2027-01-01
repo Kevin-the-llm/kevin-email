@@ -30,6 +30,7 @@ import urllib.parse
 from typing import Callable
 
 from .. import interfaces as i
+from ..bookings.finder import BookingFinder
 from ..logjson import hid, log
 from ..memory import InboxDown, SharedLogin
 from ..models import (
@@ -93,6 +94,10 @@ class Parts:
     debug_reports: object | None = None
     # memory.feed.MemoryFeed, or None on a home server without Kevin's inbox.
     memory: object | None = None
+    # Where a browser opens Kevin Calendar. None at a home without one: then no
+    # mail offers "Add to calendar".
+    calendar_address: str | None = None
+    bookings: BookingFinder | None = None
 
 
 class Reply(Exception):
@@ -119,6 +124,7 @@ ROUTES: list[tuple[str, str, str]] = [
     ("GET", "/v1/threads/{threadId}", "thread"),
     ("POST", "/v1/threads/{threadId}/actions", "thread_action"),
     ("GET", "/v1/threads/{threadId}/sender-logo", "sender_logo"),
+    ("GET", "/v1/threads/{threadId}/bookings", "thread_bookings"),
     ("POST", "/v1/messages/{messageId}/verdict", "verdict"),
     ("GET", "/v1/messages/{messageId}/attachments/{attachmentId}", "attachment"),
     ("GET", "/v1/messages/{messageId}/images/{index}", "message_image"),
@@ -531,6 +537,14 @@ class Api(http.server.BaseHTTPRequestHandler):
         with self.parts.summaries_lock:
             hit = self.parts.summaries.get((self.owner.id, thread_id))
         return hit[1] if hit and hit[0] == count else None
+
+    def h_thread_bookings(self, threadId):
+        thread = self.parts.store.thread(self.owner.id, threadId)      # 404 if not theirs
+        found = []
+        if self.parts.calendar_address is not None and self.parts.bookings is not None:
+            found = self.parts.bookings.find(self.owner.id, thread)
+        self._json(200, {"calendar_address": self.parts.calendar_address,
+                         "bookings": [convert.booking(b) for b in found]})
 
     def h_thread_action(self, threadId):
         action, label = validate.thread_action(self._read_json())

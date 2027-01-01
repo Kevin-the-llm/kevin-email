@@ -13,6 +13,7 @@ lines).
 | `replies.txt` | Suggested replies | 3 lines |
 | `write.txt` | Help me write: Write | the email body |
 | `rewrite.txt` | Shorter, Friendlier, More formal | the email body |
+| `booking.txt` | Add to calendar | `NONE`, or nine lines for each booking |
 | `proofread.txt` | Proofread | a JSON list of fixes |
 | `crash.txt` | Debug logs the app sent | a few plain lines on what went wrong |
 | `screen.txt` | Spam and phishing (background) | `OK`, `SPAM` or `PHISHING`, then `WHY:` |

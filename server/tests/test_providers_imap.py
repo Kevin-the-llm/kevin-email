@@ -109,12 +109,13 @@ class GmailSession(Base):
         self.assertEqual([f.id for f in s.sync_folders()], ["[Gmail]/All Mail"])
 
     def test_fetch_gmail_extras_oldest_first(self):
-        for raw in fixtures().values():
+        mails = fixtures()
+        for raw in mails.values():
             self.srv.deliver(raw)
         self.srv.main.msgs[0].labels.append("Trips")
         s = self.connect()
         got = list(s.fetch_since(s.sync_folders()[0], None))
-        self.assertEqual([r.uid for r in got], [1, 2, 3, 4, 5])
+        self.assertEqual([r.uid for r in got], list(range(1, len(mails) + 1)))
         self.assertEqual(got[0].gmail_labels, ("\\Inbox", "Trips"))
         self.assertTrue(got[0].gmail_thread_id)
         self.assertEqual(got[4].rfc822, self.srv.main.msgs[4].data)

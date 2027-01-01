@@ -99,6 +99,11 @@ def home_zone(env=os.environ) -> dt.tzinfo:
 ZONE = home_zone()
 
 
+def home_zone_name() -> str:
+    """The name of the household's zone, as calendars write it."""
+    return getattr(ZONE, "key", "UTC")
+
+
 def when(d: dt.datetime, zone: dt.tzinfo | None = None) -> str:
     """A time in the household's zone, with the zone named: "now" and every
     message date in one clock, so "by Friday" and "today" mean the same to

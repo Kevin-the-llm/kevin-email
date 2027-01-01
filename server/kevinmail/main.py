@@ -27,6 +27,8 @@ Settings, all from the environment:
   KEVINMAIL_INBOX_URL    optional; Kevin's inbox, which makes memories and reminders of
                          mail for each person who turned that on
   KEVINMAIL_INBOX_SECRET the secret that Kevin's services share, needed with the URL
+  KEVINMAIL_CALENDAR_WEB_URL  optional; where a browser opens Kevin Calendar, for
+                         "Add to calendar" on mail with a booking
   KEVINMAIL_SENDER_LOGOS off = no brand logos in notifications (default on;
                          the service then asks DNS and mark authorities)
   KEVINMAIL_FAKES        1 = run on fakes (never in production)
@@ -49,8 +51,10 @@ from .api.events import MemoryEventBus
 from .api.prom import REGISTRY, LabelDictMeter
 from .api.server import Parts, make_api, make_metrics
 from .api.uploads import Uploads
+from .bookings.finder import BookingFinder
 from .debug_reports import DebugReports
 from .interfaces import ProviderError
+from .kevin.prompts import home_zone_name
 from .logjson import log
 from .logos.service import SenderLogos
 from .memory.feed import MemoryFeed
@@ -129,13 +133,25 @@ def comma_set(text: str) -> frozenset:
     return frozenset(words)
 
 
+def calendar_address(env) -> str | None:
+    """Where a browser opens Kevin Calendar, or None at a home without one."""
+    address = env.get("KEVINMAIL_CALENDAR_WEB_URL", "").strip().rstrip("/")
+    if not address:
+        return None
+    if not address.startswith("https://"):
+        raise SystemExit("KEVINMAIL_CALENDAR_WEB_URL must start with https://.")
+    return address
+
+
 def base_parts(env, auth, store, mailbox, kevin_part, bus, uploads) -> Parts:
     """Parts with the settings both modes share."""
     return Parts(store=store, mailbox=mailbox, kevin=kevin_part, auth=auth,
                  bus=bus, uploads=uploads,
                  vpn_nets=parse_nets(env.get("KEVINMAIL_VPN_NETS", DEFAULT_VPN_NETS)),
                  authserv_ids=comma_set("mx.google.com," + env.get("KEVINMAIL_TRUSTED_AUTHSERV", "")),
-                 mail_host_allow=comma_set(env.get("KEVINMAIL_HOST_ALLOWLIST", "")))
+                 mail_host_allow=comma_set(env.get("KEVINMAIL_HOST_ALLOWLIST", "")),
+                 calendar_address=calendar_address(env),
+                 bookings=BookingFinder(store, kevin_part, home_zone_name()))
 
 
 def build_fake_service(env) -> Service:
