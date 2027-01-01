@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.21.1](https://github.com/Kevin-the-llm/kevin-email/compare/v0.21.0...v0.21.1) (2027-01-01)
+
+
+### Bug Fixes
+
+* open the email when its notification is tapped, and attach files with the paperclip ([#119](https://github.com/Kevin-the-llm/kevin-email/issues/119)) ([cd98832](https://github.com/Kevin-the-llm/kevin-email/commit/cd98832d24613197403969012df9ccb5a8919342))
+
 ## [0.21.0](https://github.com/Kevin-the-llm/kevin-email/compare/v0.20.0...v0.21.0) (2027-01-01)
 
 
