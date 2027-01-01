@@ -135,7 +135,7 @@ abstract class MailApi {
   /// Today's briefing, or null when none has been made yet (the 404).
   Future<Briefing?> briefing();
 
-  /// Ask your inbox (phase 2). Throws [NotBuiltYet] until then.
+  /// Ask your inbox. Throws [NotBuiltYet] on a server older than this.
   Future<AskAnswer> ask(String question, {String? account});
 
   /// Sends the app's own debug log (never mail) to the server, which asks
