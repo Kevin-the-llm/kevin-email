@@ -7,6 +7,7 @@ import '../data/mail_api.dart';
 import '../data/models.dart';
 import 'attachments.dart';
 import 'look.dart';
+import 'outgoing_files.dart';
 import 'recipient_suggestions.dart';
 import 'report.dart';
 import 'widgets.dart';
@@ -29,6 +30,8 @@ class ComposeSeed {
     this.threadId,
     this.draftId,
     this.greet = false,
+    this.files = const [],
+    this.isShared = false,
   });
 
   final String? accountId, inReplyTo, threadId;
@@ -48,6 +51,13 @@ class ComposeSeed {
 
   /// Wrap [body] in "Hi Dana," and the sender's name, as a reply would.
   final bool greet;
+
+  /// Files to attach, which home does not have yet.
+  final List<FileToAttach> files;
+
+  /// Another app shared this, so closing keeps it in Drafts even when the
+  /// person typed nothing.
+  final bool isShared;
 
   bool get isReply => inReplyTo != null;
 
@@ -177,10 +187,11 @@ class _ComposeScreenState extends State<ComposeScreen> {
   }
 
   /// Closes this screen if it is still open. A second pop would close the
-  /// Inbox too, and leave a black screen.
+  /// Inbox too, and leave a black screen. Gives what became of the email to
+  /// whoever opened this.
   void _leave() {
     if (!mounted || ModalRoute.of(context)?.isCurrent != true) return;
-    Navigator.of(context).pop();
+    Navigator.of(context).pop(key.currentState?.ending ?? '');
   }
 
   @override
@@ -242,6 +253,12 @@ class ComposeEditorState extends State<ComposeEditor> {
   List<Fix>? _fixes;
   bool _kevinWorking = false, _sending = false, _deleting = false, _helpOpen = false, _dirty = false;
 
+  late final OutgoingFiles _files;
+
+  /// What became of the email, in words for the person. Empty when it was
+  /// neither sent nor saved.
+  String ending = '';
+
   /// What Kevin last wrote into the draft, for a report.
   String? _kevinWrote;
 
@@ -258,8 +275,11 @@ class ComposeEditorState extends State<ComposeEditor> {
     for (final c in [_body, _subject, _toInput]) {
       c.addListener(() => _dirty = true);
     }
+    _dirty = widget.seed.isShared;
+    _files = OutgoingFiles(widget.api, widget.seed.files)..addListener(_onFilesChange);
     _helpOpen = !widget.compact;
     _loadMe();
+    _uploadFiles();
   }
 
   @override
@@ -267,7 +287,23 @@ class ComposeEditorState extends State<ComposeEditor> {
     for (final c in [_body, _subject, _toInput, _prompt]) {
       c.dispose();
     }
+    _files.dispose();
     super.dispose();
+  }
+
+  void _onFilesChange() => setState(() {});
+
+  /// Sends the files home. Each row shows how its own file is doing.
+  Future<void> _uploadFiles() => guarded(context, _files.upload);
+
+  void _retryFile(OutgoingFile file) {
+    _files.retry(file);
+    _uploadFiles();
+  }
+
+  void _removeFile(OutgoingFile file) {
+    _dirty = true;
+    _files.remove(file);
   }
 
   Future<void> _loadMe() async {
@@ -327,6 +363,7 @@ class ComposeEditorState extends State<ComposeEditor> {
     bodyText: _fullText(),
     inReplyTo: widget.seed.inReplyTo,
     forwardOf: _forwardOf,
+    uploads: _files.uploadIds,
     draftId: _draftId,
   );
 
@@ -344,8 +381,14 @@ class ComposeEditorState extends State<ComposeEditor> {
     if (!mounted) return true;
     _addTyped();
     // A draft that is saved already is saved again, also when it is empty now.
-    final empty = _draftId == null && _body.text.trim().isEmpty && _subject.text.trim() == widget.seed.subject.trim();
+    final empty =
+        _draftId == null &&
+        _body.text.trim().isEmpty &&
+        _subject.text.trim() == widget.seed.subject.trim() &&
+        _files.all.isEmpty;
     if (!_dirty || empty) return true;
+    await _waitForFiles();
+    if (!mounted) return true;
     Draft? saved;
     var signedOut = false;
     if (_accountId != null) {
@@ -365,8 +408,27 @@ class ComposeEditorState extends State<ComposeEditor> {
     // Saving replaced the draft that held the files.
     if (widget.seed.draftId != null && _forwardOf != null) _forwardOf = saved.id;
     _dirty = false;
-    say(context, 'Saved to Drafts');
+    _end(_savedWords());
     return true;
+  }
+
+  /// Keeps and shows what became of the email.
+  void _end(String words) {
+    ending = words;
+    say(context, words);
+  }
+
+  String _savedWords() {
+    final missing = _files.notAttached;
+    if (missing.isEmpty) return 'Saved to Drafts';
+    return 'Saved to Drafts without ${missing.map((file) => file.name).join(', ')}';
+  }
+
+  /// Waits until every file is home or has failed.
+  Future<void> _waitForFiles() async {
+    if (!_files.isUploading) return;
+    say(context, 'Attaching the files first…');
+    await _uploadFiles();
   }
 
   /// The draft could not be saved: true when the person gives it up.
@@ -446,7 +508,7 @@ class ComposeEditorState extends State<ComposeEditor> {
       return;
     }
     _dirty = false;
-    say(context, 'Draft deleted');
+    _end('Draft deleted');
     widget.onSent?.call();
   }
 
@@ -461,12 +523,20 @@ class ComposeEditorState extends State<ComposeEditor> {
       return;
     }
     setState(() => _sending = true);
+    await _waitForFiles();
+    if (!mounted) return;
+    final missing = _files.notAttached.firstOrNull;
+    if (missing != null) {
+      setState(() => _sending = false);
+      say(context, '${missing.name} is not attached. Try it again or remove it first.');
+      return;
+    }
     final id = await guarded(context, () => widget.api.send(_outgoing()));
     if (!mounted) return;
     setState(() => _sending = false);
     if (id == null) return;
     _dirty = false;
-    say(context, 'Sent');
+    _end('Sent');
     if (widget.onSent != null) {
       widget.onSent!();
     } else {
@@ -606,6 +676,8 @@ class ComposeEditorState extends State<ComposeEditor> {
               children: [
                 _headers(),
                 Padding(padding: const EdgeInsets.fromLTRB(16, 12, 16, 12), child: _editor(minLines: 8)),
+                for (final file in _files.all)
+                  OutgoingFileRow(file: file, onRetry: () => _retryFile(file), onRemove: () => _removeFile(file)),
                 _forwarded(),
               ],
             ),

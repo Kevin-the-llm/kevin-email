@@ -20,7 +20,7 @@ class MainActivity : FlutterActivity() {
         super.onCreate(savedInstanceState)
         MailEngine.bridge?.activity = this
         // After a restore, or from the list of recent apps, the intent is the
-        // old one: don't open the same thread again.
+        // old one: don't open the same thread or share again.
         val fresh = savedInstanceState == null &&
             (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) == 0
         if (fresh) openFrom(intent)
@@ -53,7 +53,13 @@ class MainActivity : FlutterActivity() {
     }
 
     private fun openFrom(intent: Intent?) {
-        if (intent == null || !Notifier.fromUs(this, intent)) return
+        if (intent == null) return
+        val shared = SharedItem.from(intent, packageName)
+        if (shared != null) {
+            MailEngine.bridge?.share(shared)
+            return
+        }
+        if (!Notifier.fromUs(this, intent)) return
         val thread = intent.getStringExtra(Notifier.EXTRA_THREAD) ?: return
         MailEngine.bridge?.openThread(thread)
     }

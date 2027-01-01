@@ -7,6 +7,7 @@
 // httpOnly cookie of the mail host that no script can read.
 import 'dart:async';
 import 'dart:js_interop';
+import 'dart:typed_data';
 
 import 'package:web/web.dart' as web;
 
@@ -19,14 +20,18 @@ class WebHomeHttp implements HomeHttp {
   bool get platformCookies => true;
 
   web.RequestInit _init(String method, Map<String, String> headers,
-      String? body, web.AbortController abort) {
+      web.AbortController abort, {String? body, Uint8List? file}) {
     final h = web.Headers();
     headers.forEach((k, v) => h.set(k, v));
-    if (body != null) h.set('Content-Type', 'application/json');
+    if (body != null) {
+      h.set('Content-Type', 'application/json');
+    } else if (file != null) {
+      h.set('Content-Type', 'application/octet-stream');
+    }
     return web.RequestInit(
       method: method,
       headers: h,
-      body: body?.toJS,
+      body: body?.toJS ?? file?.toJS,
       // Same origin only: cookies go to the mail host and nowhere else.
       credentials: 'same-origin',
       redirect: 'error',
@@ -40,6 +45,7 @@ class WebHomeHttp implements HomeHttp {
     Uri url, {
     Map<String, String> headers = const {},
     String? body,
+    Uint8List? file,
     Duration timeout = const Duration(seconds: 30),
   }) async {
     final abort = web.AbortController();
@@ -50,7 +56,7 @@ class WebHomeHttp implements HomeHttp {
     });
     try {
       final res = await web.window
-          .fetch(url.toString().toJS, _init(method, headers, body, abort))
+          .fetch(url.toString().toJS, _init(method, headers, abort, body: body, file: file))
           .toDart;
       final text = (await res.text().toDart).toDart;
       return HomeResponse(res.status, text);
@@ -75,7 +81,7 @@ class WebHomeHttp implements HomeHttp {
     final web.Response res;
     try {
       res = await web.window
-          .fetch(url.toString().toJS, _init('GET', headers, null, abort))
+          .fetch(url.toString().toJS, _init('GET', headers, abort))
           .toDart;
     } catch (_) {
       throw const NotHome();

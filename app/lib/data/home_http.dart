@@ -12,6 +12,7 @@
 // Errors carry no server words: a refused connection and a timeout are
 // [NotHome], and a wrong certificate is [UntrustedServer], also a NotHome.
 import 'dart:async';
+import 'dart:typed_data';
 
 import 'home_http_io.dart' if (dart.library.js_interop) 'home_http_web.dart'
     as impl;
@@ -61,12 +62,14 @@ class HomeStream {
 }
 
 abstract class HomeHttp {
-  /// One request. [body] is sent as JSON when it is not null.
+  /// One request. [body] is sent as JSON when it is not null, else [file] as
+  /// plain bytes.
   Future<HomeResponse> send(
     String method,
     Uri url, {
     Map<String, String> headers = const {},
     String? body,
+    Uint8List? file,
     Duration timeout = const Duration(seconds: 30),
   });
 
