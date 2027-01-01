@@ -128,6 +128,12 @@ abstract class MailApi {
   /// Today's briefing, or null when none has been made yet (the 404).
   Future<Briefing?> briefing();
 
+  /// Sent mail that nobody answered, newest first. Empty from an older server.
+  Future<List<Nudge>> nudges();
+
+  /// Takes a nudge away for good.
+  Future<void> dismissNudge(String messageId);
+
   /// Ask your inbox (phase 2). Throws [NotBuiltYet] until then.
   Future<AskAnswer> ask(String question, {String? account});
 

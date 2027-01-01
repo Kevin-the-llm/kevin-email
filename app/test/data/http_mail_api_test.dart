@@ -190,6 +190,10 @@ void main() {
     expect(await api.briefing(), isNull);
   });
 
+  test('an older server has no nudges', () async {
+    expect(await api.nudges(), isEmpty);
+  });
+
   test('search sends only the filters given', () async {
     http.on('/v1/search', (_) => HomeResponse(200, example('SearchPage')));
     await api.search('cabin', after: DateTime(2026, 1, 2), hasAttachment: true);

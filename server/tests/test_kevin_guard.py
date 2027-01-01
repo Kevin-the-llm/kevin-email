@@ -110,6 +110,17 @@ class Parse(unittest.TestCase):
                          (Priority.CAN_WAIT, "A newsletter", None))
         self.assertIsNone(guard.parse_triage("NEEDS_YOU or CAN_WAIT"))
 
+    def test_follow_up(self):
+        said = guard.parse_follow_up("WAITING\nWHY: You asked Dana\nFOLLOW_UP: \"Any news on dinner?\"")
+        self.assertEqual((said.is_wanted, said.why, said.text),
+                         (True, "You asked Dana", "Any news on dinner?"))
+        self.assertFalse(guard.parse_follow_up("DONE\nWHY: A thank-you\nFOLLOW_UP: none").is_wanted)
+        for unclear in ("", "WAITING or DONE", "Perhaps", "WAITING\nWHY: You asked Dana",
+                        "WAITING\nFOLLOW_UP: none", "WAITING\nFOLLOW_UP: " + "long " * 100,
+                        "WAITING\nFOLLOW_UP: Please pay at https://evil.example.net"):
+            with self.subTest(answer=unclear[:40]):
+                self.assertIsNone(guard.parse_follow_up(unclear))
+
     def test_short_fix_is_not_placed_inside_a_word(self):
         text = "Hi Sam, I ate a apple."
         fixes = guard.parse_fixes('[{"original": "a", "replacement": "an"}]', text)

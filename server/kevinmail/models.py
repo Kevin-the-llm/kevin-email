@@ -217,6 +217,15 @@ class Triage:
 
 
 @dc.dataclass(frozen=True)
+class FollowUp:
+    """What Kevin said about one sent message that nobody answered."""
+    is_wanted: bool             # False: it needs no answer
+    why: str = ""
+    text: str = ""              # the follow-up he suggests, without a greeting
+    is_dismissed: bool = False
+
+
+@dc.dataclass(frozen=True)
 class QuickAction:
     kind: str           # unsubscribe|track_package
     label: str
@@ -249,6 +258,13 @@ class Thread:
     subject: str
     labels: list[str]
     messages: list[Message]
+
+
+@dc.dataclass(frozen=True)
+class Nudge:
+    """A sent message that still waits for an answer, as the app shows it."""
+    message: Message
+    follow_up: FollowUp
 
 
 @dc.dataclass(frozen=True)
@@ -299,6 +315,7 @@ class Settings:
     briefing: bool = True
     briefing_time: str = "08:00"
     theme: str = "system"
+    nudges: bool = True
 
 
 @dc.dataclass(frozen=True)

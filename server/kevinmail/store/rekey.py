@@ -48,6 +48,7 @@ def rekey(old: SqliteStore, new_path: str, new_keys: Keyring,
         _copy_marks_and_triage(old, new)
         _copy_contacts_and_settings(old, new, owner_moves)
         _copy_memory_queue(old, new, owner_moves)
+        _copy_follow_ups(old, new, owner_moves)
     except BaseException:
         new.close()
         os.remove(new_path)
@@ -131,6 +132,14 @@ def _copy_memory_queue(old: SqliteStore, new: SqliteStore, owner_moves: dict) ->
     """What still has to go to Kevin's inbox, in the same order."""
     for owner_id, message_id, change in old.memory_queue():
         new.queue_for_memory(owner_moves.get(owner_id, owner_id), message_id, change)
+
+
+def _copy_follow_ups(old: SqliteStore, new: SqliteStore, owner_moves: dict) -> None:
+    """What Kevin said about unanswered mail, and what the person dismissed."""
+    for row in old._rows("SELECT owner_id, message_id FROM follow_ups"):
+        owner_id, message_id = row["owner_id"], row["message_id"]
+        follow_up = old.follow_up(owner_id, message_id)
+        new.save_follow_up(owner_moves.get(owner_id, owner_id), message_id, follow_up)
 
 
 def main(argv: list[str]) -> int:

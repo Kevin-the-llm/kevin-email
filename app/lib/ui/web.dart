@@ -283,6 +283,7 @@ class _WebLayoutState extends State<WebLayout> {
       view: _view,
       selectedId: _threadId,
       onOpen: _openFromList,
+      onCompose: _compose,
       header: Padding(
         padding: const EdgeInsets.fromLTRB(12, 16, 12, 0),
         child: Semantics(

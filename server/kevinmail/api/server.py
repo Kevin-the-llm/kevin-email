@@ -94,6 +94,8 @@ class Parts:
     debug_reports: object | None = None
     # memory.feed.MemoryFeed, or None on a home server without Kevin's inbox.
     memory: object | None = None
+    # nudges.Nudges, or None in fakes mode.
+    nudges: object | None = None
 
 
 class Reply(Exception):
@@ -137,6 +139,8 @@ ROUTES: list[tuple[str, str, str]] = [
     ("POST", "/v1/kevin/proofread", "kevin_proofread"),
     ("POST", "/v1/kevin/ask", "kevin_ask"),
     ("GET", "/v1/briefing", "briefing"),
+    ("GET", "/v1/nudges", "nudges"),
+    ("DELETE", "/v1/nudges/{messageId}", "dismiss_nudge"),
     ("POST", "/v1/debug-reports", "send_debug_report"),
     ("GET", "/v1/debug-reports", "debug_reports"),
     ("GET", "/v1/kevin/memory", "get_memory"),
@@ -864,6 +868,18 @@ class Api(http.server.BaseHTTPRequestHandler):
         if briefing is None:
             raise Reply(404, "No briefing yet.")
         self._json(200, convert.briefing(briefing))
+
+    def h_nudges(self):
+        found = []
+        if self.parts.nudges is not None:
+            found = self.parts.nudges.open_nudges(self.owner.id)
+        self._json(200, {"nudges": [convert.nudge(n) for n in found]})
+
+    def h_dismiss_nudge(self, messageId):
+        if self.parts.nudges is None:
+            raise i.NotFound(messageId)
+        self.parts.nudges.dismiss(self.owner.id, messageId)
+        self._json(204, None)
 
     def h_send_debug_report(self):
         """Keeps the app's log, then asks Kevin what went wrong. The report

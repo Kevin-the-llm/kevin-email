@@ -291,8 +291,12 @@ class Settings {
     required this.briefing,
     required this.briefingTime,
     required this.theme,
+    this.nudges,
   });
   final bool backgroundReading, briefing;
+
+  /// Point out sent mail that nobody answered. Null from a server that can't.
+  final bool? nudges;
   final String spamLevel, phishingLevel; // off | relaxed | normal | strict
   final String briefingTime; // "08:00"
   final String theme; // system | light | dark
@@ -304,6 +308,7 @@ class Settings {
         briefing: j['briefing'] as bool,
         briefingTime: j['briefing_time'] as String,
         theme: j['theme'] as String,
+        nudges: j['nudges'] as bool?,
       );
 
   /// A server older than spam levels sends only the on/off switch.
@@ -330,6 +335,7 @@ class Settings {
         'briefing': briefing,
         'briefing_time': briefingTime,
         'theme': theme,
+        'nudges': ?nudges,
       };
 }
 
@@ -581,6 +587,32 @@ class Briefing {
         needsYou: j['needs_you'] as int,
         canWait: j['can_wait'] as int,
         spam: j['spam'] as int,
+      );
+}
+
+/// Mail the person sent that nobody answered, with Kevin's follow-up.
+class Nudge {
+  const Nudge({
+    required this.messageId,
+    required this.threadId,
+    required this.subject,
+    required this.to,
+    required this.sentAt,
+    required this.why,
+    required this.text,
+  });
+  final String messageId, threadId, subject, why, text;
+  final List<Address> to;
+  final DateTime sentAt;
+
+  factory Nudge.fromJson(Map<String, dynamic> j) => Nudge(
+        messageId: j['message_id'] as String,
+        threadId: j['thread_id'] as String,
+        subject: j['subject'] as String,
+        to: [for (final person in j['to'] as List) Address.fromJson(person as Map<String, dynamic>)],
+        sentAt: _date(j['sent_at']),
+        why: j['why'] as String,
+        text: j['text'] as String,
       );
 }
 

@@ -23,7 +23,7 @@ sys.path.insert(0, ROOT)
 from kevinmail import interfaces  # noqa: E402
 from kevinmail.fakes import fake_account  # noqa: E402
 from kevinmail.models import (  # noqa: E402
-    Address, Attachment, Folder, KevinMark, Message, Priority, RawMessage, Settings,
+    Address, Attachment, Folder, FollowUp, KevinMark, Message, Priority, RawMessage, Settings,
     Signal, SyncState, Triage, Verdict,
 )
 from kevinmail.store import BadCursor, Keyring, SqliteStore, StoreKeyError, snippet  # noqa: E402
@@ -148,6 +148,53 @@ class MemoryQueueTest(Base):
         self.store.leave_memory_queue("m1", "new")
         self.store.leave_memory_queue("m2", "new")
         self.assertEqual(self.store.memory_queue(), [(ALEX, "m1", "deleted")])
+
+
+class UnansweredTest(Base):
+    FROM = dt.datetime(2026, 12, 1, tzinfo=dt.timezone.utc)
+    UNTIL = dt.datetime(2026, 12, 10, tzinfo=dt.timezone.utc)
+
+    def send(self, msgid, day, labels=("\\Sent",), **fields):
+        raw = make("dinner", "Can you take Saturday?", msgid, frm="alex@example.com",
+                   to="dana@example.com", date="%02d Dec 2026 09:00:00 +0000" % day, **fields)
+        return self.add(raw, labels=list(labels))
+
+    def unanswered(self, owner_id=ALEX):
+        return [m.id for m in self.store.unanswered(owner_id, self.FROM, self.UNTIL)]
+
+    def test_sent_mail_that_is_still_the_last_word(self):
+        waiting = self.send("q1@example.com", 5)
+        self.send("q2@example.com", 6)
+        self.add(make("Re: dinner", "Yes", "a2@example.com", irt="q2@example.com",
+                      date="07 Dec 2026 09:00:00 +0000"), labels=["\\Inbox"])
+        self.send("late@example.com", 20)
+        self.add(make("hello", "From Dana", "in@example.com"), labels=["\\Inbox"])
+        self.assertEqual(self.unanswered(), [waiting.id])
+        self.assertEqual(self.unanswered(SAM), [])
+
+    def test_a_draft_or_a_deleted_reply_is_no_answer(self):
+        waiting = self.send("q1@example.com", 5)
+        self.send("d1@example.com", 6, labels=["\\Draft"], irt="q1@example.com")
+        self.add(make("Re: dinner", "Yes", "a1@example.com", irt="q1@example.com",
+                      date="07 Dec 2026 09:00:00 +0000"), labels=["\\Trash"])
+        self.assertEqual(self.unanswered(), [waiting.id])
+
+    def test_follow_ups_are_sealed_scoped_and_go_with_the_message(self):
+        sent = self.send("q1@example.com", 5)
+        wanted = FollowUp(True, "You asked Dana", "Did you decide on Saturday?")
+        self.store.save_follow_up(ALEX, sent.id, wanted)
+        self.assertEqual(self.store.follow_up(ALEX, sent.id), wanted)
+        self.assertIsNone(self.store.follow_up(SAM, sent.id))
+        for name in ("save_follow_up", "dismiss_follow_up"):
+            args = (wanted,) if name == "save_follow_up" else ()
+            with self.subTest(name=name), self.assertRaises(interfaces.NotFound):
+                getattr(self.store, name)(SAM, sent.id, *args)
+        stored = self.store._row("SELECT data FROM follow_ups")["data"]
+        self.assertNotIn(b"Saturday", stored)
+        self.store.dismiss_follow_up(ALEX, sent.id)
+        self.assertTrue(self.store.follow_up(ALEX, sent.id).is_dismissed)
+        self.store.remove_message("a_j", sent.id)
+        self.assertIsNone(self.store._row("SELECT 1 FROM follow_ups"))
 
 
 class SendsTest(Base):
@@ -748,6 +795,8 @@ class SecurityReviewTest(Base):
         self.store.set_sender_images(ALEX, "dana@example.com", True)
         self.store.save_sync_state(SyncState("a_j", "INBOX", 3, 9))
         self.store.save_settings(ALEX, Settings(briefing_time="06:00"))
+        follow_up = FollowUp(True, "asked", "Any news?", is_dismissed=True)
+        self.store.save_follow_up(ALEX, m.id, follow_up)
         new_key = os.urandom(32)
         out = os.path.join(self.dir.name, "new.db")
         rekey(self.store, out, Keyring(new_key))
@@ -765,6 +814,7 @@ class SecurityReviewTest(Base):
             self.assertTrue(new.is_known_sender(ALEX, "dana@example.com"))
             self.assertTrue(new.sender_images_allowed(ALEX, "dana@example.com"))
             self.assertEqual(new.settings(ALEX).briefing_time, "06:00")
+            self.assertEqual(new.follow_up(ALEX, m.id), follow_up)
         finally:
             new.close()
 

@@ -125,6 +125,11 @@ MIGRATIONS = [
                         state TEXT NOT NULL, message_id TEXT, thread_id TEXT,
                         at INTEGER NOT NULL, PRIMARY KEY (owner_id, key));
     """,
+    # 5 -> 6: what Kevin said about sent mail that nobody answered (nudges.py).
+    """
+    CREATE TABLE follow_ups (message_id TEXT PRIMARY KEY, owner_id TEXT NOT NULL,
+                             data BLOB NOT NULL);
+    """,
 ]
 
 VERSION = len(MIGRATIONS)

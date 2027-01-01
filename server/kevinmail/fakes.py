@@ -17,7 +17,7 @@ import threading
 
 from .interfaces import KevinBusy, LoginFailed, NotFound
 from .models import (
-    KEVIN_SPAM_LABEL, Account, Event, Folder, KevinMark, Owner, Page, Priority, ProviderKind,
+    KEVIN_SPAM_LABEL, Account, Event, Folder, FollowUp, KevinMark, Owner, Page, Priority, ProviderKind,
     RawMessage, SafetyReport, Settings, Thread, ThreadSummary, Triage, Verdict,
 )
 
@@ -48,6 +48,7 @@ class FakeStore:
         self._settings: dict[str, Settings] = {}
         self._memory_queue: dict[str, tuple[str, str]] = {}
         self._sends: dict[tuple[str, str], dict] = {}
+        self._follow_ups: dict[tuple[str, str], FollowUp] = {}
 
     # accounts
     def add_account(self, account, password):
@@ -303,6 +304,36 @@ class FakeStore:
     def save_settings(self, owner_id, settings):
         self._settings[owner_id] = settings
 
+    # sent mail that nobody answered
+    def unanswered(self, owner_id, sent_after, sent_before):
+        found = []
+        for message in self._messages.values():
+            is_own = self._accounts[message.account_id].owner_id == owner_id
+            if is_own and "sent" in message.labels and sent_after <= message.date <= sent_before:
+                if self._newest_in_conversation(owner_id, message.thread_id) is message:
+                    found.append(message)
+        return sorted(found, key=lambda message: message.date, reverse=True)
+
+    def _newest_in_conversation(self, owner_id, thread_id):
+        newest = None
+        for message in self._thread_messages(owner_id, thread_id):
+            if not {"drafts", "trash", "spam"} & set(message.labels):
+                newest = message
+        return newest
+
+    def follow_up(self, owner_id, message_id):
+        return self._follow_ups.get((owner_id, message_id))
+
+    def save_follow_up(self, owner_id, message_id, follow_up):
+        self._owned(owner_id, message_id)
+        self._follow_ups[(owner_id, message_id)] = follow_up
+
+    def dismiss_follow_up(self, owner_id, message_id):
+        if (owner_id, message_id) not in self._follow_ups:
+            raise NotFound(message_id)
+        found = self._follow_ups[(owner_id, message_id)]
+        self._follow_ups[(owner_id, message_id)] = dc.replace(found, is_dismissed=True)
+
     # sends that came with an Idempotency-Key
     def start_send(self, owner_id, key):
         if (owner_id, key) in self._sends:
@@ -429,6 +460,10 @@ class FakeKevin:
     def triage(self, owner_id, thread):
         self._check()
         return Triage(Priority.CAN_WAIT)
+
+    def follow_up(self, owner_id, thread):
+        self._check()
+        return FollowUp(True, "You asked a question", "Did you get a chance to look at this?")
 
     def brief(self, threads):
         self._check()

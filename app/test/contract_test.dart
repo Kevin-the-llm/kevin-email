@@ -46,6 +46,12 @@ void main() {
     expect(Fix.fromJson(example('Fix')).replacement, 'have');
   });
 
+  test('NudgeList', () {
+    final nudge = Nudge.fromJson((example('NudgeList')['nudges'] as List).single as Map<String, dynamic>);
+    expect(nudge.to.single.email, 'sam@example.com');
+    expect(nudge.sentAt, DateTime.utc(2026, 11, 30, 15));
+  });
+
   test('an unknown verdict reads as none', () {
     expect(KevinMark.fromJson({'verdict': 'scam_v2'}).verdict, Verdict.none);
   });
@@ -86,7 +92,7 @@ void main() {
       'ThreadPage.json', 'Thread.json', 'Event.json', 'Settings.json',
       'Connection.json', 'KevinSummary.json', 'Me.json', 'Briefing.json',
       'SearchPage.json', 'Draft.json', 'Fix.json', 'DebugReport.json',
-      'KevinMemory.json', 'ContactList.json',
+      'KevinMemory.json', 'ContactList.json', 'NudgeList.json',
     });
   });
 }

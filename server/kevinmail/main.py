@@ -57,6 +57,7 @@ from .logos.service import SenderLogos
 from .memory.feed import MemoryFeed
 from .memory.inbox import Inbox
 from .metrics import METRICS
+from .nudges import Nudges
 from .providers.google import GoogleSignIn
 from .providers.google_contacts import GoogleContacts
 from .providers.imap import ImapProvider
@@ -246,8 +247,8 @@ def build_real_service(env) -> Service:
     mailbox = ImapMailbox(store, provider_for=provider_for, bus=bus,
                           uploads=upload_reader(uploads))
     memory_feed = build_memory_feed(env, store)
-    _safety, mail_kevin, new_mail = kevin.build(store, mailbox, bus, REGISTRY, env,
-                                                memory=memory_feed)
+    safety, mail_kevin, new_mail = kevin.build(store, mailbox, bus, REGISTRY, env,
+                                               memory=memory_feed)
     sync = SyncManager(store, provider_for=provider_for, hook=new_mail.hook, bus=bus,
                        metrics=meter, has_room=lambda: has_room_beside(store_path))
     parts = base_parts(env, auth, store, mailbox, mail_kevin, bus, uploads)
@@ -263,8 +264,11 @@ def build_real_service(env) -> Service:
     briefings = DailyBriefing(store, mail_kevin, new_mail.gpu, bus)
     parts.todays_briefing = briefings.todays
     briefings.start()
+    nudges = Nudges(store, safety, mail_kevin, new_mail.gpu, bus)
+    parts.nudges = nudges
+    nudges.start()
     service = Service(parts, collectors=[store.stats], sync=sync)
-    service.closers = [briefings.stop, new_mail.gpu.stop, mailbox.close, store.close]
+    service.closers = [briefings.stop, nudges.stop, new_mail.gpu.stop, mailbox.close, store.close]
     if memory_feed is not None:
         memory_feed.start()
         # Before the store closes, because the feed reads from it.
