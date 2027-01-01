@@ -301,6 +301,16 @@ class Settings:
     theme: str = "system"
 
 
+@dc.dataclass(frozen=True)
+class Briefing:
+    """The daily briefing: the mail of the last day, counted by thread."""
+    made_at: dt.datetime
+    text: str               # empty when Kevin could not write one
+    needs_you: int
+    can_wait: int
+    spam: int
+
+
 def _now() -> dt.datetime:
     return dt.datetime.now(dt.timezone.utc)
 

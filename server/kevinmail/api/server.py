@@ -33,8 +33,8 @@ from .. import interfaces as i
 from ..logjson import hid, log
 from ..memory import InboxDown, SharedLogin
 from ..models import (
-    Account, AccountStatus, Address, Event, KevinMark, KEVIN_SPAM_LABEL, Outgoing, Owner,
-    ProviderKind, Verdict,
+    Account, AccountStatus, Address, Briefing, Event, KevinMark, KEVIN_SPAM_LABEL, Outgoing,
+    Owner, ProviderKind, Verdict,
 )
 from ..providers.google import GoogleKey, GoogleSignIn
 from ..providers.google_contacts import GoogleContacts, merge_contacts
@@ -70,6 +70,7 @@ class Parts:
     on_account_removed: Callable[[Account], None] = lambda a: None
     # Told when an account's secret changed, so sync signs in with the new one.
     on_account_switched: Callable[[Account], None] = lambda a: None
+    todays_briefing: Callable[[str], Briefing | None] = lambda owner_id: None
     google: GoogleSignIn | None = None        # None: app passwords only
     google_contacts: GoogleContacts | None = None
     # Mail servers whose Authentication-Results we believe (sender_verified).
@@ -859,7 +860,10 @@ class Api(http.server.BaseHTTPRequestHandler):
         self._json(501, {"error": "Ask your inbox is coming later."})
 
     def h_briefing(self):
-        self._json(404, {"error": "No briefing yet."})
+        briefing = self.parts.todays_briefing(self.owner.id)
+        if briefing is None:
+            raise Reply(404, "No briefing yet.")
+        self._json(200, convert.briefing(briefing))
 
     def h_send_debug_report(self):
         """Keeps the app's log, then asks Kevin what went wrong. The report

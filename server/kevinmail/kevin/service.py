@@ -7,10 +7,10 @@ ahead of background work):
   write            Help me write: write, shorter, friendlier, more_formal
   proofread        fixes with character offsets, accepted one by one
 plus explain_crash, for the debug logs the app sends (not mail),
-and two background ones, called by the new-message hook (hook.py), which
-is already in the line:
-  screen           spam / phishing / ok, with the rules' signals
-  triage           needs you / can wait, for the For you view
+and three background ones, called from inside the line:
+  screen           spam / phishing / ok, with the rules' signals (hook.py)
+  triage           needs you / can wait, for the For you view (hook.py)
+  brief            a few words on what needs the person (briefing.py)
 
 Every message reaches a prompt only through Safety (its kevin_text) and
 prompts.mail_block. Every answer goes through guard.py. Kevin returns words
@@ -24,7 +24,8 @@ from typing import Callable
 
 from ..interfaces import KevinBusy, NotFound, Safety, Store
 from ..logjson import hid, log
-from ..models import KevinMark, Message, SafetyReport, Signal, Thread, Triage, Verdict
+from ..models import (KevinMark, Message, SafetyReport, Signal, Thread, ThreadSummary, Triage,
+                      Verdict)
 from ..safety.check import kevin_text as safety_kevin_text, rules_say_phishing
 from . import guard, prompts
 from .client import Transport
@@ -39,6 +40,9 @@ PROMPT_MAX = 2000
 DRAFT_MAX = 20000
 # How much of a debug log Kevin reads: its newest lines, where a crash is.
 CRASH_LOG_CHARS = 12000
+# The briefing names what comes first, so it need not see everything.
+BRIEFING_THREADS = 12
+BRIEFING_CHARS = 500
 TAP_TIMEOUT_S = 90
 BACKGROUND_TIMEOUT_S = 180
 
@@ -267,7 +271,7 @@ class MailKevin:
         allowed = guard.hosts_in("\n".join(report["lines"]))
         return self._ask("crash", prompt, lambda a: guard.parse_body(a, allowed, limit=2000) or None)
 
-    # ---- background (the hook calls these from inside the GPU line) -------------
+    # ---- background (called from inside the GPU line) ---------------------------
 
     def screen(self, owner_id: str, message: Message, report: SafetyReport,
                spam_level: str = "normal", phishing_level: str = "normal") -> KevinMark:
@@ -288,6 +292,24 @@ class MailKevin:
         prompt = prompts.fill("triage", now=self._now(), mail=self._thread_block(owner_id, thread))
         prio, why, todo = self._ask("triage", prompt, guard.parse_triage, tap=False)
         return Triage(prio, why, todo)
+
+    def brief(self, threads: list[ThreadSummary]) -> str:
+        """A few sentences on the threads that need the person, newest first."""
+        lines = [briefing_line(thread) for thread in threads[:BRIEFING_THREADS]]
+        prompt = prompts.fill("briefing", now=self._now(), mail="\n".join(lines))
+        return self._ask("briefing", prompt,
+                         lambda a: guard.parse_body(a, set(), BRIEFING_CHARS) or None, tap=False)
+
+
+def briefing_line(thread: ThreadSummary) -> str:
+    """One thread for the briefing prompt, fenced like a line of mail."""
+    sender = thread.participants[0] if thread.participants else None
+    parts = [prompts.one_line(sender.name or sender.email, 80) if sender else "unknown",
+             prompts.one_line(thread.subject, 160)]
+    if thread.triage is not None:
+        parts.append(prompts.one_line(thread.triage.why, 80))
+        parts.append(prompts.one_line(thread.triage.todo or "", 80))
+    return "| " + " / ".join(part for part in parts if part)
 
 
 def log_block(lines: list[str]) -> str:

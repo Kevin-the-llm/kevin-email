@@ -1,0 +1,7 @@
+$fence $now
+
+<mail>
+$mail
+</mail>
+
+Each line above is one email thread that came in since yesterday and needs something from $me. Write a short morning briefing for $me: at most 3 short sentences that say what to do first and who it is for, with any day, time or amount. Use small words. Talk to the reader as "you". No greeting, no list, no web addresses. Do not count the emails.
