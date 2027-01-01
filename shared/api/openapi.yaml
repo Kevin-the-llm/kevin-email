@@ -712,7 +712,7 @@ paths:
 
   /v1/briefing:
     get:
-      summary: Today's briefing at the top of For you (phase 2; 404 until the first one is made).
+      summary: Today's briefing at the top of For you (404 until it is made, or when it is switched off).
       responses:
         "200":
           description: The briefing.

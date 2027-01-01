@@ -22,7 +22,7 @@ from kevinmail.api.server import ROUTES
 from kevinmail import interfaces as i
 from kevinmail.bookings.booking import Booking
 from kevinmail.interfaces import KevinBusy, LoginFailed
-from kevinmail.models import Address, Event, KevinMark, ProviderKind, RawMessage, Verdict
+from kevinmail.models import Address, Briefing, Event, KevinMark, ProviderKind, RawMessage, Verdict
 from kevinmail.providers.google import GoogleKey
 
 
@@ -608,6 +608,14 @@ class KevinTest(ApiCase, unittest.TestCase):
         code, body, _, _ = self.call("GET", "/v1/briefing")
         self.assertEqual(code, 404)
         check(self, "/v1/briefing", "GET", 404, body)
+
+    def test_todays_briefing(self):
+        made_at = dt.datetime(2026, 12, 5, 14, tzinfo=dt.timezone.utc)
+        self.parts.todays_briefing = lambda owner_id: Briefing(made_at, "Answer Dana first.", 1, 4, 2)
+        code, body, _, _ = self.call("GET", "/v1/briefing")
+        self.assertEqual(code, 200)
+        check(self, "/v1/briefing", "GET", 200, body)
+        self.assertEqual((body["text"], body["needs_you"]), ("Answer Dana first.", 1))
 
 
 class BookingsTest(ApiCase, unittest.TestCase):

@@ -93,6 +93,17 @@ class OutgoingFiles extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Adds [sources], which wait for the next [upload].
+  void add(Iterable<FileToAttach> sources) {
+    all.addAll(sources.map(OutgoingFile.new));
+    notifyListeners();
+  }
+
+  void removeAll() {
+    all.clear();
+    notifyListeners();
+  }
+
   void remove(OutgoingFile file) {
     all.remove(file);
     notifyListeners();

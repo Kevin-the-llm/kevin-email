@@ -238,6 +238,9 @@ class Kevin(Protocol):
     def triage(self, owner_id: str, thread: Thread) -> Triage: ...
     def find_bookings(self, owner_id: str, message: Message, home_zone: str) -> list[Booking]:
         """Flights, stays, tables and tickets that the message's words tell of."""
+    def brief(self, threads: list[ThreadSummary]) -> str:
+        """A few sentences on the threads that need the person, for the daily
+        briefing."""
     def explain_crash(self, owner_id: str, report: dict) -> str:
         """What most likely went wrong, from a debug report the app sent
         (its log lines, never mail)."""

@@ -18,6 +18,7 @@ lines).
 | `crash.txt` | Debug logs the app sent | a few plain lines on what went wrong |
 | `screen.txt` | Spam and phishing (background) | `OK`, `SPAM` or `PHISHING`, then `WHY:` |
 | `triage.txt` | Needs you / Can wait (background) | `NEEDS_YOU` or `CAN_WAIT`, `WHY:`, `TODO:` |
+| `briefing.txt` | Daily briefing (background) | up to 3 sentences |
 | `mail-helper-system.txt` | The `mail-helper` entry's own prompt in LibreChat (the kevin-deploy chart puts it in `librechat.yaml`) | |
 
 Change a prompt, then run the eval set (`server/tests/eval_kevin.py`

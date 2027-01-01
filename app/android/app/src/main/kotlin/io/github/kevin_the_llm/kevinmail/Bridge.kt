@@ -36,6 +36,7 @@ class Bridge(private val context: Context, messenger: BinaryMessenger) :
     private val attachmentFiles = AttachmentFiles(context)
     private val phoneContacts = PhoneContacts(context)
     private val sharedFiles = SharedFiles(context)
+    val filePicker = FilePicker()
     val googleSignIn = GoogleSignIn(context)
 
     /** The screen, while it is open. Needed only to ask for permission. */
@@ -114,6 +115,7 @@ class Bridge(private val context: Context, messenger: BinaryMessenger) :
             "backgroundOff" -> { MailService.stop(context); result.success(null) }
             "takeOpenThread" -> { result.success(pendingThread); pendingThread = null }
             "takeShare" -> takeShare(result)
+            "pickFiles" -> pickFiles(result)
             "readShared" -> off(result, sharedIo) {
                 sharedFiles.read(Uri.parse(call.argument<String>("uri")!!), call.argument<Int>("maxBytes")!!)
             }
@@ -138,18 +140,12 @@ class Bridge(private val context: Context, messenger: BinaryMessenger) :
     }
 
     /**
-     * A tap on a notification: tell Dart. It is kept for takeOpenThread only
-     * until Dart says the screens have it, so a tap opens its thread once.
+     * A tap on the notification of [thread]. It waits for takeOpenThread,
+     * which Dart calls now, or once the person is signed in.
      */
     fun openThread(thread: String) {
         pendingThread = thread
-        channel.invokeMethod("openThread", thread, object : MethodChannel.Result {
-            override fun success(result: Any?) {
-                if (result == true && pendingThread == thread) pendingThread = null
-            }
-            override fun error(code: String, message: String?, details: Any?) {}
-            override fun notImplemented() {}
-        })
+        channel.invokeMethod("notificationTapped", null)
     }
 
     /**
@@ -176,6 +172,13 @@ class Bridge(private val context: Context, messenger: BinaryMessenger) :
                 "cc" to item.cc,
                 "files" to item.files.map { sharedFiles.describe(it) },
             )
+        }
+    }
+
+    /** Answers the files the person picks to attach, as takeShare describes them. */
+    private fun pickFiles(result: MethodChannel.Result) {
+        filePicker.ask(activity) { picked ->
+            off(result, sharedIo) { picked.map { sharedFiles.describe(it) } }
         }
     }
 
