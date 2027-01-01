@@ -602,8 +602,6 @@ class KevinTest(ApiCase, unittest.TestCase):
         self.assertEqual(self.call("POST", "/v1/kevin/summary", {"thread_id": "t_cabin"})[0], 503)
 
     def test_later_features(self):
-        code, _, _, _ = self.call("POST", "/v1/kevin/ask", {"question": "when is the cabin"})
-        self.assertEqual(code, 501)
         code, body, _, _ = self.call("GET", "/v1/briefing")
         self.assertEqual(code, 404)
         check(self, "/v1/briefing", "GET", 404, body)

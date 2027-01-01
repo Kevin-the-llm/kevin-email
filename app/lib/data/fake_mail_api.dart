@@ -790,8 +790,14 @@ class FakeMailApi implements MailApi {
   @override
   Future<AskAnswer> ask(String question, {String? account}) async {
     _check();
-    throw const NotBuiltYet();
+    askedQuestions.add(question);
+    if (kevinBusy) throw const KevinBusy();
+    final found = await search('cabin', account: account);
+    return AskAnswer(answer: 'You check in on Friday at 4 PM.', sources: [found.hits.first.ref]);
   }
+
+  /// The questions put to Kevin. Tests read them.
+  final askedQuestions = <String>[];
 
   /// Debug reports "sent" to the demo, newest last. Tests read them.
   final debugReports = <List<String>>[];

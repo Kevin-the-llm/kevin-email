@@ -17,6 +17,7 @@ What Kevin Email protects, from whom, and what it can't protect.
 | Anyone on the internet | Reach the service | Run it on your own network and VPN only. The chart has no public ingress unless you add one |
 | A hostile email | Make Kevin say or do something | Kevin's entry has no tools; mail is passed as data; the injection guard scores and strips hidden text first; Kevin's words only ever land in a draft the person sends |
 | A hostile email, when Kevin's memory is on | Plant a false memory or reminder | Off for each person until they turn it on. Only mail that passed its spam check goes to Kevin's inbox, without hidden text or links, and never mail that seems to give an AI orders. The inbox checks it again, Kevin reads it there without tools, and what he learns waits for the person's yes. Mail the person marks as spam or phishing is taken back |
+| A hostile email, when a person asks their inbox | Get into an answer, or steer Kevin's main chat, which has tools | Kevin picks the emails himself, so the bar is higher than for a summary. Mail marked spam or phishing, or that seems to give an AI orders, is never read, and mail nobody checked only when the rules find nothing odd and its sender isn't new. The Kevin that reads has no tools. The answer is short, without links, and lists its emails. The main chat never gets the emails. It can still hold a stranger's words, so nothing it leads to may be sent without the person's tap |
 | A phishing email | Get a person to click or reply | Rule checks plus Kevin's verdict; links and pictures off; the real address shown before any link opens. Each person picks how strict this is, and can turn it off: then new mail gets no phishing mark and only the real address before a link opens is left. Mail that seems to give an AI orders is still kept from Kevin |
 | A hostile invitation | Fill the calendar with fake events, or change a real one | Only mail that passed its spam check goes to Kevin Calendar. That adds an event by itself only from a sender the person has written to and whose mail server vouched for it, and changes one only when its organizer wrote. Others wait in the mail for the person's answer. Nothing is answered without a tap |
 | A tracking pixel | Learn when mail was opened, and from where | Remote images blocked by default. Show images fetches them through the home server, so the sender sees the home server's address, never the phone's or browser's. "Always show" only for a sender the mail server proved, never for spam or phishing |
@@ -49,6 +50,8 @@ gets an email's subject, its sender's name and a link, and only when the person 
 With `KEVINMAIL_SERVICE_SECRET` set, whoever holds that same secret can ask which
 mail needs a person. The answer has a count, up to three names and a few of Kevin's
 words, never a subject or the mail. Mail that may be a trick is left out.
+It can also ask a question about any person's mail, and gets Kevin's short answer with
+the subject, sender and date of the emails behind it. It can't read or send an email.
 
 With `KEVINMAIL_CALENDAR_URL` set, it also holds Kevin Calendar's secret for
 services. With it, it can read when people at home have plans, and put

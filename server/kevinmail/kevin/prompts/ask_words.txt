@@ -1,0 +1,5 @@
+$now
+
+$me has a question that an email may answer: <ask>$ask</ask>
+Which words would that email hold? Give up to 8 single words in one line, with commas between them. Take the words of the question that matter, names too, and add other words for the same thing. For "When does the plumber come?" that is: plumber, plumbing, pipe, repair, appointment, visit
+Leave out words that any email can hold, such as "when", "come" or "email". Use the language of the question. Give only the words.
