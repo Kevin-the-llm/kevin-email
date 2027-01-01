@@ -46,6 +46,10 @@ for the people whose mail it keeps. The same goes for Kevin Tasks with
 gets an email's subject, its sender's name and a link, and only when the person taps
 **Add to Kevin Tasks**.
 
+With `KEVINMAIL_SERVICE_SECRET` set, whoever holds that same secret can ask which
+mail needs a person. The answer has a count, up to three names and a few of Kevin's
+words, never a subject or the mail. Mail that may be a trick is left out.
+
 With `KEVINMAIL_CALENDAR_URL` set, it also holds Kevin Calendar's secret for
 services. With it, it can read when people at home have plans, and put
 invitations in their calendars.

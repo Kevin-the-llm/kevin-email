@@ -15,6 +15,7 @@ from typing import Callable
 from ..interfaces import EventBus, KevinBusy, Store
 from ..logjson import hid, log
 from ..models import Briefing, Event, Priority, ThreadSummary, Verdict
+from ..quick_actions import may_have_button
 from . import prompts
 from .gpu import GpuQueue
 from .service import is_quarantine_mark, utcnow
@@ -96,9 +97,17 @@ class DailyBriefing:
         log("briefing_made", owner=hid(owner_id))
         self.events.publish(Event("briefing.ready", owner_id))
 
-    def _write(self, owner_id: str) -> Briefing:
-        now = self.clock()
-        since = now - COVERS
+    def needs_you_now(self, owner_id: str) -> list[ThreadSummary]:
+        """The threads of the last day that need the person, for Kevin's morning
+        summary. None with the briefing switched off. Mail that may be a trick
+        is left out, because the summary shows a name without any warning."""
+        if not self._is_wanted(owner_id):
+            return []
+        needs_you, _can_wait = self._sort_inbox(owner_id, self.clock() - COVERS)
+        return [thread for thread in needs_you if may_have_button(thread.kevin)]
+
+    def _sort_inbox(self, owner_id: str, since: dt.datetime) -> tuple[list[ThreadSummary], int]:
+        """The threads that need the person, and how many can wait."""
         needs_you, can_wait = [], 0
         for thread in self._recent(owner_id, "inbox", since):
             if thread.kevin.verdict == Verdict.PHISHING or is_quarantine_mark(thread.kevin):
@@ -107,6 +116,12 @@ class DailyBriefing:
                 needs_you.append(thread)
             else:
                 can_wait += 1
+        return needs_you, can_wait
+
+    def _write(self, owner_id: str) -> Briefing:
+        now = self.clock()
+        since = now - COVERS
+        needs_you, can_wait = self._sort_inbox(owner_id, since)
         spam = len(self._recent(owner_id, "kevin_spam", since))
         return Briefing(now, self._words(needs_you), len(needs_you), can_wait, spam)
 
