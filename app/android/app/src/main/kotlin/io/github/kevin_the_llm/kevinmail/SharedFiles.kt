@@ -8,7 +8,7 @@ import android.webkit.MimeTypeMap
 import java.io.ByteArrayOutputStream
 import java.io.FileNotFoundException
 
-/** Reads the files that other apps share into a new email. */
+/** Reads the files for an email: those other apps share, and those the person picks. */
 class SharedFiles(private val context: Context) {
     /** The name to show and send, and the size in bytes when the other app says it. */
     fun describe(file: Uri): Map<String, Any?> {

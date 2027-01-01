@@ -9,6 +9,7 @@ import 'compose.dart';
 import 'debug_log.dart';
 import 'inbox.dart';
 import 'look.dart';
+import 'notification_receiver.dart';
 import 'search.dart';
 import 'settings.dart';
 import 'share_receiver.dart';
@@ -152,11 +153,14 @@ class _MailAppState extends State<MailApp> {
     if (_signedIn && widget.api != null) {
       return ShareReceiver(
         api: widget.api!,
-        child: MailHome(
+        child: NotificationReceiver(
           api: widget.api!,
-          onSettings: _applySettings,
-          onlyNeedsYou: widget.onlyNeedsYou,
-          onSignOut: widget.signOut,
+          child: MailHome(
+            api: widget.api!,
+            onSettings: _applySettings,
+            onlyNeedsYou: widget.onlyNeedsYou,
+            onSignOut: widget.signOut,
+          ),
         ),
       );
     }
