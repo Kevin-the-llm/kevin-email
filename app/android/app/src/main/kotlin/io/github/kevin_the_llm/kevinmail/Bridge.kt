@@ -19,6 +19,7 @@ import androidx.core.app.NotificationManagerCompat
 import io.flutter.plugin.common.BinaryMessenger
 import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
+import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 
 /** The line between Dart (lib/platform/) and Android. */
@@ -27,11 +28,14 @@ class Bridge(private val context: Context, messenger: BinaryMessenger) :
 
     private val main = Handler(Looper.getMainLooper())
     private val io = Executors.newSingleThreadExecutor()
+    /** For shared files: a slow cloud file must not hold up the vault. */
+    private val sharedIo = Executors.newSingleThreadExecutor()
     private val channel = MethodChannel(messenger, "io.github.kevin_the_llm.kevinmail/platform")
     private val vault = Vault(context)
     private val notifier = Notifier(context)
     private val attachmentFiles = AttachmentFiles(context)
     private val phoneContacts = PhoneContacts(context)
+    private val sharedFiles = SharedFiles(context)
     val googleSignIn = GoogleSignIn(context)
 
     /** The screen, while it is open. Needed only to ask for permission. */
@@ -39,6 +43,9 @@ class Bridge(private val context: Context, messenger: BinaryMessenger) :
 
     /** A thread opened from a notification that Dart has not taken yet. */
     private var pendingThread: String? = null
+
+    /** What another app shared, until Dart takes it. */
+    private var pendingShare: SharedItem? = null
     private var pendingAsk: MethodChannel.Result? = null
     private var pendingContacts: MethodChannel.Result? = null
 
@@ -58,8 +65,8 @@ class Bridge(private val context: Context, messenger: BinaryMessenger) :
     }
 
     /** Run [job] off the main thread; vault work touches the disk. */
-    private fun off(result: MethodChannel.Result, job: () -> Any?) {
-        io.execute {
+    private fun off(result: MethodChannel.Result, executor: ExecutorService = io, job: () -> Any?) {
+        executor.execute {
             try {
                 val value = job()
                 main.post { result.success(value) }
@@ -106,6 +113,11 @@ class Bridge(private val context: Context, messenger: BinaryMessenger) :
             }
             "backgroundOff" -> { MailService.stop(context); result.success(null) }
             "takeOpenThread" -> { result.success(pendingThread); pendingThread = null }
+            "takeShare" -> takeShare(result)
+            "readShared" -> off(result, sharedIo) {
+                sharedFiles.read(Uri.parse(call.argument<String>("uri")!!), call.argument<Int>("maxBytes")!!)
+            }
+            "finishShare" -> { finishShare(call.argument<String>("words") ?: ""); result.success(null) }
             "device" -> result.success(device())
             // Off the main thread: the phone's CA store reads files.
             "serverCas" -> off(result) { ServerCa.describe(context) }
@@ -137,6 +149,42 @@ class Bridge(private val context: Context, messenger: BinaryMessenger) :
             override fun error(code: String, message: String?, details: Any?) {}
             override fun notImplemented() {}
         })
+    }
+
+    /**
+     * Another app shared [item]. It waits for takeShare, which Dart calls now,
+     * or once the person is signed in.
+     */
+    fun share(item: SharedItem) {
+        pendingShare = item
+        channel.invokeMethod("shareArrived", null)
+    }
+
+    private fun takeShare(result: MethodChannel.Result) {
+        val item = pendingShare
+        pendingShare = null
+        if (item == null) {
+            result.success(null)
+            return
+        }
+        off(result, sharedIo) {
+            mapOf(
+                "subject" to item.subject,
+                "text" to item.text,
+                "to" to item.to,
+                "cc" to item.cc,
+                "files" to item.files.map { sharedFiles.describe(it) },
+            )
+        }
+    }
+
+    /**
+     * The shared email is done: back to the app it came from, as Gmail does.
+     * [words] say what became of it, because this app's own message is hidden.
+     */
+    private fun finishShare(words: String) {
+        activity?.moveTaskToBack(true)
+        if (words.isNotEmpty()) Toast.makeText(context, words, Toast.LENGTH_LONG).show()
     }
 
     /**

@@ -3,6 +3,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'home_http.dart';
 
@@ -59,6 +60,7 @@ class IoHomeHttp implements HomeHttp {
     Uri url, {
     Map<String, String> headers = const {},
     String? body,
+    Uint8List? file,
     Duration timeout = const Duration(seconds: 30),
   }) async {
     HttpClientRequest req;
@@ -74,9 +76,9 @@ class IoHomeHttp implements HomeHttp {
     }
     // From here the request may have reached the server.
     try {
-      if (body != null) {
-        final bytes = utf8.encode(body);
-        req.headers.contentType = ContentType.json;
+      final bytes = body == null ? file : utf8.encode(body);
+      if (bytes != null) {
+        req.headers.contentType = body == null ? ContentType.binary : ContentType.json;
         // Without a length, Dart sends the body in chunks, which the mail
         // service refuses.
         req.contentLength = bytes.length;

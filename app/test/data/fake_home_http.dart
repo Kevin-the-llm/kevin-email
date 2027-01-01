@@ -2,15 +2,17 @@
 // list of handlers.
 import 'dart:async';
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:kevinmail/data/home_http.dart';
 
 class Sent {
-  Sent(this.method, this.url, this.headers, this.body);
+  Sent(this.method, this.url, this.headers, this.body, {this.file});
   final String method;
   final Uri url;
   final Map<String, String> headers;
   final String? body;
+  final Uint8List? file;
   Map<String, dynamic> get json => jsonDecode(body!) as Map<String, dynamic>;
 }
 
@@ -38,8 +40,8 @@ class FakeHomeHttp implements HomeHttp {
 
   @override
   Future<HomeResponse> send(String method, Uri url,
-      {Map<String, String> headers = const {}, String? body, Duration timeout = const Duration(seconds: 30)}) async {
-    final req = Sent(method, url, Map.of(headers), body);
+      {Map<String, String> headers = const {}, String? body, Uint8List? file, Duration timeout = const Duration(seconds: 30)}) async {
+    final req = Sent(method, url, Map.of(headers), body, file: file);
     sent.add(req);
     if (down) throw const NotHome();
     final list = answers[url.path];

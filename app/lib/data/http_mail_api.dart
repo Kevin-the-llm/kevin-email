@@ -88,6 +88,7 @@ class HttpMailApi implements MailApi {
     String path, {
     Map<String, String?> query = const {},
     Object? body,
+    Uint8List? file,
     bool kevin = false,
     Duration timeout = const Duration(seconds: 30),
   }) async {
@@ -99,6 +100,7 @@ class HttpMailApi implements MailApi {
           'Authorization': 'Bearer $token',
         },
         body: text,
+        file: file,
         timeout: timeout);
 
     HomeResponse res;
@@ -432,6 +434,16 @@ class HttpMailApi implements MailApi {
   }
 
   // ----- Writing -----
+
+  @override
+  Future<String> upload(String filename, Uint8List bytes) async {
+    final body = await _call('POST', '/v1/uploads',
+        query: {'filename': filename},
+        file: bytes,
+        // 25 MB over a phone's slow connection to home.
+        timeout: const Duration(minutes: 5));
+    return _obj(body)['id'] as String;
+  }
 
   @override
   Future<Draft> saveDraft(Outgoing outgoing, {String? draftId}) async =>

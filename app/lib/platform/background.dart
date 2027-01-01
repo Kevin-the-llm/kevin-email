@@ -19,6 +19,11 @@ class Background {
   /// Thread ids the person opened from a notification. The screens go there.
   Stream<String> get openThread => _opens.stream;
 
+  final _shares = StreamController<void>.broadcast();
+
+  /// Another app shared something, which waits for SharedItems.take.
+  Stream<void> get shareArrived => _shares.stream;
+
   /// Carries out a press on a notification's button (Archive, Mark as
   /// read, Reply). Home sets it once it can reach the mail service.
   Future<void> Function(String threadId, String action, {String? replyText})? onNotificationAction;
@@ -28,6 +33,10 @@ class Background {
   Future<Object?> _fromAndroid(MethodCall call) async {
     if (call.method == 'openThread' && call.arguments is String && _opens.hasListener) {
       _opens.add(call.arguments as String);
+      return true;
+    }
+    if (call.method == 'shareArrived') {
+      _shares.add(null);
       return true;
     }
     if (call.method == 'notificationAction') return _notificationAction(call.arguments);

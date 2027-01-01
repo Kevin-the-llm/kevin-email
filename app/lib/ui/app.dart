@@ -11,6 +11,7 @@ import 'inbox.dart';
 import 'look.dart';
 import 'search.dart';
 import 'settings.dart';
+import 'share_receiver.dart';
 import 'sign_in.dart';
 import 'spam.dart';
 import 'thread.dart';
@@ -149,11 +150,14 @@ class _MailAppState extends State<MailApp> {
 
   Widget _firstScreen() {
     if (_signedIn && widget.api != null) {
-      return MailHome(
+      return ShareReceiver(
         api: widget.api!,
-        onSettings: _applySettings,
-        onlyNeedsYou: widget.onlyNeedsYou,
-        onSignOut: widget.signOut,
+        child: MailHome(
+          api: widget.api!,
+          onSettings: _applySettings,
+          onlyNeedsYou: widget.onlyNeedsYou,
+          onSignOut: widget.signOut,
+        ),
       );
     }
     if (widget.isLookingForLogin) {

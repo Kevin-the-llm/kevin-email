@@ -45,6 +45,9 @@ class FakeMailApi implements MailApi {
   final googleCodes = <String>[];
   final drafts = <String, Draft>{};
 
+  /// The names of the files that were uploaded, by upload id. Tests read it.
+  final uploads = <String, String>{};
+
   final _events = StreamController<MailEvent>.broadcast();
   // Ids only go up, so a removed draft or account never frees an id that a
   // newer one still uses.
@@ -586,6 +589,14 @@ class FakeMailApi implements MailApi {
   Future<void> removeAccount(String accountId) async {
     _check();
     _accounts.removeWhere((a) => a.id == accountId);
+  }
+
+  @override
+  Future<String> upload(String filename, Uint8List bytes) async {
+    _check();
+    final id = 'up_${uploads.length + 1}';
+    uploads[id] = filename;
+    return id;
   }
 
   @override

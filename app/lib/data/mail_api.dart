@@ -98,6 +98,10 @@ abstract class MailApi {
   Future<bool?> sharesGoogleContacts();
   Future<void> removeAccount(String accountId);
 
+  /// Sends home a file to attach to a mail being written, and gives the id that
+  /// [Outgoing.uploads] names it by. Home keeps it for 24 hours.
+  Future<String> upload(String filename, Uint8List bytes);
+
   /// Saves to the account's Drafts folder; pass [draftId] to replace one.
   Future<Draft> saveDraft(Outgoing outgoing, {String? draftId});
   Future<void> deleteDraft(String draftId);
