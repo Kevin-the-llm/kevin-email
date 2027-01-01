@@ -12,13 +12,14 @@ import unittest
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from kevinmail import fakes  # noqa: E402
+from kevinmail.interfaces import KevinBusy  # noqa: E402
 from kevinmail.bookings import markup, words  # noqa: E402
 from kevinmail.bookings.airports import find_airport  # noqa: E402
 from kevinmail.bookings.booking import Booking  # noqa: E402
 from kevinmail.bookings.finder import BookingFinder  # noqa: E402
 from kevinmail.bookings.reservations import booking_of  # noqa: E402
 from kevinmail.kevin import evalmail  # noqa: E402
-from kevinmail.kevin.service import QUARANTINE_REASON  # noqa: E402
+from kevinmail.kevin.service import QUARANTINE_REASON, KevinRefused  # noqa: E402
 from kevinmail.models import Address, KevinMark, Message, RawMessage, Signal, Verdict  # noqa: E402
 
 OWNER = "u_alex"
@@ -224,6 +225,8 @@ class AskedKevin(fakes.FakeKevin):
 
     def find_bookings(self, owner_id, message, home_zone):
         self.asked.append(message.id)
+        if isinstance(self.found, Exception):
+            raise self.found
         return self.found
 
 
@@ -286,6 +289,21 @@ class Finder(unittest.TestCase):
         self.assertEqual(self.titles(), ["Dentist"])
         self.assertEqual(self.titles(), ["Dentist"])
         self.assertEqual(self.kevin.asked, [newest])
+
+    def test_an_answer_that_cannot_be_used_is_not_asked_again(self):
+        self.put(body="Your appointment is on January 15 at 9")
+        self.kevin.found = KevinRefused("unclear")
+        self.assertEqual(self.titles(), [])
+        self.assertEqual(self.titles(), [])
+        self.assertEqual(len(self.kevin.asked), 1)
+
+    def test_a_busy_kevin_is_asked_again(self):
+        self.put(body="Your appointment is on January 15 at 9")
+        self.kevin.found = KevinBusy("busy")
+        with self.assertRaises(KevinBusy):
+            self.titles()
+        self.kevin.found = [self.dentist]
+        self.assertEqual(self.titles(), ["Dentist"])
 
     def test_ordinary_mail_is_not_read(self):
         self.put(subject="Cabin", body="Dinner on January 15?")

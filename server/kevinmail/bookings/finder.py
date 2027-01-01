@@ -14,7 +14,7 @@ import threading
 from typing import Callable
 
 from ..interfaces import Kevin, Store
-from ..kevin.service import is_quarantine_mark
+from ..kevin.service import KevinRefused, is_quarantine_mark
 from ..models import Message, Thread, Verdict
 from . import markup, reservations, words
 from .booking import Booking
@@ -101,7 +101,11 @@ class BookingFinder:
             kept = self._kevins_answers.get(message.id)
         if kept is not None:
             return kept
-        found = self.kevin.find_bookings(owner_id, message, self.home_zone)
+        try:
+            found = self.kevin.find_bookings(owner_id, message, self.home_zone)
+        except KevinRefused:
+            # He would stumble over the same mail each time the thread opens.
+            found = []
         with self._lock:
             if len(self._kevins_answers) >= MAX_KEPT_ANSWERS:
                 self._kevins_answers.clear()
