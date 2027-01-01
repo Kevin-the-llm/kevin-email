@@ -12,7 +12,8 @@ from __future__ import annotations
 import re
 from urllib.parse import urlsplit
 
-from .models import Message, QuickAction
+from .models import KevinMark, Message, QuickAction, Signal, Verdict
+from .safety.check import rules_say_phishing
 
 UPS_PAGE = "https://www.ups.com/track?tracknum="
 USPS_PAGE = "https://tools.usps.com/go/TrackConfirmAction?tLabels="
@@ -20,11 +21,24 @@ FEDEX_PAGE = "https://www.fedex.com/fedextrack/?trknbr="
 
 MAX_ADDRESS_LENGTH = 2000
 
+_TRUSTED_VERDICTS = (Verdict.OK, Verdict.SAFE, Verdict.NONE)
+
 _UPS_NUMBER = re.compile(r"\b1Z[0-9A-Z]{16}\b")
 # Often printed in groups of four.
 _USPS_NUMBER = re.compile(r"\b9[2-5](?: ?[0-9]){20}\b")
 _FEDEX_NUMBER = re.compile(r"\b[0-9]{12}\b")
 _HEADER_ADDRESS = re.compile(r"<([^<>]*)>")
+
+
+def may_have_button(mark: KevinMark) -> bool:
+    """False for mail that may be a trick, or that is not checked yet."""
+    if mark.verdict not in _TRUSTED_VERDICTS:
+        return False
+    # A low phishing level turns the verdict of such mail into NONE. Only
+    # its signals still tell.
+    if Signal.INJECTION_SUSPECTED in mark.signals:
+        return False
+    return not rules_say_phishing(mark.signals)
 
 
 def quick_action_for(message: Message) -> QuickAction | None:

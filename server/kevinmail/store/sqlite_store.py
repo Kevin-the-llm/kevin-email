@@ -42,7 +42,7 @@ from ..models import (
     Account, Address, Folder, KevinMark, Message, Page, Priority, QuickAction, RawMessage,
     Settings, SyncState, Thread, ThreadSummary, Triage, Verdict,
 )
-from ..quick_actions import quick_action_for
+from ..quick_actions import may_have_button, quick_action_for
 from . import codec, schema, textindex
 from .crypto import Keyring, StoreKeyError
 
@@ -52,8 +52,6 @@ VIEWS = ("for_you", "inbox", "archived", "all", "unread", "starred", "sent", "dr
          "kevin_spam", "folder")
 MIN_SQLITE = (3, 43, 0)      # FTS5 contentless_delete
 
-# A thread gets its button only with one of these marks.
-_TRUSTED_VERDICTS = (Verdict.OK, Verdict.SAFE, Verdict.NONE)
 _SEVERITY = {Verdict.PHISHING: 2, Verdict.SPAM: 1}
 _HOSTILE = (Verdict.SPAM.value, Verdict.PHISHING.value)
 _PRIORITY_RANK = {Priority.NEEDS_YOU.value: 0, Priority.CAN_WAIT.value: 1}
@@ -848,7 +846,7 @@ class SqliteStore:
         quick_action = None
         # Mail that may be a trick gets no button. Neither does mail from
         # before the buttons existed, which has none stored.
-        if mark.verdict in _TRUSTED_VERDICTS and summary.get("quick_action"):
+        if may_have_button(mark) and summary.get("quick_action"):
             quick_action = QuickAction(**summary["quick_action"])
         return ThreadSummary(
             id=thread_id, account_id=row["account_id"], subject=summary["subject"],

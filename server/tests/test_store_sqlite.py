@@ -125,6 +125,17 @@ class QuickActionTest(Base):
         self.store.set_mark(shipped.id, KevinMark(Verdict.PHISHING))
         self.assertIsNone(self.button())
 
+    def test_a_low_phishing_level_gives_suspect_mail_no_button(self):
+        shipped = self.add(make("Shipped", "UPS 1Z5R89390357567127", "ship@x"), labels=["inbox"])
+        held = [Signal.INJECTION_SUSPECTED]
+        found_by_rules = [Signal.LOOKALIKE_DOMAIN, Signal.LINK_MISMATCH]
+        for signals in (held, found_by_rules):
+            with self.subTest(signals=signals):
+                self.store.set_mark(shipped.id, KevinMark(Verdict.NONE, "", signals))
+                self.assertIsNone(self.button())
+        self.store.set_mark(shipped.id, KevinMark(Verdict.NONE))
+        self.assertEqual(self.button().kind, "track_package")
+
 
 class MemoryQueueTest(Base):
     def test_the_newest_change_counts_and_survives_a_restart(self):
