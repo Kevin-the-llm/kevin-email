@@ -1,5 +1,5 @@
-// Search, with filters and the Ask your inbox answer area. Kevin's answer
-// is phase 2: until the server has it, the area says it is coming later.
+// Search, with filters and the Ask your inbox answer area. An older server has
+// no answers: then the area says that they are coming later.
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -11,7 +11,7 @@ import 'report.dart';
 import 'thread.dart';
 import 'widgets.dart';
 
-/// A question gets Kevin's answer area; plain words just search.
+/// A question can get Kevin's answer; plain words just search.
 bool looksLikeQuestion(String q) {
   final s = q.trim().toLowerCase();
   return s.endsWith('?') ||
@@ -115,7 +115,7 @@ class _SearchViewState extends State<SearchView> {
   @override
   void initState() {
     super.initState();
-    if (widget.initial.isNotEmpty) _run();
+    if (widget.initial.isNotEmpty) _run(isSubmitted: true);
   }
 
   @override
@@ -135,9 +135,13 @@ class _SearchViewState extends State<SearchView> {
   /// Bumped by every search and by Clear; an answer for an older number is dropped.
   int _request = 0;
 
-  Future<void> _run() async {
+  /// Searches. Kevin needs a while for an answer, so he is asked only when the
+  /// question is complete: sent with Enter or Ask Kevin, or with a question mark.
+  Future<void> _run({bool isSubmitted = false}) async {
+    _debounce?.cancel();
     final mine = ++_request;
     final q = _q.text.trim();
+    if (q != _asked) setState(_forgetAnswer);
     if (q.isEmpty && _from == null && !_attachment && _label == null && _dates == _Dates.any) {
       setState(() {
         _page = null;
@@ -156,7 +160,17 @@ class _SearchViewState extends State<SearchView> {
       _pageSearch = search;
       _pageRequest = mine;
     });
-    if (looksLikeQuestion(q) && q != _asked) _ask(q);
+    final isComplete = isSubmitted || q.endsWith('?');
+    final mayAskAgain = isSubmitted && (_askBusy || _askFailed);
+    if (looksLikeQuestion(q) && isComplete && (q != _asked || mayAskAgain)) _ask(q);
+  }
+
+  void _forgetAnswer() {
+    _asked = '';
+    _answer = null;
+    _askLater = false;
+    _askBusy = false;
+    _askFailed = false;
   }
 
   /// A search for [q] with the filters as they are now. The next pages need
@@ -183,11 +197,8 @@ class _SearchViewState extends State<SearchView> {
 
   Future<void> _ask(String q) async {
     setState(() {
+      _forgetAnswer();
       _asked = q;
-      _answer = null;
-      _askLater = false;
-      _askBusy = false;
-      _askFailed = false;
     });
     bool still() => mounted && _asked == q;
     try {
@@ -292,7 +303,7 @@ class _SearchViewState extends State<SearchView> {
                   controller: _q,
                   autofocus: widget.initial.isEmpty,
                   textInputAction: TextInputAction.search,
-                  onSubmitted: (_) => _run(),
+                  onSubmitted: (_) => _run(isSubmitted: true),
                   onChanged: (_) {
                     _debounce?.cancel();
                     _debounce = Timer(const Duration(milliseconds: 400), _run);
@@ -316,9 +327,7 @@ class _SearchViewState extends State<SearchView> {
                     setState(() {
                       _searching = false;
                       _page = null;
-                      _asked = '';
-                      _answer = null;
-                      _askLater = false;
+                      _forgetAnswer();
                     });
                   },
                 ),
@@ -353,7 +362,16 @@ class _SearchViewState extends State<SearchView> {
         Expanded(
           child: ListView(
             children: [
-              if (_asked.isNotEmpty) _answerCard(),
+              if (_asked.isNotEmpty)
+                _answerCard()
+              else if (looksLikeQuestion(_q.text))
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
+                  child: Align(
+                    alignment: Alignment.centerLeft,
+                    child: SoftButton(label: 'Ask Kevin', onPressed: () => _run(isSubmitted: true)),
+                  ),
+                ),
               if (_searching && hits == null)
                 Padding(
                   padding: const EdgeInsets.all(24),
@@ -463,9 +481,9 @@ class _SearchViewState extends State<SearchView> {
                     ),
                   ),
                 ),
+              const SizedBox(height: 4),
+              Text('Kevin can be wrong. Open a message to check.', style: TextStyle(fontSize: 12, color: p.soft)),
             ],
-            const SizedBox(height: 4),
-            Text('Kevin can be wrong. Open a message to check.', style: TextStyle(fontSize: 12, color: p.soft)),
           ],
         ],
       ),

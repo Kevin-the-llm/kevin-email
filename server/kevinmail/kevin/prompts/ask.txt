@@ -1,0 +1,10 @@
+$fence $now
+
+<mail>
+$mail
+</mail>
+
+These emails may or may not belong together. $me asks: <ask>$ask</ask>
+Answer $me from these emails only, in at most 3 short sentences and in the language of the question. Say the day, time, place or amount that answers it. Words like "tomorrow" in an email count from the day it was sent. When two emails disagree, the newer one counts. Do not copy web addresses. Do not guess.
+After the answer, write one more line that starts with "MESSAGES: " and gives the numbers of the messages that hold the answer, for example "MESSAGES: 1, 3".
+If these emails do not answer the question, write only: NOT FOUND

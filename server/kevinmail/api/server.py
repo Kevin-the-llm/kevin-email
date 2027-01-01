@@ -116,6 +116,7 @@ class Reply(Exception):
 
 # For Kevin's other services, not for the app.
 NEEDS_YOU_PATH = "/v1/service/needs-you"
+ASK_PATH = "/v1/service/ask"
 
 ROUTES: list[tuple[str, str, str]] = [
     # (method, path template, handler name)
@@ -153,6 +154,7 @@ ROUTES: list[tuple[str, str, str]] = [
     ("POST", "/v1/kevin/ask", "kevin_ask"),
     ("GET", "/v1/briefing", "briefing"),
     ("GET", NEEDS_YOU_PATH, "needs_you"),
+    ("POST", ASK_PATH, "service_ask"),
     ("POST", "/v1/debug-reports", "send_debug_report"),
     ("GET", "/v1/debug-reports", "debug_reports"),
     ("GET", "/v1/kevin/memory", "get_memory"),
@@ -161,8 +163,8 @@ ROUTES: list[tuple[str, str, str]] = [
     ("PUT", "/v1/settings", "put_settings"),
     ("GET", "/v1/events", "events"),
 ]
-# h_needs_you looks at a secret instead.
-NO_LOGIN = {"/v1/health", NEEDS_YOU_PATH}
+# The two for services look at a secret instead (_service_owner).
+NO_LOGIN = {"/v1/health", NEEDS_YOU_PATH, ASK_PATH}
 
 
 def _compile(template: str):
@@ -914,7 +916,34 @@ class Api(http.server.BaseHTTPRequestHandler):
         self._json(200, {"fixes": fixes})
 
     def h_kevin_ask(self):
-        self._json(501, {"error": "Ask your inbox is coming later."})
+        self._answer_question()
+
+    def h_service_ask(self):
+        """The same question, asked by Kevin's main chat for a person."""
+        self.owner = self._service_owner()
+        self._answer_question()
+
+    def _service_owner(self) -> Owner:
+        """The person that one of Kevin's services asks for."""
+        if not needs_you.has_secret(self.headers.get("X-MCP-Secret", ""),
+                                    self.parts.service_secret):
+            raise Reply(401, "sign in again")
+        address = self.headers.get("X-User-Email", "")
+        return Owner(owner_id_for(address), address)
+
+    def _answer_question(self):
+        """Kevin's answer from the person's mail, with the emails it came from."""
+        body = validate.obj(self._read_json())
+        question = validate.string(body, "question", max_len=500)
+        account_id = validate.string(body, "account", required=False, max_len=100)
+        if account_id is not None:
+            self._own_account(account_id)
+        try:
+            answer, messages = self.parts.kevin.ask(self.owner.id, question, account_id)
+        except ValueError as e:
+            raise validate.Bad(_said(e) or "Kevin can't answer that.") from None
+        sources = [convert.message_ref(message) for message in messages]
+        self._json(200, {"answer": answer, "sources": sources})
 
     def h_briefing(self):
         briefing = self.parts.todays_briefing(self.owner.id)
@@ -923,10 +952,7 @@ class Api(http.server.BaseHTTPRequestHandler):
         self._json(200, convert.briefing(briefing))
 
     def h_needs_you(self):
-        if not needs_you.has_secret(self.headers.get("X-MCP-Secret", ""),
-                                    self.parts.service_secret):
-            raise Reply(401, "sign in again")
-        owner_id = owner_id_for(self.headers.get("X-User-Email", ""))
+        owner_id = self._service_owner().id
         own_addresses = {account.email.lower() for account in self.parts.store.accounts(owner_id)}
         threads = self.parts.needs_you_now(owner_id)
         self._json(200, needs_you.answer(threads, own_addresses))

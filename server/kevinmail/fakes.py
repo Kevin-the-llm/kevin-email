@@ -433,6 +433,10 @@ class FakeKevin:
         self._check()
         return []
 
+    def ask(self, owner_id, question, account_id=None):
+        self._check()
+        return "Nothing in your mail says that.", []
+
     def screen(self, owner_id, message, report, spam_level="normal", phishing_level="normal"):
         self._check()
         return KevinMark(Verdict.OK)
