@@ -755,7 +755,7 @@ paths:
 
   /v1/kevin/ask:
     post:
-      summary: Ask your inbox (phase 2). Kevin answers from the person's mail, with sources.
+      summary: Ask your inbox. Kevin answers from the person's mail, with sources (none when nothing answers it).
       requestBody:
         required: true
         content:
@@ -772,8 +772,37 @@ paths:
           content:
             application/json:
               schema: {$ref: "#/components/schemas/AskAnswer"}
+        "400": {$ref: "#/components/responses/Bad"}
         "401": {$ref: "#/components/responses/SignIn"}
-        "501": {description: Not built yet.}
+        "503": {$ref: "#/components/responses/KevinBusy"}
+
+  /v1/service/ask:
+    post:
+      summary: >-
+        Ask a person's inbox, for Kevin's own services and no app. It takes no
+        login. The caller proves itself with the secret that Kevin's services
+        share, and names the person.
+      security: [{kevinService: []}]
+      parameters:
+        - {name: X-User-Email, in: header, required: true, schema: {type: string}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [question]
+              properties:
+                question: {type: string, maxLength: 500}
+                account: {type: string}
+      responses:
+        "200":
+          description: The answer.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/AskAnswer"}
+        "400": {$ref: "#/components/responses/Bad"}
+        "401": {$ref: "#/components/responses/SignIn"}
         "503": {$ref: "#/components/responses/KevinBusy"}
 
   /v1/briefing:

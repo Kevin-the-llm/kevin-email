@@ -236,6 +236,10 @@ class Kevin(Protocol):
     def write(self, owner_id: str, instruction: str, prompt: str | None,
               draft: str | None, thread: Thread | None) -> str: ...
     def proofread(self, owner_id: str, text: str) -> list[dict]: ...
+    def ask(self, owner_id: str, question: str,
+            account_id: str | None = None) -> tuple[str, list[Message]]:
+        """An answer from the person's own mail, and the emails it came from
+        (none when nothing answers it). ValueError for an unusable question."""
     def screen(self, owner_id: str, message: Message, report: SafetyReport,
                spam_level: str = "normal", phishing_level: str = "normal") -> KevinMark:
         """Spam and phishing verdict for one new message. The levels are from

@@ -217,6 +217,12 @@ def event(id_: int | str, at: dt.datetime, e: Event) -> dict:
     return out
 
 
+def message_ref(m: Message) -> dict:
+    """MessageRef as in openapi.yaml."""
+    return {"message_id": m.id, "thread_id": m.thread_id, "subject": m.subject,
+            "from": address(m.from_), "date": when(m.date)}
+
+
 def search_hit(item, query: str = "", snippet=None) -> dict:
     """The store's search results as SearchHit. The store returns Message
     items; snippet(text, query) -> (snippet, [[start, end], ...]) makes
@@ -227,9 +233,8 @@ def search_hit(item, query: str = "", snippet=None) -> dict:
     text, marks = m.body_text[:200], []
     if snippet is not None:
         text, marks = snippet(m.body_text, query)
-    return {"ref": {"message_id": m.id, "thread_id": m.thread_id, "subject": m.subject,
-                    "from": address(m.from_), "date": when(m.date)},
-            "snippet": text, "highlights": [[int(a), int(b)] for a, b in marks]}
+    return {"ref": message_ref(m), "snippet": text,
+            "highlights": [[int(a), int(b)] for a, b in marks]}
 
 
 def _v(x):
