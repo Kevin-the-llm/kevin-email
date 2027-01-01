@@ -178,7 +178,9 @@ class InboxListState extends State<InboxList> {
     if (link == null) return;
     final sender = t.participants.firstOrNull?.email ?? '';
     String? warning;
-    if (sender.isNotEmpty && siteOf(link.host) != siteOf(sender)) {
+    // A tracking address is the carrier's own, made at home from the number.
+    final isChosenBySender = a.kind != 'track_package';
+    if (isChosenBySender && sender.isNotEmpty && siteOf(link.host) != siteOf(sender)) {
       warning = "That isn't the sender's site (${siteOf(sender)}). Only go on if you expected this.";
     }
     await askThenOpen(context, title: a.label, link: link, warning: warning);

@@ -55,6 +55,7 @@ from .api.server import Parts, make_api, make_metrics
 from .api.uploads import Uploads
 from .debug_reports import DebugReports
 from .interfaces import ProviderError
+from .kevin.briefing import DailyBriefing
 from .kevin_tasks import KevinTasks
 from .logjson import log
 from .logos.service import SenderLogos
@@ -278,8 +279,11 @@ def build_real_service(env) -> Service:
     parts.debug_reports = DebugReports(debug_folder(env, store_path))
     parts.memory = memory_feed
     parts.kevin_tasks = build_kevin_tasks(env)
+    briefings = DailyBriefing(store, mail_kevin, new_mail.gpu, bus)
+    parts.todays_briefing = briefings.todays
+    briefings.start()
     service = Service(parts, collectors=[store.stats], sync=sync)
-    service.closers = [new_mail.gpu.stop, mailbox.close, store.close]
+    service.closers = [briefings.stop, new_mail.gpu.stop, mailbox.close, store.close]
     if memory_feed is not None:
         memory_feed.start()
         # Before the store closes, because the feed reads from it.

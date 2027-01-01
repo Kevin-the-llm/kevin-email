@@ -233,6 +233,9 @@ class Kevin(Protocol):
         models.SPAM_LEVELS and models.PHISHING_LEVELS. The verdict is Kevin's
         own; the caller drops one the person's level does not allow."""
     def triage(self, owner_id: str, thread: Thread) -> Triage: ...
+    def brief(self, threads: list[ThreadSummary]) -> str:
+        """A few sentences on the threads that need the person, for the daily
+        briefing."""
     def explain_crash(self, owner_id: str, report: dict) -> str:
         """What most likely went wrong, from a debug report the app sent
         (its log lines, never mail)."""

@@ -9,7 +9,7 @@ import datetime as dt
 import re
 
 from ..models import (
-    Account, Address, Event, Folder, KevinMark, KEVIN_SPAM_LABEL, Message, Settings,
+    Account, Address, Briefing, Event, Folder, KevinMark, KEVIN_SPAM_LABEL, Message, Settings,
     Thread, ThreadSummary, Triage, Verdict,
 )
 
@@ -168,6 +168,11 @@ def images_may_always_show(m: Message, km: KevinMark,
 
 def image(content_type: str, data: bytes) -> dict:
     return {"content_type": content_type, "data": base64.b64encode(data).decode("ascii")}
+
+
+def briefing(b: Briefing) -> dict:
+    return {"made_at": when(b.made_at), "text": b.text, "needs_you": b.needs_you,
+            "can_wait": b.can_wait, "spam": b.spam}
 
 
 def settings(s: Settings) -> dict:

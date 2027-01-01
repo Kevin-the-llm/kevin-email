@@ -6,6 +6,7 @@
   gpu.py      one line for the GPU, taps ahead of background work
   shared_gpu.py  background work waits while another program has the GPU
   service.py  MailKevin: the four on-tap features, screen and triage
+  briefing.py DailyBriefing: what needs the person, once a day
   hook.py     NewMail: the NewMessageHook (safety, verdict, spam rule, triage)
   meter.py    the metric verbs Kevin needs from the registry
 
