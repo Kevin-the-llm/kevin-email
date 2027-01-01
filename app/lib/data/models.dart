@@ -353,10 +353,14 @@ class Thread {
     required this.labels,
     required this.messages,
     this.summary,
+    this.canMakeTask = false,
   });
   final String id, accountId, subject;
   final List<String> labels;
   final List<Message> messages;
+
+  /// Whether home has Kevin Tasks. An older server doesn't say.
+  final bool canMakeTask;
   final KevinSummary? summary;
 
   factory Thread.fromJson(Map<String, dynamic> j) => Thread(
@@ -365,6 +369,7 @@ class Thread {
         subject: j['subject'] as String,
         labels: _strings(j['labels']),
         messages: _list(j['messages'], Message.fromJson),
+        canMakeTask: j['can_make_task'] as bool? ?? false,
         summary: j['summary'] == null
             ? null
             : KevinSummary.fromJson(j['summary'] as Map<String, dynamic>),
@@ -444,6 +449,17 @@ class Connection {
 }
 
 /// Whether Kevin remembers things from the person's mail.
+class EmailTask {
+  const EmailTask({required this.id, required this.title, required this.isNew});
+  final String id, title;
+
+  /// False for one that was there already.
+  final bool isNew;
+
+  factory EmailTask.fromJson(Map<String, dynamic> json) =>
+      EmailTask(id: json['id'] as String, title: json['title'] as String, isNew: json['is_new'] as bool);
+}
+
 class KevinMemory {
   const KevinMemory({required this.isAvailable, required this.isOn});
 

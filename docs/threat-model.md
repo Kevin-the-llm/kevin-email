@@ -31,6 +31,7 @@ What Kevin Email protects, from whom, and what it can't protect.
 | Another app on the phone | Ask for the login, or pose as a Kevin app and lend a false one | Both sides check that the other is a known Kevin app signed with the same key. What is lent is a token that lasts 15 minutes by default; only the Kevin app gets the renewal key too, for its pictures |
 | Someone who sees the code the phone gets from Google | Open the mailbox with it | It works once, for a few minutes, and only together with the server's own secret. Neither it nor the lasting key is logged or returned. The person can end the lasting key at Google |
 | Anyone after the phone's contacts | Read them through the app or the server | Android asks the person first, and the app works without them. They are read into memory while Compose is open, only for the To suggestions, and never sent to the server or logged. The filtering happens on the phone, so what is typed in To isn't sent either. Google contacts are separate: the server reads them only if the person allows it in Google's sign-in, and keeps them in memory only |
+| Another app that opens a link to an email | Read mail | The link only names an email. The app shows it to the person who is signed in, and only if it is theirs. The other app gets nothing back |
 | A stolen backup disk | Read the mail copy | Bodies and passwords encrypted with AES-256-GCM; the key lives in a Kubernetes Secret, not in the backup |
 
 ## What the server can see
@@ -42,7 +43,10 @@ model; nothing goes to a cloud AI.
 
 With `KEVINMAIL_INBOX_URL` set, the service also holds the secret that Kevin's
 services share. It could then speak for any person at Kevin's inbox, not only
-for the people whose mail it keeps.
+for the people whose mail it keeps. The same goes for Kevin Tasks with
+`KEVINMAIL_TASKS_URL`: it could read and change any person's tasks. Kevin Tasks
+gets an email's subject, its sender's name and a link, and only when the person taps
+**Add to Kevin Tasks**.
 
 With `KEVINMAIL_SERVICE_SECRET` set, whoever holds that same secret can ask which
 mail needs a person. The answer has a count, up to three names and a few of Kevin's

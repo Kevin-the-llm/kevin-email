@@ -3,6 +3,7 @@
   "account_id": "a_gmail",
   "subject": "Re: Cabin weekend, who's bringing what",
   "labels": ["INBOX"],
+  "can_make_task": true,
   "messages": [
     {
       "id": "m_cabin_6",

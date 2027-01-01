@@ -10,6 +10,7 @@ import 'data/fake_mail_api.dart';
 import 'platform/app_log.dart';
 import 'platform/channel.dart';
 import 'platform/crashes.dart';
+import 'platform/emails_to_open.dart';
 import 'platform/home.dart';
 import 'platform/phone_contacts.dart';
 import 'platform/vault.dart';
@@ -19,6 +20,8 @@ import 'ui/settings.dart';
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   catchCrashes();
+  // Before the first screen, because Flutter changes the page's address then.
+  if (!onAndroid) emailsToOpen = AddressEmailsToOpen(Uri.base);
   if (onAndroid) {
     await AppLog.instance.keepIn(const VaultSealedBox());
     await takeAndroidCrashNotes();

@@ -76,6 +76,20 @@ void main() {
     ]);
   });
 
+  test('a task from an email, its undo, and the thread of a link', () async {
+    http.on('/v1/threads/t1/task', (_) => HomeResponse(200, example('EmailTask')));
+    final task = await api.makeTask('t1', again: true);
+    http.on('/v1/tasks/${task.id}', (_) => const HomeResponse(204, ''));
+    await api.deleteTask(task.id);
+    expect(mail().first.json, {'again': true});
+    expect(mail().last.method, 'DELETE');
+
+    http.on('/v1/messages/m_1/thread', (_) => FakeHomeHttp.json(200, {'thread_id': 't1'}));
+    expect(await api.threadOfMessage('m_1'), 't1');
+    http.on('/v1/messages/m_2/thread', (_) => FakeHomeHttp.json(404, {'error': 'not found'}));
+    await expectLater(api.threadOfMessage('m_2'), throwsA(isA<MailRefused>()));
+  });
+
   test('a 401 renews the token once and repeats the call', () async {
     http.answers['/api/auth/refresh'] = [
       (_) => FakeHomeHttp.json(200, {'token': 't1'}),
