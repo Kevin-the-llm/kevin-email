@@ -41,6 +41,10 @@ With `KEVINMAIL_INBOX_URL` set, the service also holds the secret that Kevin's
 services share. It could then speak for any person at Kevin's inbox, not only
 for the people whose mail it keeps.
 
+With `KEVINMAIL_SERVICE_SECRET` set, whoever holds that same secret can ask which
+mail needs a person. The answer has a count, up to three names and a few of Kevin's
+words, never a subject or the mail. Mail that may be a trick is left out.
+
 ## Sender logos
 
 Notifications show a brand's logo (BIMI) only when the sender passed DMARC,

@@ -27,6 +27,8 @@ Settings, all from the environment:
   KEVINMAIL_INBOX_URL    optional; Kevin's inbox, which makes memories and reminders of
                          mail for each person who turned that on
   KEVINMAIL_INBOX_SECRET the secret that Kevin's services share, needed with the URL
+  KEVINMAIL_SERVICE_SECRET optional; the secret that Kevin's services share. With it,
+                         Kevin's morning summary may ask which mail needs a person
   KEVINMAIL_SENDER_LOGOS off = no brand logos in notifications (default on;
                          the service then asks DNS and mark authorities)
   KEVINMAIL_FAKES        1 = run on fakes (never in production)
@@ -262,6 +264,8 @@ def build_real_service(env) -> Service:
     parts.memory = memory_feed
     briefings = DailyBriefing(store, mail_kevin, new_mail.gpu, bus)
     parts.todays_briefing = briefings.todays
+    parts.needs_you_now = briefings.needs_you_now
+    parts.service_secret = env.get("KEVINMAIL_SERVICE_SECRET")
     briefings.start()
     service = Service(parts, collectors=[store.stats], sync=sync)
     service.closers = [briefings.stop, new_mail.gpu.stop, mailbox.close, store.close]
