@@ -198,6 +198,12 @@ class Store(Protocol):
     def leave_memory_queue(self, message_id: str, change: str) -> None:
         """Take a message off the list, unless another change came meanwhile."""
 
+    # mail with a calendar file that Kevin Calendar still has to see (invitations/feed.py)
+    def queue_for_calendar(self, owner_id: str, message_id: str) -> None: ...
+    def calendar_queue(self) -> list[tuple[str, str]]:
+        """(owner id, message id) of all that waits, oldest first."""
+    def leave_calendar_queue(self, message_id: str) -> None: ...
+
     # sends that came with an Idempotency-Key, so a second try sends nothing
     def start_send(self, owner_id: str, key: str) -> dict | None:
         """None: go on and send. Else the earlier send with this key."""

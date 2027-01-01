@@ -13,7 +13,7 @@ from email.message import EmailMessage
 from typing import Callable
 
 from ..interfaces import ProviderError, Store
-from ..models import Account, Address, Outgoing
+from ..models import Account, Address, CalendarPart, Outgoing
 
 # (owner_id, upload_id) -> (filename, content_type, bytes). The API owns uploads.
 UploadReader = Callable[[str, str], tuple[str, str, bytes]]
@@ -68,6 +68,8 @@ def build(account: Account, owner_id: str, out: Outgoing, store: Store,
             msg["In-Reply-To"] = in_reply_to
             msg["References"] = " ".join(refs)
     msg.set_content(out.body_text or "", charset="utf-8")
+    if out.calendar:
+        _add_calendar(msg, out.calendar)
     if out.forward_of:
         original = store.message(owner_id, out.forward_of)
         for att in original.attachments:
@@ -80,6 +82,15 @@ def build(account: Account, owner_id: str, out: Outgoing, store: Store,
             _attach(msg, *uploads(owner_id, upload_id))
     rcpts = list(dict.fromkeys(a.email.strip() for a in out.to + out.cc + out.bcc))
     return Composed(msg.as_bytes(), rcpts, mid, in_reply_to, refs)
+
+
+def _add_calendar(msg: EmailMessage, part: CalendarPart) -> None:
+    """Twice, as Google does: Outlook and Gmail draw their buttons from the part
+    beside the text, and other calendars open the file."""
+    content = part.ics.encode("utf-8")
+    msg.add_alternative(content, maintype="text", subtype="calendar",
+                        params={"method": part.method, "charset": "utf-8"})
+    msg.add_attachment(content, maintype="application", subtype="ics", filename="invite.ics")
 
 
 def _attach(msg: EmailMessage, filename: str, ctype: str, data: bytes) -> None:

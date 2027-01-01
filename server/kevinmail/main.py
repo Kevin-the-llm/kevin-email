@@ -29,6 +29,9 @@ Settings, all from the environment:
   KEVINMAIL_INBOX_SECRET the secret that Kevin's services share, needed with the URL
   KEVINMAIL_CALENDAR_WEB_URL  optional; where a browser opens Kevin Calendar, for
                          "Add to calendar" on mail with a booking
+  KEVINMAIL_CALENDAR_URL  optional; Kevin Calendar, which gets the invitations in mail
+                         and keeps the person's answers
+  KEVINMAIL_CALENDAR_SECRET  its KEVINCAL_SERVICE_SECRET, needed with the URL
   KEVINMAIL_SENDER_LOGOS off = no brand logos in notifications (default on;
                          the service then asks DNS and mark authorities)
   KEVINMAIL_FAKES        1 = run on fakes (never in production)
@@ -54,6 +57,8 @@ from .api.uploads import Uploads
 from .bookings.finder import BookingFinder
 from .debug_reports import DebugReports
 from .interfaces import ProviderError
+from .invitations.calendar import KevinCalendar
+from .invitations.feed import InvitationFeed
 from .kevin.briefing import DailyBriefing
 from .kevin.prompts import home_zone_name
 from .logjson import log
@@ -144,12 +149,17 @@ def calendar_address(env) -> str | None:
     return address
 
 
+def trusted_authserv_ids(env) -> frozenset:
+    """The mail servers whose word about a sender is believed."""
+    return comma_set("mx.google.com," + env.get("KEVINMAIL_TRUSTED_AUTHSERV", ""))
+
+
 def base_parts(env, auth, store, mailbox, kevin_part, bus, uploads) -> Parts:
     """Parts with the settings both modes share."""
     return Parts(store=store, mailbox=mailbox, kevin=kevin_part, auth=auth,
                  bus=bus, uploads=uploads,
                  vpn_nets=parse_nets(env.get("KEVINMAIL_VPN_NETS", DEFAULT_VPN_NETS)),
-                 authserv_ids=comma_set("mx.google.com," + env.get("KEVINMAIL_TRUSTED_AUTHSERV", "")),
+                 authserv_ids=trusted_authserv_ids(env),
                  mail_host_allow=comma_set(env.get("KEVINMAIL_HOST_ALLOWLIST", "")),
                  calendar_address=calendar_address(env),
                  bookings=BookingFinder(store, kevin_part, home_zone_name()))
@@ -239,6 +249,17 @@ def build_memory_feed(env, store) -> MemoryFeed | None:
     return MemoryFeed(store, Inbox(inbox_url, inbox_secret, open_without_redirects()))
 
 
+def build_calendar(env) -> KevinCalendar | None:
+    """Kevin Calendar, or None when this home server has none."""
+    calendar_url = env.get("KEVINMAIL_CALENDAR_URL")
+    if not calendar_url:
+        return None
+    calendar_secret = env.get("KEVINMAIL_CALENDAR_SECRET")
+    if not calendar_secret:
+        raise SystemExit("KEVINMAIL_CALENDAR_URL needs KEVINMAIL_CALENDAR_SECRET.")
+    return KevinCalendar(calendar_url, calendar_secret, open_without_redirects())
+
+
 def build_real_service(env) -> Service:
     """The encrypted store, IMAP sync and Mailbox, and Kevin, sharing one bus."""
     auth = build_auth(env)        # a missing setting fails before the store opens
@@ -262,8 +283,13 @@ def build_real_service(env) -> Service:
     mailbox = ImapMailbox(store, provider_for=provider_for, bus=bus,
                           uploads=upload_reader(uploads))
     memory_feed = build_memory_feed(env, store)
+    calendar = build_calendar(env)
+    invitation_feed = None
+    if calendar is not None:
+        invitation_feed = InvitationFeed(store, calendar, trusted_authserv_ids(env))
     _safety, mail_kevin, new_mail = kevin.build(store, mailbox, bus, REGISTRY, env,
-                                                memory=memory_feed)
+                                                memory=memory_feed,
+                                                invitations=invitation_feed)
     sync = SyncManager(store, provider_for=provider_for, hook=new_mail.hook, bus=bus,
                        metrics=meter, has_room=lambda: has_room_beside(store_path))
     parts = base_parts(env, auth, store, mailbox, mail_kevin, bus, uploads)
@@ -276,6 +302,7 @@ def build_real_service(env) -> Service:
     parts.sender_logos = build_sender_logos(env)
     parts.debug_reports = DebugReports(debug_folder(env, store_path))
     parts.memory = memory_feed
+    parts.calendar = calendar
     briefings = DailyBriefing(store, mail_kevin, new_mail.gpu, bus)
     parts.todays_briefing = briefings.todays
     briefings.start()
@@ -285,6 +312,9 @@ def build_real_service(env) -> Service:
         memory_feed.start()
         # Before the store closes, because the feed reads from it.
         service.closers.insert(0, memory_feed.stop)
+    if invitation_feed is not None:
+        invitation_feed.start()
+        service.closers.insert(0, invitation_feed.stop)
     return service
 
 

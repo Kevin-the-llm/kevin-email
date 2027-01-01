@@ -19,6 +19,7 @@ What Kevin Email protects, from whom, and what it can't protect.
 | A hostile email, when Kevin's memory is on | Plant a false memory or reminder | Off for each person until they turn it on. Only mail that passed its spam check goes to Kevin's inbox, without hidden text or links, and never mail that seems to give an AI orders. The inbox checks it again, Kevin reads it there without tools, and what he learns waits for the person's yes. Mail the person marks as spam or phishing is taken back |
 | A hostile email with a booking in it | Put a false event or a bad link in the calendar | Nothing is added by itself: the calendar opens with the event filled in, and the person saves it or not. Links are taken out of the words. Spam, phishing and mail that seems to give an AI orders show no booking. What Kevin reads is marked as his, and a day or time that is not in the mail is dropped |
 | A phishing email | Get a person to click or reply | Rule checks plus Kevin's verdict; links and pictures off; the real address shown before any link opens. Each person picks how strict this is, and can turn it off: then new mail gets no phishing mark and only the real address before a link opens is left. Mail that seems to give an AI orders is still kept from Kevin |
+| A hostile invitation | Fill the calendar with fake events, or change a real one | Only mail that passed its spam check goes to Kevin Calendar. That adds an event by itself only from a sender the person has written to and whose mail server vouched for it, and changes one only when its organizer wrote. Others wait in the mail for the person's answer. Nothing is answered without a tap |
 | A tracking pixel | Learn when mail was opened, and from where | Remote images blocked by default. Show images fetches them through the home server, so the sender sees the home server's address, never the phone's or browser's. "Always show" only for a sender the mail server proved, never for spam or phishing |
 | A hostile picture address | Use the image proxy to reach the home network | Only addresses inside a message the person owns; public IPs only, checked at every redirect and pinned for the connection; ports 80 and 443; 5 MB; raster types only, no SVG |
 | Hostile mail HTML | Run code or load things in the app | Sanitized on the server, then drawn with scripts and network off (Android WebView with JavaScript and network blocked; web iframe sandboxed without allow-scripts) behind a CSP that allows only data: pictures |
@@ -41,6 +42,10 @@ model; nothing goes to a cloud AI.
 With `KEVINMAIL_INBOX_URL` set, the service also holds the secret that Kevin's
 services share. It could then speak for any person at Kevin's inbox, not only
 for the people whose mail it keeps.
+
+With `KEVINMAIL_CALENDAR_URL` set, it also holds Kevin Calendar's secret for
+services. With it, it can read when people at home have plans, and put
+invitations in their calendars.
 
 ## Sender logos
 

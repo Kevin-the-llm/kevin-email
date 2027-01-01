@@ -22,7 +22,7 @@ from .booking import Booking
 # Most threads with a booking are a confirmation and a few reminders.
 NEWEST_MESSAGES = 10
 MAX_KEPT_ANSWERS = 2000
-_INVITATION = re.compile(r"^METHOD:(REQUEST|REPLY|CANCEL)\s*$", re.I | re.M)
+_INVITATION = re.compile(r"^METHOD:(REQUEST|REPLY|CANCEL|COUNTER)\s*$", re.I | re.M)
 _OWN_LABELS = {"sent", "drafts", "\\sent", "\\draft"}
 
 

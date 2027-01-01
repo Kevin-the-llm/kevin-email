@@ -263,6 +263,18 @@ class HttpMailApi implements MailApi {
     throw _problem(answer.status, errorBody);
   }
 
+  @override
+  Future<Invitation?> invitation(String messageId) async {
+    final found = _obj(await _call('GET', '/v1/messages/${_id(messageId)}/invitation'))['invitation'];
+    return found == null ? null : Invitation.fromJson(found as Map<String, dynamic>);
+  }
+
+  @override
+  Future<void> answerInvitation(String messageId, String answer, {String note = ''}) async {
+    await _callThatSends('/v1/messages/${_id(messageId)}/invitation/answer',
+        {'answer': answer, if (note.isNotEmpty) 'note': note});
+  }
+
   /// Reads [answer] to its end. A big file may take long, so only a silence
   /// ends it.
   static Future<Uint8List> _allBytes(HomeStream answer) async {
@@ -468,10 +480,14 @@ class HttpMailApi implements MailApi {
 
   @override
   Future<String> send(Outgoing outgoing) async {
-    final String body;
+    final body = await _callThatSends('/v1/send', outgoing.toJson());
+    return _obj(body)['message_id'] as String;
+  }
+
+  /// A call that sends a mail, so a second try could send it twice.
+  Future<String> _callThatSends(String path, Map<String, dynamic> body) async {
     try {
-      body = await _call('POST', '/v1/send',
-          body: outgoing.toJson(), timeout: const Duration(seconds: 90));
+      return await _call('POST', path, body: body, timeout: const Duration(seconds: 90));
     } on NoAnswer {
       // Not "can't reach home": the mail may be out, and a second tap would
       // send it twice.
@@ -481,7 +497,6 @@ class HttpMailApi implements MailApi {
       if (problem.status == 409) throw const MailRefused(maybeSent);
       rethrow;
     }
-    return _obj(body)['message_id'] as String;
   }
 
   @override

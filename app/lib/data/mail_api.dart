@@ -56,6 +56,13 @@ abstract class MailApi {
   /// One file that came with a message.
   Future<Uint8List> attachment(String messageId, String attachmentId);
 
+  /// The invitation in a message, or null without one and at a home without
+  /// Kevin Calendar.
+  Future<Invitation?> invitation(String messageId);
+
+  /// accepted, tentative, declined. Tells the organizer, with [note].
+  Future<void> answerInvitation(String messageId, String answer, {String note = ''});
+
   /// Always (or no longer) show pictures from this message's sender.
   /// Throws [MailRefused] for spam or a sender the mail server didn't prove.
   Future<void> setSenderImages(String messageId, {required bool always});
