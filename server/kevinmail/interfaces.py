@@ -200,6 +200,9 @@ class Store(Protocol):
                    sent_before: dt.datetime) -> list[Message]:
         """Sent messages from that time that are still the newest in their
         thread, newest first. Drafts, trash and spam don't count as newer."""
+    def conversation(self, owner_id: str, thread_id: str) -> Thread:
+        """The thread without its drafts, trash and spam, by the same rule as
+        unanswered(). NotFound when nothing is left."""
     def follow_up(self, owner_id: str, message_id: str) -> FollowUp | None:
         """What Kevin said about this message, or None when he hasn't read it."""
     def save_follow_up(self, owner_id: str, message_id: str, follow_up: FollowUp) -> None: ...

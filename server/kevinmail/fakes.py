@@ -310,16 +310,17 @@ class FakeStore:
         for message in self._messages.values():
             is_own = self._accounts[message.account_id].owner_id == owner_id
             if is_own and "sent" in message.labels and sent_after <= message.date <= sent_before:
-                if self._newest_in_conversation(owner_id, message.thread_id) is message:
+                if self.conversation(owner_id, message.thread_id).messages[-1] is message:
                     found.append(message)
         return sorted(found, key=lambda message: message.date, reverse=True)
 
-    def _newest_in_conversation(self, owner_id, thread_id):
-        newest = None
-        for message in self._thread_messages(owner_id, thread_id):
-            if not {"drafts", "trash", "spam"} & set(message.labels):
-                newest = message
-        return newest
+    def conversation(self, owner_id, thread_id):
+        left_out = {"drafts", "trash", "spam", KEVIN_SPAM_LABEL}
+        thread = self.thread(owner_id, thread_id)
+        kept = [message for message in thread.messages if not left_out & set(message.labels)]
+        if not kept:
+            raise NotFound(thread_id)
+        return dc.replace(thread, messages=kept)
 
     def follow_up(self, owner_id, message_id):
         return self._follow_ups.get((owner_id, message_id))

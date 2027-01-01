@@ -179,6 +179,18 @@ class UnansweredTest(Base):
                       date="07 Dec 2026 09:00:00 +0000"), labels=["\\Trash"])
         self.assertEqual(self.unanswered(), [waiting.id])
 
+    def test_a_reply_in_a_trash_or_spam_folder_has_no_label_to_tell(self):
+        waiting = self.send("q1@example.com", 5)
+        for number, folder in enumerate(("[Gmail]/Trash", "Kevin/Spam")):
+            self.add(make("Re: dinner", "Yes", "a%d@example.com" % number, irt="q1@example.com",
+                          date="07 Dec 2026 09:00:00 +0000"), folder=folder)
+        self.assertEqual(self.unanswered(), [waiting.id])
+        conversation = self.store.conversation(ALEX, waiting.thread_id)
+        self.assertEqual([m.id for m in conversation.messages], [waiting.id])
+        self.assertEqual(len(self.store.thread(ALEX, waiting.thread_id).messages), 3)
+        with self.assertRaises(interfaces.NotFound):
+            self.store.conversation(SAM, waiting.thread_id)
+
     def test_follow_ups_are_sealed_scoped_and_go_with_the_message(self):
         sent = self.send("q1@example.com", 5)
         wanted = FollowUp(True, "You asked Dana", "Did you decide on Saturday?")

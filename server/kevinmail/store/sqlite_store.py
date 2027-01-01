@@ -47,6 +47,8 @@ from . import codec, schema, textindex
 from .crypto import Keyring, StoreKeyError
 
 SECONDS_SENDS_KEPT = 30 * 24 * 60 * 60
+# A draft or a deleted reply answers nobody.
+_NOT_IN_CONVERSATION = schema.DEAD | schema.DRAFTS
 
 VIEWS = ("for_you", "inbox", "archived", "all", "unread", "starred", "sent", "drafts",
          "kevin_spam", "folder")
@@ -699,8 +701,16 @@ class SqliteStore:
 
     def thread(self, owner_id: str, thread_id: str) -> Thread:
         """A whole thread, oldest message first."""
+        return self._thread_without(owner_id, thread_id, left_out_roles=0)
+
+    def conversation(self, owner_id: str, thread_id: str) -> Thread:
+        """The thread without its drafts, trash and spam."""
+        return self._thread_without(owner_id, thread_id, _NOT_IN_CONVERSATION)
+
+    def _thread_without(self, owner_id: str, thread_id: str, left_out_roles: int) -> Thread:
         rows = self._rows("SELECT * FROM messages WHERE thread_id=? AND owner_id=? "
-                          "ORDER BY date, rowid", (thread_id, owner_id))
+                          "AND roles & ? = 0 ORDER BY date, rowid",
+                          (thread_id, owner_id, left_out_roles))
         if not rows:
             raise NotFound(thread_id)
         messages = [self._message_from_row(row) for row in rows]
@@ -1222,14 +1232,14 @@ class SqliteStore:
                    sent_before: dt.datetime) -> list[Message]:
         """Sent messages from that time that are still the newest in their
         thread, newest first."""
-        not_in_conversation = schema.DEAD | schema.DRAFTS
         rows = self._rows(
             "SELECT * FROM messages m WHERE m.owner_id=? AND m.date>=? AND m.date<=? "
             "AND m.roles & ? AND m.roles & ? = 0 AND NOT EXISTS "
             "(SELECT 1 FROM messages newer WHERE newer.thread_id=m.thread_id "
-            "AND newer.date>m.date AND newer.roles & ? = 0) ORDER BY m.date DESC, m.rowid DESC",
+            "AND (newer.date>m.date OR (newer.date=m.date AND newer.rowid>m.rowid)) "
+            "AND newer.roles & ? = 0) ORDER BY m.date DESC, m.rowid DESC",
             (owner_id, int(sent_after.timestamp()), int(sent_before.timestamp()),
-             schema.SENT, not_in_conversation, not_in_conversation))
+             schema.SENT, _NOT_IN_CONVERSATION, _NOT_IN_CONVERSATION))
         return [self._message_from_row(row) for row in rows]
 
     def follow_up(self, owner_id: str, message_id: str) -> FollowUp | None:

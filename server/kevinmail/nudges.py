@@ -28,7 +28,6 @@ DAYS_TO_SHOW = 14
 SECONDS_BETWEEN_LOOKS = 900
 
 _ROBOT = re.compile(r"^(no|not|do-?not)[-_.]?reply|^(mailer-daemon|postmaster|bounces?|unsubscribe)\b", re.I)
-_NOT_IN_CONVERSATION = {"drafts", "trash", "spam"}
 _BAD = (Verdict.SPAM, Verdict.PHISHING)
 
 
@@ -144,15 +143,10 @@ class Nudges:
     def _conversation(self, owner_id: str, message: Message) -> Thread | None:
         """The thread without drafts and deleted mail, or None when the
         message is no longer its last word."""
-        thread = self.store.thread(owner_id, message.thread_id)
-        kept = []
-        for each in thread.messages:
-            labels = {label.lower() for label in each.labels}
-            if not labels & _NOT_IN_CONVERSATION:
-                kept.append(each)
-        if not kept or kept[-1].id != message.id:
+        thread = self.store.conversation(owner_id, message.thread_id)
+        if thread.messages[-1].id != message.id:
             return None
-        return Thread(thread.id, thread.account_id, thread.subject, thread.labels, kept)
+        return thread
 
     def _may_need_answer(self, owner_id: str, thread: Thread) -> bool:
         """The checks that need no Kevin."""
