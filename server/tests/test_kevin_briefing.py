@@ -117,6 +117,19 @@ class DailyBriefingTest(unittest.TestCase):
         self.settings = Settings(briefing=False)
         self.assertIsNone(self.briefings.todays(OWNER))
 
+    def test_the_morning_summary_gets_what_needs_the_person(self):
+        suspect = KevinMark(Verdict.NONE, "", [Signal.INJECTION_SUSPECTED])
+        self.views["inbox"] = [
+            thread("Cabin", at(5, 7), Priority.NEEDS_YOU),
+            thread("Trick", at(5, 6), Priority.NEEDS_YOU, suspect),
+            thread("Bank", at(5, 6), Priority.NEEDS_YOU, KevinMark(Verdict.PHISHING)),
+            thread("News", at(4, 9)),
+            thread("Old", at(4, 7), Priority.NEEDS_YOU)]
+        subjects = [found.subject for found in self.briefings.needs_you_now(OWNER)]
+        self.assertEqual(subjects, ["Cabin"])
+        self.settings = Settings(briefing=False)
+        self.assertEqual(self.briefings.needs_you_now(OWNER), [])
+
     def test_a_busy_kevin_leaves_the_counts(self):
         def busy(prompt):
             raise KevinBusy("busy")

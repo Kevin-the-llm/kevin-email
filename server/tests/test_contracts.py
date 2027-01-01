@@ -33,6 +33,10 @@ API = os.path.join(ROOT, "..", "shared", "api")
 MAIL = os.path.join(ROOT, "..", "shared", "fixtures", "mail")
 
 
+# Kevin's other services make this call, with a secret.
+SERVICE_PATHS = {"/v1/service/needs-you"}
+
+
 def load_spec():
     with open(os.path.join(API, "openapi.yaml")) as f:
         return yaml.safe_load(f)
@@ -87,6 +91,9 @@ class OpenApiTest(unittest.TestCase):
                 with self.subTest(path=path, method=method):
                     if path == "/v1/health":
                         self.assertEqual(op.get("security"), [])
+                    elif path in SERVICE_PATHS:
+                        self.assertEqual(op.get("security"), [{"kevinService": []}])
+                        self.assertIn("401", op["responses"])
                     else:
                         self.assertNotIn("security", op, "uses the global login")
                         self.assertIn("401", op["responses"])

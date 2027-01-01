@@ -770,6 +770,24 @@ paths:
         "503": {$ref: "#/components/responses/LoginCheckDown"}
         "404": {$ref: "#/components/responses/NotFound"}
 
+  /v1/service/needs-you:
+    get:
+      summary: The mail of the last day that needs a person, for Kevin's other services.
+      description: >
+        Not for apps. The caller proves itself with the secret that Kevin's services
+        share, and names the person. Kevin's morning summary uses it. Nothing is
+        counted while the person has the daily briefing off.
+      security: [{kevinService: []}]
+      parameters:
+        - {name: X-User-Email, in: header, required: true, schema: {type: string}}
+      responses:
+        "200":
+          description: How many threads, and a few words on the newest.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/NeedsYou"}
+        "401": {$ref: "#/components/responses/SignIn"}
+
   /v1/debug-reports:
     post:
       summary: >-
@@ -919,6 +937,7 @@ paths:
 components:
   securitySchemes:
     kevinLogin: {type: http, scheme: bearer}
+    kevinService: {type: apiKey, in: header, name: X-MCP-Secret}
 
   parameters:
     AccountId:
@@ -1521,6 +1540,21 @@ components:
         needs_you: {type: integer}
         can_wait: {type: integer}
         spam: {type: integer}
+
+    NeedsYou:
+      type: object
+      required: [count, threads]
+      properties:
+        count: {type: integer, description: All threads that need the person.}
+        threads:
+          type: array
+          maxItems: 3
+          items:
+            type: object
+            required: [from, what]
+            properties:
+              from: {type: string, description: Who wrote., example: Dana}
+              what: {type: string, description: "What to do, or why, in Kevin's words.", example: Reply about Saturday}
 
     Settings:
       type: object
