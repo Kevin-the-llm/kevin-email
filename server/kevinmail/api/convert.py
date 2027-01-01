@@ -137,7 +137,7 @@ def message(m: Message, km: KevinMark,
 
 def thread(t: Thread, marks: dict[str, KevinMark], kevin_summary: dict | None,
            authserv_ids: frozenset[str] = DEFAULT_AUTHSERV,
-           show_images: dict[str, bool] | None = None) -> dict:
+           show_images: dict[str, bool] | None = None, can_make_task: bool = False) -> dict:
     """show_images says, by message id, which messages load their remote
     pictures without asking."""
     show_images = show_images or {}
@@ -146,7 +146,7 @@ def thread(t: Thread, marks: dict[str, KevinMark], kevin_summary: dict | None,
         km = marks.get(m.id, KevinMark())
         messages.append(message(m, km, authserv_ids, show_images.get(m.id, False)))
     out = {"id": t.id, "account_id": t.account_id, "subject": t.subject,
-           "labels": list(t.labels), "messages": messages}
+           "labels": list(t.labels), "messages": messages, "can_make_task": can_make_task}
     # Left out, not null, when there is none: openapi.yaml wraps it in allOf,
     # and OpenAPI 3.0 validators don't let null through allOf.
     if kevin_summary is not None:

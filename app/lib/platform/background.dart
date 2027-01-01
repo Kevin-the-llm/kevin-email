@@ -16,7 +16,8 @@ class Background {
 
   final _opens = StreamController<String>.broadcast();
 
-  /// Thread ids the person opened from a notification. The screens go there.
+  /// What the person opened from a notification (a thread's id) or from a link in
+  /// another Kevin app (a message's id). The screens go there.
   Stream<String> get openThread => _opens.stream;
 
   final _shares = StreamController<void>.broadcast();
@@ -62,7 +63,7 @@ class Background {
     if (onAndroid) await platformChannel.invokeMethod<void>('notificationActionsReady');
   }
 
-  /// A thread opened from a notification before the screens were listening.
+  /// The one that was opened before the screens were listening.
   Future<String?> takeOpenThread() async => onAndroid
       ? await platformChannel.invokeMethod<String>('takeOpenThread')
       : null;

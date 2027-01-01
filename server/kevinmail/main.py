@@ -27,6 +27,10 @@ Settings, all from the environment:
   KEVINMAIL_INBOX_URL    optional; Kevin's inbox, which makes memories and reminders of
                          mail for each person who turned that on
   KEVINMAIL_INBOX_SECRET the secret that Kevin's services share, needed with the URL
+  KEVINMAIL_TASKS_URL    optional; Kevin Tasks, for "Add to Kevin Tasks" on an email
+  KEVINMAIL_TASKS_SECRET the secret that Kevin's services share, needed with the URL
+  KEVINMAIL_WEBSITE      where a browser opens this service, like https://mail.example.com,
+                         needed with the URL: a task links back to its email there
   KEVINMAIL_SENDER_LOGOS off = no brand logos in notifications (default on;
                          the service then asks DNS and mark authorities)
   KEVINMAIL_FAKES        1 = run on fakes (never in production)
@@ -51,6 +55,7 @@ from .api.server import Parts, make_api, make_metrics
 from .api.uploads import Uploads
 from .debug_reports import DebugReports
 from .interfaces import ProviderError
+from .kevin_tasks import KevinTasks
 from .logjson import log
 from .logos.service import SenderLogos
 from .memory.feed import MemoryFeed
@@ -222,6 +227,19 @@ def build_memory_feed(env, store) -> MemoryFeed | None:
     return MemoryFeed(store, Inbox(inbox_url, inbox_secret, open_without_redirects()))
 
 
+def build_kevin_tasks(env) -> KevinTasks | None:
+    """What makes tasks from emails, or None without Kevin Tasks."""
+    tasks_url = env.get("KEVINMAIL_TASKS_URL")
+    if not tasks_url:
+        return None
+    secret = env.get("KEVINMAIL_TASKS_SECRET")
+    website = env.get("KEVINMAIL_WEBSITE", "")
+    if not secret or not website.startswith("https://"):
+        raise SystemExit("KEVINMAIL_TASKS_URL needs KEVINMAIL_TASKS_SECRET, and a "
+                         "KEVINMAIL_WEBSITE that starts with https://.")
+    return KevinTasks(tasks_url, secret, website, open_without_redirects())
+
+
 def build_real_service(env) -> Service:
     """The encrypted store, IMAP sync and Mailbox, and Kevin, sharing one bus."""
     auth = build_auth(env)        # a missing setting fails before the store opens
@@ -259,6 +277,7 @@ def build_real_service(env) -> Service:
     parts.sender_logos = build_sender_logos(env)
     parts.debug_reports = DebugReports(debug_folder(env, store_path))
     parts.memory = memory_feed
+    parts.kevin_tasks = build_kevin_tasks(env)
     service = Service(parts, collectors=[store.stats], sync=sync)
     service.closers = [new_mail.gpu.stop, mailbox.close, store.close]
     if memory_feed is not None:

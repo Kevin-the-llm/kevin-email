@@ -1,10 +1,13 @@
 // The app's frame: theme from Settings, the sign-in gate, and the switch
 // between the phone screens and the three-pane web layout.
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../data/mail_api.dart';
 import '../data/models.dart';
 import '../data/server_cas.dart';
+import '../platform/emails_to_open.dart';
 import 'compose.dart';
 import 'debug_log.dart';
 import 'inbox.dart';
@@ -174,7 +177,8 @@ class _MailAppState extends State<MailApp> {
   }
 }
 
-class MailHome extends StatelessWidget {
+/// The inbox, and the emails that a link or a notification asks for.
+class MailHome extends StatefulWidget {
   const MailHome({super.key, required this.api, this.onSettings, this.onlyNeedsYou, this.onSignOut});
   final MailApi api;
   final ValueChanged<Settings>? onSettings;
@@ -182,10 +186,71 @@ class MailHome extends StatelessWidget {
   final SignOut? onSignOut;
 
   @override
+  State<MailHome> createState() => _MailHomeState();
+}
+
+class _MailHomeState extends State<MailHome> {
+  final _webLayout = GlobalKey<WebLayoutState>();
+  late final StreamSubscription<String> _arrivals;
+
+  @override
+  void initState() {
+    super.initState();
+    _arrivals = emailsToOpen.arrived.listen(_open);
+    _openWaiting();
+  }
+
+  @override
+  void dispose() {
+    _arrivals.cancel();
+    super.dispose();
+  }
+
+  Future<void> _openWaiting() async {
+    final id = await emailsToOpen.take();
+    if (id != null) await _open(id);
+  }
+
+  /// Opens the thread with this id, or the one that the message with this id is in.
+  Future<void> _open(String id) async {
+    if (!mounted) return;
+    if (!id.startsWith('m_')) {
+      _showThread(id);
+      return;
+    }
+    final threadId = await guarded(context, () => widget.api.threadOfMessage(id));
+    if (threadId != null && mounted) _showThread(threadId);
+  }
+
+  void _showThread(String threadId) {
+    final webLayout = _webLayout.currentState;
+    if (webLayout != null) {
+      webLayout.open(threadId);
+      return;
+    }
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => ThreadScreen(api: widget.api, threadId: threadId),
+      ),
+    );
+  }
+
+  @override
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (context, box) => box.maxWidth >= wideLayoutWidth
-        ? WebLayout(api: api, onSettings: onSettings, onlyNeedsYou: onlyNeedsYou, onSignOut: onSignOut)
-        : InboxScreen(api: api, onSettings: onSettings, onlyNeedsYou: onlyNeedsYou, onSignOut: onSignOut),
+        ? WebLayout(
+            key: _webLayout,
+            api: widget.api,
+            onSettings: widget.onSettings,
+            onlyNeedsYou: widget.onlyNeedsYou,
+            onSignOut: widget.onSignOut,
+          )
+        : InboxScreen(
+            api: widget.api,
+            onSettings: widget.onSettings,
+            onlyNeedsYou: widget.onlyNeedsYou,
+            onSignOut: widget.onSignOut,
+          ),
   );
 }
 

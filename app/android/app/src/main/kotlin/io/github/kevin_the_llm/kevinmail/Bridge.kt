@@ -137,7 +137,8 @@ class Bridge(private val context: Context, messenger: BinaryMessenger) :
     }
 
     /**
-     * A tap on a notification: tell Dart. It is kept for takeOpenThread only
+     * A tap on a notification, or on a link to an email in Kevin Tasks, which gives a
+     * message's id instead: tell Dart. It is kept for takeOpenThread only
      * until Dart says the screens have it, so a tap opens its thread once.
      */
     fun openThread(thread: String) {

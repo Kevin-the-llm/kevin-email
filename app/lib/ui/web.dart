@@ -26,10 +26,10 @@ class WebLayout extends StatefulWidget {
 
 
   @override
-  State<WebLayout> createState() => _WebLayoutState();
+  State<WebLayout> createState() => WebLayoutState();
 }
 
-class _WebLayoutState extends State<WebLayout> {
+class WebLayoutState extends State<WebLayout> {
   MailView _view = MailView.forYou;
   bool _searching = false;
   _Right _right = _Right.empty;
@@ -91,10 +91,11 @@ class _WebLayoutState extends State<WebLayout> {
         return;
       }
     }
-    _open(t.id, t);
+    open(t.id, t);
   }
 
-  void _open(String threadId, [ThreadSummary? s]) => _leave(() {
+  /// Shows a thread in the right pane.
+  void open(String threadId, [ThreadSummary? s]) => _leave(() {
     _threadKey = GlobalKey<ThreadViewState>();
     _threadId = threadId;
     _summary = s;
@@ -271,11 +272,11 @@ class _WebLayoutState extends State<WebLayout> {
         api: widget.api,
         selectedId: _threadId,
         onBack: () => setState(() => _searching = false),
-        onOpen: _open,
+        onOpen: open,
       );
     }
     if (_view == MailView.kevinSpam) {
-      return SpamView(api: widget.api, selectedId: _threadId, onOpen: (t) => _open(t.id, t));
+      return SpamView(api: widget.api, selectedId: _threadId, onOpen: (t) => open(t.id, t));
     }
     return InboxList(
       key: _list,
