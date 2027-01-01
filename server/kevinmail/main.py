@@ -27,6 +27,8 @@ Settings, all from the environment:
   KEVINMAIL_INBOX_URL    optional; Kevin's inbox, which makes memories and reminders of
                          mail for each person who turned that on
   KEVINMAIL_INBOX_SECRET the secret that Kevin's services share, needed with the URL
+  KEVINMAIL_SERVICE_SECRET optional; the secret that Kevin's services share. With it,
+                         Kevin's morning summary may ask which mail needs a person
   KEVINMAIL_CALENDAR_URL  optional; Kevin Calendar, which gets the invitations in mail
                          and keeps the person's answers
   KEVINMAIL_CALENDAR_SECRET  its KEVINCAL_SERVICE_SECRET, needed with the URL
@@ -290,6 +292,8 @@ def build_real_service(env) -> Service:
     parts.calendar = calendar
     briefings = DailyBriefing(store, mail_kevin, new_mail.gpu, bus)
     parts.todays_briefing = briefings.todays
+    parts.needs_you_now = briefings.needs_you_now
+    parts.service_secret = env.get("KEVINMAIL_SERVICE_SECRET")
     briefings.start()
     nudges = Nudges(store, safety, mail_kevin, new_mail.gpu, bus)
     parts.nudges = nudges
