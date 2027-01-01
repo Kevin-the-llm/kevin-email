@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.21.0](https://github.com/Kevin-the-llm/kevin-email/compare/v0.20.0...v0.21.0) (2027-01-01)
+
+
+### Features
+
+* share text and files from other apps into a new email ([#117](https://github.com/Kevin-the-llm/kevin-email/issues/117)) ([c9576c1](https://github.com/Kevin-the-llm/kevin-email/commit/c9576c1e14b9956e0b463761b93bc13b492b65da))
+
 ## [0.20.0](https://github.com/Kevin-the-llm/kevin-email/compare/v0.19.1...v0.20.0) (2026-12-30)
 
 
