@@ -47,6 +47,7 @@ class FakeStore:
         self._image_senders: set[tuple[str, str]] = set()
         self._settings: dict[str, Settings] = {}
         self._memory_queue: dict[str, tuple[str, str]] = {}
+        self._calendar_queue: dict[str, str] = {}
         self._sends: dict[tuple[str, str], dict] = {}
         self._follow_ups: dict[tuple[str, str], FollowUp] = {}
 
@@ -362,6 +363,16 @@ class FakeStore:
         waiting = self._memory_queue.get(message_id)
         if waiting is not None and waiting[1] == change:
             del self._memory_queue[message_id]
+
+    # what Kevin Calendar still has to see
+    def queue_for_calendar(self, owner_id, message_id):
+        self._calendar_queue[message_id] = owner_id
+
+    def calendar_queue(self):
+        return [(owner_id, message_id) for message_id, owner_id in self._calendar_queue.items()]
+
+    def leave_calendar_queue(self, message_id):
+        self._calendar_queue.pop(message_id, None)
 
 
 class FakeSession:

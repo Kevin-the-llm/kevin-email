@@ -404,6 +404,72 @@ paths:
               schema: {$ref: "#/components/schemas/Error"}
         "503": {$ref: "#/components/responses/LoginCheckDown"}
 
+  /v1/messages/{messageId}/invitation:
+    parameters:
+      - {$ref: "#/components/parameters/MessageId"}
+    get:
+      summary: The invitation in a message, read by Kevin Calendar.
+      description: >
+        Null for a message without one, for spam and phishing, for what the
+        person sent, and at a home without Kevin Calendar. The app asks only
+        for a message with a calendar file.
+      responses:
+        "200":
+          description: What it says, and what the person answered.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/MessageInvitation"}
+        "401": {$ref: "#/components/responses/SignIn"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "502": {$ref: "#/components/responses/CalendarDown"}
+        "503": {$ref: "#/components/responses/LoginCheckDown"}
+
+  /v1/messages/{messageId}/invitation/answer:
+    parameters:
+      - {$ref: "#/components/parameters/MessageId"}
+    post:
+      summary: Answer an invitation.
+      description: >
+        Puts the event in the person's calendar with the answer, and sends the
+        answer to the organizer from the mailbox that got the invitation. Only
+        a person's tap calls this; Kevin never does.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [answer]
+              properties:
+                answer: {type: string, enum: [accepted, tentative, declined]}
+                note: {type: string, maxLength: 500, description: A few words for the organizer.}
+      responses:
+        "200":
+          description: The answer was sent.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [message_id]
+                properties:
+                  message_id: {type: string}
+                  thread_id: {type: string}
+        "400": {$ref: "#/components/responses/Bad"}
+        "401": {$ref: "#/components/responses/SignIn"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "409":
+          description: The answer may have been sent already. The body's code is maybe_sent.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
+        "422":
+          description: There is no invitation to answer, or the person has no calendar yet.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
+        "502": {$ref: "#/components/responses/CalendarDown"}
+        "503": {$ref: "#/components/responses/LoginCheckDown"}
+
   /v1/uploads:
     post:
       summary: Upload a file to attach to a message being written. Kept 24 hours.
@@ -937,6 +1003,11 @@ components:
           schema: {$ref: "#/components/schemas/Error"}
           example: {error: "Can't check your login right now. Try again in a minute.",
                     code: login_check_down}
+    CalendarDown:
+      description: Kevin Calendar can't be reached, or the provider refused the mail. Nothing was sent.
+      content:
+        application/json:
+          schema: {$ref: "#/components/schemas/Error"}
     KevinBusy:
       description: >
         Try again later; never a sign-out. On the /v1/kevin/* calls a 503 is
@@ -1316,6 +1387,15 @@ components:
         forward_of: {type: string, description: Message id being forwarded. Its attachments come along.}
         uploads: {type: array, items: {type: string}, description: Upload ids.}
         draft_id: {type: string, description: Sending a saved draft removes it from Drafts.}
+        calendar:
+          description: >
+            An invitation, or an answer to one, that goes with the mail. Kevin
+            Calendar sends them this way. A draft doesn't keep it.
+          type: object
+          required: [method, ics]
+          properties:
+            method: {type: string, enum: [REQUEST, CANCEL, REPLY]}
+            ics: {type: string, maxLength: 500000}
 
     Draft:
       type: object
@@ -1365,6 +1445,58 @@ components:
         asks_you: {type: string, nullable: true, description: "The question put to the person, if any."}
         message_count: {type: integer}
         made_at: {type: string, format: date-time}
+
+    MessageInvitation:
+      type: object
+      required: [invitation]
+      properties:
+        invitation:
+          nullable: true
+          allOf: [{$ref: "#/components/schemas/Invitation"}]
+
+    Invitation:
+      description: InvitationInMail in Kevin Calendar's API. It comes from there as it is.
+      type: object
+      nullable: true
+      required: [method, title, location, all_day, start, end, time_zone, rrule, organizer, guests,
+                 event_id, my_answer, is_outdated]
+      properties:
+        method:
+          type: string
+          enum: [REQUEST, CANCEL, REPLY, COUNTER]
+          description: An invitation or an update, a cancellation, a guest's answer, or another time that a guest asks for.
+        title: {type: string}
+        location: {type: string}
+        all_day: {type: boolean}
+        start: {type: string, description: "2027-01-08T19:00, a clock time in time_zone. 2027-01-08 when all_day."}
+        end: {type: string, description: As start. The day after the last one when all_day.}
+        time_zone: {type: string, nullable: true, example: America/Chicago}
+        rrule: {type: string, nullable: true, description: How it repeats (RFC 5545).}
+        organizer:
+          type: object
+          nullable: true
+          required: [address, name]
+          properties:
+            address: {type: string}
+            name: {type: string}
+            is_me: {type: boolean}
+        guests:
+          type: array
+          items:
+            type: object
+            required: [address]
+            properties:
+              address: {type: string}
+              name: {type: string}
+              is_optional: {type: boolean}
+              answer: {type: string, enum: [needs_action, accepted, tentative, declined]}
+              note: {type: string}
+        event_id: {type: string, nullable: true, description: Null while it is not in the calendar.}
+        my_answer:
+          type: string
+          nullable: true
+          enum: [needs_action, accepted, tentative, declined, null]
+        is_outdated: {type: boolean, description: True when a newer message about it came since.}
 
     WriteRequest:
       type: object

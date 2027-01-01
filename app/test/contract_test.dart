@@ -82,6 +82,14 @@ void main() {
     expect(addresses.map((address) => address.shown), ['Dana Whitfield', 'sam@example.com']);
   });
 
+  test('MessageInvitation', () {
+    final json = example('MessageInvitation')['invitation'] as Map<String, dynamic>;
+    final invitation = Invitation.fromJson(json);
+    expect(invitation.organizer!.shown, 'Dana Whitfield');
+    expect(invitation.guests.last.note, "Can't wait");
+    expect(invitation.myAnswer, isNull);
+  });
+
   test('every example has a test above', () {
     final names = Directory('../shared/api/examples')
         .listSync()
@@ -92,7 +100,7 @@ void main() {
       'ThreadPage.json', 'Thread.json', 'Event.json', 'Settings.json',
       'Connection.json', 'KevinSummary.json', 'Me.json', 'Briefing.json',
       'SearchPage.json', 'Draft.json', 'Fix.json', 'DebugReport.json',
-      'KevinMemory.json', 'ContactList.json', 'NudgeList.json',
+      'KevinMemory.json', 'MessageInvitation.json', 'ContactList.json', 'NudgeList.json',
     });
   });
 }

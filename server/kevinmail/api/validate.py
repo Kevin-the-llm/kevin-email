@@ -9,7 +9,9 @@ from __future__ import annotations
 import datetime as dt
 import re
 
-from ..models import PHISHING_LEVELS, SPAM_LEVELS, Address, Outgoing, ProviderKind, Settings
+from ..models import (
+    PHISHING_LEVELS, SPAM_LEVELS, Address, CalendarPart, Outgoing, ProviderKind, Settings,
+)
 
 
 class Bad(ValueError):
@@ -174,7 +176,31 @@ def outgoing(body, is_draft: bool = False) -> Outgoing:
         in_reply_to=string(b, "in_reply_to", required=False, max_len=200),
         forward_of=string(b, "forward_of", required=False, max_len=200),
         uploads=list(uploads),
-        draft_id=string(b, "draft_id", required=False, max_len=200))
+        draft_id=string(b, "draft_id", required=False, max_len=200),
+        calendar=calendar_part(b))
+
+
+CALENDAR_METHODS = ("REQUEST", "CANCEL", "REPLY")
+MAX_ICS = 500_000
+
+
+def calendar_part(body: dict) -> CalendarPart | None:
+    """The invitation or answer that goes with a mail, if there is one."""
+    if body.get("calendar") is None:
+        return None
+    part = obj(body["calendar"])
+    return CalendarPart(method=string(part, "method", allowed=CALENDAR_METHODS),
+                        ics=string(part, "ics", max_len=MAX_ICS))
+
+
+INVITATION_ANSWERS = ("accepted", "tentative", "declined")
+
+
+def invitation_answer(body) -> tuple[str, str | None]:
+    """(answer, what the person wrote with it)"""
+    b = obj(body)
+    return (string(b, "answer", allowed=INVITATION_ANSWERS),
+            string(b, "note", required=False, max_len=500))
 
 
 _TIME = re.compile(r"^([01][0-9]|2[0-3]):[0-5][0-9]$")

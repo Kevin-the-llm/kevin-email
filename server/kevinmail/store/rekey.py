@@ -49,6 +49,7 @@ def rekey(old: SqliteStore, new_path: str, new_keys: Keyring,
         _copy_contacts_and_settings(old, new, owner_moves)
         _copy_memory_queue(old, new, owner_moves)
         _copy_follow_ups(old, new, owner_moves)
+        _copy_calendar_queue(old, new, owner_moves)
     except BaseException:
         new.close()
         os.remove(new_path)
@@ -140,6 +141,12 @@ def _copy_follow_ups(old: SqliteStore, new: SqliteStore, owner_moves: dict) -> N
         owner_id, message_id = row["owner_id"], row["message_id"]
         follow_up = old.follow_up(owner_id, message_id)
         new.save_follow_up(owner_moves.get(owner_id, owner_id), message_id, follow_up)
+
+
+def _copy_calendar_queue(old: SqliteStore, new: SqliteStore, owner_moves: dict) -> None:
+    """What Kevin Calendar still has to see, in the same order."""
+    for owner_id, message_id in old.calendar_queue():
+        new.queue_for_calendar(owner_moves.get(owner_id, owner_id), message_id)
 
 
 def main(argv: list[str]) -> int:
