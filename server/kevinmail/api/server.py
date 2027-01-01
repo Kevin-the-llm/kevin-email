@@ -30,6 +30,8 @@ import urllib.parse
 from typing import Callable
 
 from .. import interfaces as i
+from ..invitations import CalendarDown, NotForCalendar
+from ..invitations.find import find_invitation
 from ..logjson import hid, log
 from ..memory import InboxDown, SharedLogin
 from ..models import (
@@ -45,6 +47,7 @@ from .connection import DEFAULT_VPN_NETS, describe, parse_nets
 from .prom import REGISTRY, Registry
 from .uploads import TooLarge, Uploads
 
+CALENDAR_DOWN = "Kevin Calendar can't be reached right now. Try again in a minute."
 MAX_JSON = 2 * 1024 * 1024
 KEEPALIVE_S = 25
 MAX_CONTACTS = 2000            # the app filters them as the person types
@@ -94,6 +97,8 @@ class Parts:
     debug_reports: object | None = None
     # memory.feed.MemoryFeed, or None on a home server without Kevin's inbox.
     memory: object | None = None
+    # invitations.calendar.KevinCalendar, or None on a home server without it.
+    calendar: object | None = None
 
 
 class Reply(Exception):
@@ -124,6 +129,8 @@ ROUTES: list[tuple[str, str, str]] = [
     ("GET", "/v1/messages/{messageId}/attachments/{attachmentId}", "attachment"),
     ("GET", "/v1/messages/{messageId}/images/{index}", "message_image"),
     ("PUT", "/v1/messages/{messageId}/sender-images", "sender_images"),
+    ("GET", "/v1/messages/{messageId}/invitation", "invitation"),
+    ("POST", "/v1/messages/{messageId}/invitation/answer", "answer_invitation"),
     ("POST", "/v1/uploads", "upload"),
     ("POST", "/v1/drafts", "save_draft"),
     ("PUT", "/v1/drafts/{draftId}", "replace_draft"),
@@ -651,6 +658,44 @@ class Api(http.server.BaseHTTPRequestHandler):
         self._publish("thread.updated", account_id=m.account_id, thread_id=m.thread_id)
         self._json(200, {"always": always})
 
+    def _invitation_mail(self, message) -> dict | None:
+        """The invitation in a message for the calendar, or None without one."""
+        if self.parts.calendar is None:
+            return None
+        # A tap on Yes would tell a spammer that someone reads this address.
+        if self.parts.store.mark(message.id).verdict in (Verdict.SPAM, Verdict.PHISHING):
+            return None
+        return find_invitation(self.parts.store, self.owner.id, message, self.parts.authserv_ids)
+
+    def h_invitation(self, messageId):
+        message = self.parts.store.message(self.owner.id, messageId)     # 404 if not theirs
+        mail = self._invitation_mail(message)
+        invitation = None
+        if mail is not None:
+            try:
+                invitation = self.parts.calendar.look(self.owner.id, mail)
+            except NotForCalendar:
+                pass        # any .ics file comes here, and it stays an attachment
+            except CalendarDown:
+                raise Reply(502, CALENDAR_DOWN) from None
+        self._json(200, {"invitation": invitation})
+
+    def h_answer_invitation(self, messageId):
+        answer, note = validate.invitation_answer(self._read_json())
+        message = self.parts.store.message(self.owner.id, messageId)     # 404 if not theirs
+        mail = self._invitation_mail(message)
+        if mail is None:
+            raise Reply(422, "This email has no invitation to answer.")
+        try:
+            reply = self.parts.calendar.answer(self.owner.id, mail, answer, note)
+        except NotForCalendar as problem:
+            raise Reply(422, str(problem)) from None
+        except CalendarDown:
+            raise Reply(502, CALENDAR_DOWN) from None
+        outgoing = validate.outgoing({**reply, "account_id": message.account_id,
+                                      "in_reply_to": message.id})
+        self._json(200, self._send(outgoing, None))
+
     def h_upload(self):
         filename = self._q("filename")
         if not filename or len(filename) > 500:
@@ -714,11 +759,14 @@ class Api(http.server.BaseHTTPRequestHandler):
     def h_send(self):
         o = self._outgoing()
         key = validate.idempotency_key(self.headers.get("Idempotency-Key"))
+        self._json(200, self._send(o, key))
+
+    def _send(self, o: Outgoing, key: str | None) -> dict:
+        """Send it, unless an earlier call with this key did -> the ids for the app."""
         if key is not None:
             earlier = self.parts.store.start_send(self.owner.id, key)
             if earlier is not None:
-                self._answer_earlier_send(earlier)
-                return
+                return self._earlier_send(earlier)
         try:
             message_id, thread_id = self.parts.mailbox.send(self.owner.id, o)
         except i.MaybeSent as e:
@@ -741,14 +789,13 @@ class Api(http.server.BaseHTTPRequestHandler):
         log("sent", account=o.account_id, message=hid(message_id),
             recipients=len(o.to) + len(o.cc) + len(o.bcc))
         self._publish("thread.updated", account_id=o.account_id, thread_id=thread_id)
-        self._json(200, {"message_id": message_id, "thread_id": thread_id})
+        return {"message_id": message_id, "thread_id": thread_id}
 
-    def _answer_earlier_send(self, earlier: dict):
+    @staticmethod
+    def _earlier_send(earlier: dict) -> dict:
         """The answer when this key was used before. Nothing is sent now."""
         if earlier["state"] == "sent":
-            self._json(200, {"message_id": earlier["message_id"],
-                             "thread_id": earlier["thread_id"]})
-            return
+            return {"message_id": earlier["message_id"], "thread_id": earlier["thread_id"]}
         raise Reply(409, "It may have been sent already. Look in Sent.", "maybe_sent")
 
     def h_search(self):
