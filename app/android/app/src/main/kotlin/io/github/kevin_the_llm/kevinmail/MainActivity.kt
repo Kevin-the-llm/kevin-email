@@ -60,8 +60,22 @@ class MainActivity : FlutterActivity() {
             MailEngine.bridge?.share(shared)
             return
         }
+        if (intent.action == OPEN_EMAIL) {
+            val messageId = intent.data?.fragment?.removePrefix("/email/") ?: return
+            // The screens tell a message from a thread by this.
+            if (messageId.startsWith("m_")) MailEngine.bridge?.openThread(messageId)
+            return
+        }
         if (!Notifier.fromUs(this, intent)) return
         val thread = intent.getStringExtra(Notifier.EXTRA_THREAD) ?: return
         MailEngine.bridge?.openThread(thread)
+    }
+
+    companion object {
+        /**
+         * Kevin Tasks asks with this for an email like
+         * https://mail.example.com/#/email/m_12ab. Only the signed-in person's own opens.
+         */
+        private const val OPEN_EMAIL = "io.github.kevin_the_llm.kevinmail.OPEN_EMAIL"
     }
 }

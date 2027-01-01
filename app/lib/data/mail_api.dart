@@ -42,6 +42,17 @@ abstract class MailApi {
   /// Null when the sender has no verified logo or home can't say.
   Future<Uint8List?> senderLogo(String threadId);
 
+  /// Which thread a message is in. Throws [MailRefused] when the email is gone.
+  Future<String> threadOfMessage(String messageId);
+
+  /// Makes a task in Kevin Tasks that links back to the thread. When there is an
+  /// open one already, that one is the answer, unless [again]. Throws
+  /// [MailRefused] with what the person can do.
+  Future<EmailTask> makeTask(String threadId, {bool again = false});
+
+  /// Takes back a task that [makeTask] made.
+  Future<void> deleteTask(String taskId);
+
   /// archive, trash, star, unstar, read, unread, move, add_label, remove_label.
   Future<ThreadSummary> act(String threadId, String action, {String? label});
 

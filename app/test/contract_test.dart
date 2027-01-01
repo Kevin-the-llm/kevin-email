@@ -25,6 +25,8 @@ void main() {
     final t = Thread.fromJson(example('Thread'));
     expect(t.messages.single.from.shown, 'Dana Whitfield');
     expect(t.summary!.asksYou, isNotNull);
+    expect(t.canMakeTask, isTrue);
+    expect(EmailTask.fromJson(example('EmailTask')).isNew, isTrue);
   });
 
   test('Event, Settings, Connection, KevinSummary', () {
@@ -94,7 +96,7 @@ void main() {
       'ThreadPage.json', 'Thread.json', 'Event.json', 'Settings.json',
       'Connection.json', 'KevinSummary.json', 'Me.json', 'Briefing.json',
       'SearchPage.json', 'Draft.json', 'Fix.json', 'DebugReport.json',
-      'KevinMemory.json', 'MessageInvitation.json', 'ContactList.json',
+      'KevinMemory.json', 'MessageInvitation.json', 'ContactList.json', 'EmailTask.json',
     });
   });
 }

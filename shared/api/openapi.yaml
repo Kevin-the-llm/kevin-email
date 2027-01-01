@@ -268,6 +268,92 @@ paths:
         "503": {$ref: "#/components/responses/LoginCheckDown"}
         "404": {$ref: "#/components/responses/NotFound"}
 
+  /v1/threads/{threadId}/task:
+    parameters:
+      - {$ref: "#/components/parameters/ThreadId"}
+    post:
+      summary: Make a task in Kevin Tasks from a thread.
+      description: >
+        The task has the subject as its title and links back to the newest message
+        that somebody else wrote. It goes on top of the person's default list. When
+        an open task links to one of the messages already, like one that Kevin found
+        himself, that one is the answer, unless again is true.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [again]
+              properties:
+                again: {type: boolean, description: Make one even if there is one.}
+      responses:
+        "200":
+          description: There was one already (is_new is false).
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/EmailTask"}
+        "201":
+          description: Made.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/EmailTask"}
+        "400": {$ref: "#/components/responses/Bad"}
+        "401": {$ref: "#/components/responses/SignIn"}
+        "503": {$ref: "#/components/responses/LoginCheckDown"}
+        "404":
+          description: No such thread, or this server has no Kevin Tasks (can_make_task is false).
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
+        "422":
+          description: The person has to open Kevin Tasks once first.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
+        "502":
+          description: Kevin Tasks can't be reached.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
+
+  /v1/tasks/{taskId}:
+    parameters:
+      - {name: taskId, in: path, required: true, schema: {type: string, format: uuid}}
+    delete:
+      summary: Delete a task in Kevin Tasks, to undo making it.
+      responses:
+        "204": {description: It is gone.}
+        "401": {$ref: "#/components/responses/SignIn"}
+        "503": {$ref: "#/components/responses/LoginCheckDown"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "502":
+          description: Kevin Tasks can't be reached.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
+
+  /v1/messages/{messageId}/thread:
+    parameters:
+      - {$ref: "#/components/parameters/MessageId"}
+    get:
+      summary: Which thread a message is in, for a link to an email.
+      description: >
+        A link names the message, because its id stays while threads are joined.
+      responses:
+        "200":
+          description: The thread.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [thread_id]
+                properties:
+                  thread_id: {type: string}
+        "401": {$ref: "#/components/responses/SignIn"}
+        "503": {$ref: "#/components/responses/LoginCheckDown"}
+        "404": {$ref: "#/components/responses/NotFound"}
+
   /v1/threads/{threadId}/actions:
     parameters:
       - {$ref: "#/components/parameters/ThreadId"}
@@ -1367,18 +1453,29 @@ components:
 
     Thread:
       type: object
-      required: [id, account_id, subject, messages, labels]
+      required: [id, account_id, subject, messages, labels, can_make_task]
       properties:
         id: {type: string}
         account_id: {type: string}
         subject: {type: string}
         labels: {type: array, items: {type: string}}
         messages: {type: array, items: {$ref: "#/components/schemas/Message"}}
+        can_make_task:
+          type: boolean
+          description: Whether this home server has Kevin Tasks. Older servers leave it out.
         summary:
           $ref: "#/components/schemas/KevinSummary"
         # summary: the last summary made for this thread, if still current.
         # LEFT OUT when there is none; never null (a $ref can't be nullable
         # in OpenAPI 3.0).
+
+    EmailTask:
+      type: object
+      required: [id, title, is_new]
+      properties:
+        id: {type: string, format: uuid}
+        title: {type: string}
+        is_new: {type: boolean, description: False for one that was there already.}
 
     ThreadAction:
       type: object
