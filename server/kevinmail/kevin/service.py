@@ -1,11 +1,12 @@
 """service.py -- MailKevin, the Kevin in interfaces.py.
 
-Four on-tap features, in Alex's order (each one waits in the GPU line
+Five on-tap features, in Alex's order (each one waits in the GPU line
 ahead of background work):
   summarize        Sum up: up to 5 points and the question put to the person
   suggest_replies  three short replies; a tap puts one in the compose box
   write            Help me write: write, shorter, friendlier, more_formal
   proofread        fixes with character offsets, accepted one by one
+  ask              a question about the whole inbox, answered from a few emails
 plus explain_crash, for the debug logs the app sends (not mail),
 and four background ones, called from inside the line:
   screen           spam / phishing / ok, with the rules' signals (hook.py)
@@ -28,6 +29,7 @@ from ..logjson import hid, log
 from ..models import (FollowUp, KevinMark, Message, SafetyReport, Signal, Thread, ThreadSummary,
                       Triage, Verdict)
 from ..safety.check import kevin_text as safety_kevin_text, rules_say_phishing
+from . import ask as inbox_search
 from . import guard, prompts
 from .client import Transport
 from .gpu import GpuQueue
@@ -46,6 +48,10 @@ BRIEFING_THREADS = 12
 BRIEFING_CHARS = 500
 TAP_TIMEOUT_S = 90
 BACKGROUND_TIMEOUT_S = 180
+# A question about the inbox asks Kevin twice, and the app waits 120 s in all.
+ASK_WORDS_TIMEOUT_S = 30
+ASK_TIMEOUT_S = 75
+NOTHING_FOUND = "I didn't find an answer to that in your email."
 
 
 # The spam part of the screen prompt for each spam level.
@@ -135,10 +141,11 @@ class MailKevin:
     # ---- plumbing ----------------------------------------------------------
 
     def _ask(self, feature: str, prompt: str, parse: Callable[[str], object],
-             tap: bool = True):
+             tap: bool = True, timeout: float | None = None):
         """Ask, time it, count failures, and parse. A parse that gives None
         is asked once more (models slip); then KevinRefused."""
-        timeout = TAP_TIMEOUT_S if tap else BACKGROUND_TIMEOUT_S
+        if timeout is None:
+            timeout = TAP_TIMEOUT_S if tap else BACKGROUND_TIMEOUT_S
 
         deadline = time.monotonic() + timeout
 
@@ -258,6 +265,40 @@ class MailKevin:
             return []
         prompt = prompts.fill("proofread", draft=prompts.angle_safe(text))
         return self._ask("proofread", prompt, lambda a: guard.parse_fixes(a, text))
+
+    def ask(self, owner_id: str, question: str, account_id: str | None = None) -> tuple[str, list[Message]]:
+        """The answer to a question about the person's mail, and the emails
+        it came from. No emails when nothing answers it."""
+        question = (question or "").strip()
+        if not question:
+            raise ValueError("Ask a question.")
+        if len(question) > inbox_search.QUESTION_MAX:
+            raise ValueError("That is too long for Kevin.")
+        words = inbox_search.words_to_find(question, self._suggest_words(question))
+        found = inbox_search.find_messages(self.store, owner_id, words, account_id)
+        picked = inbox_search.pick_readable(
+            found, lambda message: self._check(owner_id, message),
+            lambda message: self.store.mark(message.id).verdict)
+        if not picked:
+            return NOTHING_FOUND, []
+        parts = [(message, inbox_search.part_about(words, report)) for message, report in picked]
+        prompt = prompts.fill(
+            "ask", now=self._now(), ask=prompts.angle_safe(question),
+            mail=prompts.mail_block(parts, self._me(owner_id, picked), with_headers=True))
+        answer, numbers = self._ask("ask", prompt, lambda a: guard.parse_answer(a, len(picked)),
+                                    timeout=ASK_TIMEOUT_S)
+        if not answer:
+            return NOTHING_FOUND, []
+        return answer, [picked[number - 1][0] for number in numbers]
+
+    def _suggest_words(self, question: str) -> list[str]:
+        """Words that the email with the answer could hold. Without them the
+        question's own words still find something."""
+        prompt = prompts.fill("ask_words", now=self._now(), ask=prompts.angle_safe(question))
+        try:
+            return self._ask("ask_words", prompt, guard.parse_words, timeout=ASK_WORDS_TIMEOUT_S)
+        except KevinBusy:
+            return []
 
     def explain_crash(self, owner_id: str, report: dict) -> str:
         """A few plain lines on what went wrong, from a debug report's log."""

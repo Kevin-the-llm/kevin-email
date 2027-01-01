@@ -28,7 +28,8 @@ Settings, all from the environment:
                          mail for each person who turned that on
   KEVINMAIL_INBOX_SECRET the secret that Kevin's services share, needed with the URL
   KEVINMAIL_SERVICE_SECRET optional; the secret that Kevin's services share. With it,
-                         Kevin's morning summary may ask which mail needs a person
+                         Kevin's morning summary may ask which mail needs a person,
+                         and his main chat may put a person's question to their inbox
   KEVINMAIL_CALENDAR_URL  optional; Kevin Calendar, which gets the invitations in mail
                          and keeps the person's answers
   KEVINMAIL_CALENDAR_SECRET  its KEVINCAL_SERVICE_SECRET, needed with the URL

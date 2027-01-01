@@ -33,8 +33,8 @@ API = os.path.join(ROOT, "..", "shared", "api")
 MAIL = os.path.join(ROOT, "..", "shared", "fixtures", "mail")
 
 
-# Kevin's other services make this call, with a secret.
-SERVICE_PATHS = {"/v1/service/needs-you"}
+# Kevin's other services make these calls, with a secret.
+SERVICE_PATHS = {"/v1/service/needs-you", "/v1/service/ask"}
 
 
 def load_spec():

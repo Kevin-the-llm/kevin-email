@@ -153,10 +153,11 @@ void main() {
     expect(find.text('Prize Center'), findsOneWidget);
   });
 
-  testWidgets('search: matches, highlights and Ask your inbox coming later', (tester) async {
+  testWidgets('search: matches, highlights and the answer with its emails', (tester) async {
     await pumpScreen(tester, SearchScreen(api: FakeMailApi(), initial: 'when is the cabin dinner?'));
     expect(find.text("Kevin's answer from your mail"), findsOneWidget);
-    expect(find.textContaining('coming later'), findsOneWidget);
+    expect(find.text('You check in on Friday at 4 PM.'), findsOneWidget);
+    expect(find.text('Kevin read these to answer'), findsOneWidget);
     expect(find.text('Messages that match'), findsOneWidget);
     expect(find.text("Re: Cabin weekend, who's bringing what"), findsOneWidget);
     expect(find.text('Has attachment'), findsOneWidget);
@@ -164,6 +165,41 @@ void main() {
     await tester.tap(find.text('Has attachment'));
     await tester.pumpAndSettle();
     expect(find.text("Re: Cabin weekend, who's bringing what"), findsNothing);
+  });
+
+  testWidgets('a source under the answer opens its email', (tester) async {
+    String? opened;
+    final view = SearchView(api: FakeMailApi(), initial: 'when is the cabin dinner?', onOpen: (id) => opened = id);
+    await pumpScreen(tester, Scaffold(body: view));
+    await tester.tap(find.textContaining(': Re: Cabin weekend'));
+    expect(opened, 't_cabin');
+  });
+
+  testWidgets('a half-typed question is not put to Kevin', (tester) async {
+    final api = FakeMailApi();
+    await pumpScreen(tester, SearchScreen(api: api));
+    await tester.enterText(find.byType(TextField), 'when is the cab');
+    await tester.pumpAndSettle(const Duration(seconds: 1));
+    expect(api.askedQuestions, isEmpty);
+
+    await tester.tap(find.text('Ask Kevin'));
+    await tester.pumpAndSettle();
+    expect(api.askedQuestions, ['when is the cab']);
+
+    await tester.enterText(find.byType(TextField), 'cabin');
+    await tester.pumpAndSettle(const Duration(seconds: 1));
+    expect(find.text("Kevin's answer from your mail"), findsNothing);
+  });
+
+  testWidgets('when Kevin is busy, sending the question again asks again', (tester) async {
+    final api = FakeMailApi(kevinBusy: true);
+    await pumpScreen(tester, SearchScreen(api: api, initial: 'when is the cabin dinner?'));
+    expect(find.textContaining('Kevin is busy right now'), findsOneWidget);
+    api.kevinBusy = false;
+    await tester.showKeyboard(find.byType(TextField));
+    await tester.testTextInput.receiveAction(TextInputAction.search);
+    await tester.pumpAndSettle();
+    expect(find.text('You check in on Friday at 4 PM.'), findsOneWidget);
   });
 
   test('a question gets the answer area, words alone do not', () {

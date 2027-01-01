@@ -223,6 +223,45 @@ def parse_summary(answer: str) -> tuple[list[str], str | None] | None:
     return (points, asks) if points else None
 
 
+def parse_words(answer: str) -> list[str] | None:
+    """The search words Kevin suggested, at most 8, or None for no list."""
+    lines = plain(answer or "").strip().splitlines()
+    if not lines:
+        return None
+    words = []
+    for piece in lines[-1].split(","):
+        word = _tidy(piece)
+        # A sentence is not a word, even when it has a comma in it.
+        if word and len(word) <= 40 and len(word.split()) <= 3:
+            words.append(word)
+    return words[:8] or None
+
+
+def parse_answer(answer: str, message_count: int) -> tuple[str, list[int]] | None:
+    """-> (answer, numbers of the messages it came from), ("", []) when the
+    mail does not say, or None for no clear answer."""
+    said = []
+    numbers: list[int] = []
+    for line in plain(answer or "").splitlines():
+        source_line = re.match(r"^\W*messages?\s*:(.*)$", line, re.I)
+        if source_line is None:
+            said.append(line)
+            continue
+        for digits in re.findall(r"\d{1,3}", source_line.group(1)):
+            number = int(digits)
+            if 1 <= number <= message_count and number not in numbers:
+                numbers.append(number)
+    text = re.sub(r"\s+", " ", " ".join(said)).strip()
+    if not text:
+        return None
+    if re.match(r"^\W*not[ _]found\b", text, re.I):
+        return "", []
+    if not numbers:
+        # Kevin forgot the line: the person can check all that he read.
+        numbers = list(range(1, message_count + 1))
+    return _cut(scrub_links(text)[0], 600), numbers
+
+
 def parse_replies(answer: str) -> list[str]:
     """Up to 3 reply ideas. One with a link is left out (a mail could try to
     make Kevin hand the person a bad link to send on)."""
