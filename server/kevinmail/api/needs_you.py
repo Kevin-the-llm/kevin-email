@@ -14,6 +14,7 @@ from ..models import ThreadSummary
 THREADS_TOLD = 3
 MAX_NAME_LETTERS = 40
 MAX_WORDS_LETTERS = 80
+NO_NAME = "Someone"
 NO_WORDS = "wrote to you"
 
 
@@ -38,11 +39,11 @@ def sender_name(thread: ThreadSummary, own_addresses: set[str]) -> str:
     others = [address for address in thread.participants
               if address.email.lower() not in own_addresses]
     if not others:
-        return "Someone"
+        return NO_NAME
     newest = others[-1]
     # The sender chooses this name, so it may hold a web address.
     name, _links_removed = guard.scrub_links(guard.plain(newest.name))
-    return prompts.one_line(name, MAX_NAME_LETTERS) or newest.email
+    return prompts.one_line(name, MAX_NAME_LETTERS) or newest.email or NO_NAME
 
 
 def what_it_needs(thread: ThreadSummary, name: str) -> str:

@@ -77,6 +77,10 @@ class NeedsYouTest(ApiCase, unittest.TestCase):
         nameless = Address("x@example.com", " ")
         self.assertEqual(self.told(thread([nameless]))[0][0], "x@example.com")
 
+    def test_a_sender_without_name_or_address(self):
+        self.assertEqual(self.told(thread([Address("", "")], why="Asked you a question")),
+                         [("Someone", "Asked you a question")])
+
 
 if __name__ == "__main__":
     unittest.main()
