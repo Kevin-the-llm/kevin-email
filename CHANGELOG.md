@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.22.0](https://github.com/Kevin-the-llm/kevin-email/compare/v0.21.1...v0.22.0) (2027-01-01)
+
+
+### Features
+
+* add an email to Kevin Tasks with one tap ([#122](https://github.com/Kevin-the-llm/kevin-email/issues/122)) ([8908e78](https://github.com/Kevin-the-llm/kevin-email/commit/8908e784e2c7b71637fe829881be6c0d0ee5cb44))
+* ask your inbox a question and get an answer with its emails ([#127](https://github.com/Kevin-the-llm/kevin-email/issues/127)) ([6d920bf](https://github.com/Kevin-the-llm/kevin-email/commit/6d920bf702f84ad3d15a3210867d5993f426dacb))
+* tell Kevin's morning summary which mail needs you ([#124](https://github.com/Kevin-the-llm/kevin-email/issues/124)) ([8d33b46](https://github.com/Kevin-the-llm/kevin-email/commit/8d33b4648dfffd5e36cb10ac8367fb4936077267))
+
 ## [0.21.1](https://github.com/Kevin-the-llm/kevin-email/compare/v0.21.0...v0.21.1) (2027-01-01)
 
 
