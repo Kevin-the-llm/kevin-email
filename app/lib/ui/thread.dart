@@ -73,6 +73,7 @@ class ThreadViewState extends State<ThreadView> {
   bool _sumLoading = false, _sumHidden = false, _sumBusy = false;
   List<String>? _replies;
   BookingList _bookings = const BookingList();
+  bool _isMakingTask = false;
   bool _showEarlier = false;
 
   /// The inline reply (web) goes to everyone, not only the sender.
@@ -198,6 +199,36 @@ class ThreadViewState extends State<ThreadView> {
       onAction: undo == null ? null : safeUndo(context, () => api.act(id, undo, label: undoLabel)),
     );
     widget.onDone();
+  }
+
+  /// Makes a task that links back to this thread. One that is there already, like
+  /// one that Kevin found himself, is only named, unless the person wants another.
+  Future<void> _makeTask({bool again = false}) async {
+    if (_isMakingTask) return;
+    setState(() => _isMakingTask = true);
+    final api = widget.api;
+    final task = await guarded(context, () => api.makeTask(widget.threadId, again: again));
+    if (!mounted) return;
+    setState(() => _isMakingTask = false);
+    if (task == null) return;
+    if (task.isNew) {
+      say(
+        context,
+        'Added to Kevin Tasks',
+        action: 'Undo',
+        onAction: safeUndo(context, () => api.deleteTask(task.id)),
+      );
+      return;
+    }
+    final threadId = widget.threadId;
+    say(
+      context,
+      'Already in Kevin Tasks: ${task.title}',
+      action: 'Add another',
+      onAction: () {
+        if (mounted && widget.threadId == threadId) _makeTask(again: true);
+      },
+    );
   }
 
   /// Opens Compose, or on the web uses the inline box when it is on screen
@@ -415,6 +446,12 @@ class ThreadViewState extends State<ThreadView> {
           _load();
         },
       ),
+      if (t.canMakeTask)
+        IconButton(
+          tooltip: 'Add to Kevin Tasks',
+          icon: const Icon(Icons.add_task),
+          onPressed: _isMakingTask ? null : _makeTask,
+        ),
       KevinVerdictBadge(mark: last.kevin, onPressed: () => _askKevin()),
     ];
     return SizedBox(
@@ -422,8 +459,14 @@ class ThreadViewState extends State<ThreadView> {
       child: Row(
         children: [
           if (!widget.wide) BackButton(onPressed: widget.onDone) else const SizedBox(width: 16),
-          const Spacer(),
-          ...buttons,
+          // Smaller on a very narrow phone, where they don't all fit.
+          Expanded(
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              alignment: Alignment.centerRight,
+              child: Row(children: buttons),
+            ),
+          ),
           const SizedBox(width: 4),
         ],
       ),

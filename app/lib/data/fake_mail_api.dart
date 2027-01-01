@@ -54,6 +54,9 @@ class FakeMailApi implements MailApi {
   final googleCodes = <String>[];
   final drafts = <String, Draft>{};
 
+  /// The tasks made from emails, by thread. Tests read it.
+  final tasks = <String, EmailTask>{};
+
   /// The names of the files that were uploaded, by upload id. Tests read it.
   final uploads = <String, String>{};
 
@@ -62,6 +65,7 @@ class FakeMailApi implements MailApi {
   // newer one still uses.
   var _nextDraft = 0;
   var _nextAccount = 1;
+  var _nextTask = 0;
   final _threads = <String, ThreadSummary>{};
   final _accounts = <Account>[
     Account(
@@ -329,6 +333,7 @@ class FakeMailApi implements MailApi {
       subject: s.subject,
       labels: s.labels,
       messages: [...earlier, msg(s.messageCount, s.participants.first, _body(s), s.lastDate)],
+      canMakeTask: true,
     );
   }
 
@@ -377,6 +382,28 @@ class FakeMailApi implements MailApi {
         quickAction: t.quickAction,
         recipients: t.recipients,
       );
+
+  @override
+  Future<String> threadOfMessage(String messageId) async {
+    _check();
+    final threadId = _threads.keys.where((id) => messageId.startsWith('m_${id}_')).firstOrNull;
+    return threadId ?? (throw const MailRefused("That email isn't here any more."));
+  }
+
+  @override
+  Future<EmailTask> makeTask(String threadId, {bool again = false}) async {
+    _check();
+    final known = tasks[threadId];
+    if (known != null && !again) return EmailTask(id: known.id, title: known.title, isNew: false);
+    final task = EmailTask(id: 'task_${_nextTask++}', title: _threads[threadId]!.subject, isNew: true);
+    return tasks[threadId] = task;
+  }
+
+  @override
+  Future<void> deleteTask(String taskId) async {
+    _check();
+    tasks.removeWhere((_, task) => task.id == taskId);
+  }
 
   @override
   Future<ThreadSummary> act(String threadId, String action, {String? label}) async {

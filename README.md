@@ -81,6 +81,7 @@ Every setting is an environment variable.
 | `KEVINMAIL_CA_FILE` | Optional: a CA file for LibreChat, if its certificate is not public |
 | `KEVINMAIL_TZ` | Your time zone, default `TZ`, then UTC |
 | `KEVINMAIL_CALENDAR_WEB_URL` | Optional: where a browser opens Kevin Calendar, such as `https://calendar.example.com`. With it, mail with a flight, stay, table or ticket shows **Add to calendar**, which opens the calendar with the event filled in. Nothing is added until the person saves it there |
+| `KEVINMAIL_TASKS_URL`, `KEVINMAIL_TASKS_SECRET`, `KEVINMAIL_WEBSITE` | Optional: Kevin Tasks, the secret Kevin's services share, and where a browser opens this service, like `https://mail.example.com`. With them, an email has the button **Add to Kevin Tasks**, and the task links back to the email |
 | `KEVINMAIL_VPN_NETS` | Your VPN's client networks, so Settings can say how a phone connected |
 | `KEVINMAIL_TRUSTED_AUTHSERV` | Mail servers whose `Authentication-Results` are believed, besides Gmail's |
 | `KEVINMAIL_HOST_ALLOWLIST` | Private mail hosts a person may add. Empty in production |

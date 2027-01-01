@@ -140,8 +140,9 @@ class Bridge(private val context: Context, messenger: BinaryMessenger) :
     }
 
     /**
-     * A tap on the notification of [thread]. It waits for takeOpenThread,
-     * which Dart calls now, or once the person is signed in.
+     * A tap on the notification of [thread], or on a link to an email in Kevin Tasks,
+     * which gives a message's id instead. It waits for takeOpenThread, which Dart calls
+     * now, or once the person is signed in.
      */
     fun openThread(thread: String) {
         pendingThread = thread

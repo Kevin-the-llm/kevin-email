@@ -225,6 +225,25 @@ class HttpMailApi implements MailApi {
   }
 
   @override
+  Future<String> threadOfMessage(String messageId) async {
+    try {
+      return _obj(await _call('GET', '/v1/messages/${_id(messageId)}/thread'))['thread_id'] as String;
+    } on MailError catch (e) {
+      if (e.status == 404) throw const MailRefused("That email isn't here any more.");
+      rethrow;
+    }
+  }
+
+  @override
+  Future<EmailTask> makeTask(String threadId, {bool again = false}) async =>
+      EmailTask.fromJson(_obj(await _call('POST', '/v1/threads/${_id(threadId)}/task', body: {'again': again})));
+
+  @override
+  Future<void> deleteTask(String taskId) async {
+    await _call('DELETE', '/v1/tasks/${_id(taskId)}');
+  }
+
+  @override
   Future<ThreadSummary> act(String threadId, String action, {String? label}) async =>
       ThreadSummary.fromJson(_obj(await _call(
           'POST', '/v1/threads/${_id(threadId)}/actions',

@@ -28,12 +28,14 @@ import threading
 import time
 import traceback
 import urllib.parse
+import uuid
 from typing import Callable
 
 from .. import interfaces as i
 from ..bookings.finder import BookingFinder
 from ..invitations import CalendarDown, NotForCalendar
 from ..invitations.find import find_invitation
+from ..kevin_tasks import KevinTasks, NoTasksAccount, TasksDown
 from ..logjson import hid, log
 from ..memory import InboxDown, SharedLogin
 from ..models import (
@@ -107,6 +109,8 @@ class Parts:
     # mail offers "Add to calendar".
     calendar_address: str | None = None
     bookings: BookingFinder | None = None
+    # None on a home server without Kevin Tasks.
+    kevin_tasks: KevinTasks | None = None
     # invitations.calendar.KevinCalendar, or None on a home server without it.
     calendar: object | None = None
 
@@ -140,6 +144,9 @@ ROUTES: list[tuple[str, str, str]] = [
     ("POST", "/v1/threads/{threadId}/actions", "thread_action"),
     ("GET", "/v1/threads/{threadId}/sender-logo", "sender_logo"),
     ("GET", "/v1/threads/{threadId}/bookings", "thread_bookings"),
+    ("POST", "/v1/threads/{threadId}/task", "make_task"),
+    ("DELETE", "/v1/tasks/{taskId}", "delete_task"),
+    ("GET", "/v1/messages/{messageId}/thread", "thread_of_message"),
     ("POST", "/v1/messages/{messageId}/verdict", "verdict"),
     ("GET", "/v1/messages/{messageId}/attachments/{attachmentId}", "attachment"),
     ("GET", "/v1/messages/{messageId}/images/{index}", "message_image"),
@@ -526,7 +533,55 @@ class Api(http.server.BaseHTTPRequestHandler):
         for m in t.messages:
             show_images[m.id] = self._images_always_shown(m, marks[m.id])
         self._json(200, convert.thread(t, marks, self._cached_summary(threadId, len(t.messages)),
-                                       self.parts.authserv_ids, show_images))
+                                       self.parts.authserv_ids, show_images,
+                                       can_make_task=self.parts.kevin_tasks is not None))
+
+    def h_thread_of_message(self, messageId):
+        message = self.parts.store.message(self.owner.id, messageId)      # 404 if not theirs
+        self._json(200, {"thread_id": message.thread_id})
+
+    def h_make_task(self, threadId):
+        again = validate.boolean(validate.obj(self._read_json()), "again")
+        kevin_tasks = self._kevin_tasks()
+        thread = self.parts.store.thread(self.owner.id, threadId)
+        try:
+            task = None if again else kevin_tasks.find(self.owner.id, thread.messages)
+            if task is not None:
+                return self._json(200, {**task, "is_new": False})
+            message = self._message_to_link(thread)
+            task = kevin_tasks.add(self.owner.id, message)
+        except NoTasksAccount:
+            raise Reply(422, "Open Kevin Tasks once, then try again.") from None
+        except TasksDown:
+            raise Reply(502, "Kevin Tasks can't be reached right now.") from None
+        log("task_made", message=hid(message.id))
+        return self._json(201, {**task, "is_new": True})
+
+    def _message_to_link(self, thread):
+        """The newest message that somebody else wrote, or the newest one."""
+        own_address = self._own_account(thread.account_id).email
+        own_key = convert.same_mailbox_key(own_address)
+        for message in reversed(thread.messages):
+            if convert.same_mailbox_key(message.from_.email) != own_key:
+                return message
+        return thread.messages[-1]
+
+    def h_delete_task(self, taskId):
+        kevin_tasks = self._kevin_tasks()
+        try:
+            task_id = uuid.UUID(taskId)
+        except ValueError:
+            raise i.NotFound(taskId) from None
+        try:
+            kevin_tasks.remove(self.owner.id, task_id)
+        except TasksDown:
+            raise Reply(502, "Kevin Tasks can't be reached right now.") from None
+        self._json(204, None)
+
+    def _kevin_tasks(self) -> KevinTasks:
+        if self.parts.kevin_tasks is None:
+            raise Reply(404, "This server has no Kevin Tasks.")
+        return self.parts.kevin_tasks
 
     def _images_always_shown(self, m, mark) -> bool:
         """True when the person chose to always see this sender's pictures

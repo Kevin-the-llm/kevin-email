@@ -43,6 +43,13 @@
                 <action android:name="android.intent.action.MAIN"/>
                 <category android:name="android.intent.category.LAUNCHER"/>
             </intent-filter>
+            <!-- A task in Kevin Tasks opens its email here. An action of its own,
+                 so that this app is never offered for other web links. -->
+            <intent-filter>
+                <action android:name="io.github.kevin_the_llm.kevinmail.OPEN_EMAIL"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+                <data android:scheme="https"/>
+            </intent-filter>
         </activity>
         <!-- "Share" in other apps: a new email with what was shared. -->
         <activity

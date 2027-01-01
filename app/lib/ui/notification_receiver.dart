@@ -1,13 +1,14 @@
-// A tap on a new-mail notification opens that email.
+// A tap on a new-mail notification, or on a link in a task, opens that email.
 import 'dart:async';
 
 import 'package:flutter/material.dart';
 
 import '../data/mail_api.dart';
-import '../platform/background.dart';
+import '../platform/emails_to_open.dart';
 import 'thread.dart';
+import 'widgets.dart';
 
-/// Opens the tapped thread over [child]. It is on screen only while the person
+/// Opens the asked email over [child]. It is on screen only while the person
 /// is signed in, so a tap before that waits for it.
 class NotificationReceiver extends StatefulWidget {
   const NotificationReceiver({super.key, required this.api, required this.child});
@@ -24,7 +25,7 @@ class _NotificationReceiverState extends State<NotificationReceiver> {
   @override
   void initState() {
     super.initState();
-    _taps = Background.instance.notificationTapped.listen((_) => _openTapped());
+    _taps = emailsToOpen.arrived.listen((_) => _openTapped());
     _openTapped();
   }
 
@@ -35,12 +36,20 @@ class _NotificationReceiverState extends State<NotificationReceiver> {
   }
 
   Future<void> _openTapped() async {
-    final threadId = await Background.instance.takeOpenThread();
+    final id = await emailsToOpen.take();
+    if (id == null || !mounted) return;
+    final threadId = await _threadOf(id);
     if (threadId == null || !mounted) return;
     final route = MaterialPageRoute<void>(
       builder: (_) => ThreadScreen(api: widget.api, threadId: threadId),
     );
     await Navigator.of(context).push(route);
+  }
+
+  /// A link names a message. Null when its email is gone, which the person is told.
+  Future<String?> _threadOf(String id) async {
+    if (!id.startsWith('m_')) return id;
+    return guarded(context, () => widget.api.threadOfMessage(id));
   }
 
   @override
