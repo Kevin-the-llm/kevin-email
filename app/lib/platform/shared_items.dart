@@ -7,6 +7,13 @@ import 'channel.dart';
 /// A file another app shared. Only its name is known until it is read.
 class SharedFile {
   const SharedFile({required this.uri, required this.name, this.size});
+
+  /// As SharedFiles.kt describes it.
+  SharedFile.fromAndroid(Map<Object?, Object?> file)
+    : uri = file['uri'] as String,
+      name = file['name'] as String,
+      size = file['size'] as int?;
+
   final String uri, name;
 
   /// Null when the other app doesn't say.
@@ -65,11 +72,8 @@ class AndroidSharedItems implements SharedItems {
     text: item['text'] as String,
     to: (item['to'] as List).cast<String>(),
     cc: (item['cc'] as List).cast<String>(),
-    files: [for (final file in item['files'] as List) _fileFrom(file as Map)],
+    files: [for (final file in item['files'] as List) SharedFile.fromAndroid(file as Map)],
   );
-
-  static SharedFile _fileFrom(Map<Object?, Object?> file) =>
-      SharedFile(uri: file['uri'] as String, name: file['name'] as String, size: file['size'] as int?);
 
   @override
   Future<Uint8List?> read(SharedFile file, {required int maxBytes}) =>
