@@ -32,7 +32,8 @@ METRICS = {
     "kevinmail_index_lag_messages": ("gauge", [], "store",
         "Messages stored but not yet in the search index."),
     "kevinmail_kevin_request_seconds": ("histogram", ["feature"], "kevin",
-        "Time Kevin took: summary, replies, write, proofread, screen, triage, ask, briefing, crash."),
+        "Time Kevin took: summary, replies, write, proofread, screen, triage, follow_up, ask, "
+        "briefing, crash."),
     "kevinmail_kevin_failures_total": ("counter", ["feature", "reason"], "kevin",
         "Kevin calls that failed: busy, timeout, error, refused_output."),
     "kevinmail_kevin_queue_depth": ("gauge", [], "kevin",

@@ -7,8 +7,10 @@ import 'package:flutter/material.dart';
 
 import '../data/mail_api.dart';
 import '../data/models.dart';
+import 'compose.dart';
 import 'links.dart';
 import 'look.dart';
+import 'nudge_card.dart';
 import 'report.dart';
 import 'widgets.dart';
 
@@ -33,6 +35,7 @@ class InboxList extends StatefulWidget {
     required this.api,
     required this.view,
     required this.onOpen,
+    required this.onCompose,
     this.selectedId,
     this.header,
   });
@@ -40,6 +43,9 @@ class InboxList extends StatefulWidget {
   final MailApi api;
   final MailView view;
   final ValueChanged<ThreadSummary> onOpen;
+
+  /// Opens Compose with the follow-up of a nudge.
+  final ValueChanged<ComposeSeed> onCompose;
   final String? selectedId;
 
   /// Shown above the briefing (the web pane puts its search field here).
@@ -55,6 +61,7 @@ class InboxListState extends State<InboxList> {
   /// Where the next page starts; null at the end of the list.
   String? _nextCursor;
   Briefing? _briefing;
+  List<Nudge> _nudges = const [];
   bool _failed = false;
   StreamSubscription<MailEvent>? _sub;
 
@@ -86,7 +93,9 @@ class InboxListState extends State<InboxList> {
     try {
       final page = await readAsFarAs(_threads?.length ?? 0, widget.api, view);
       Briefing? b;
+      var nudges = const <Nudge>[];
       if (view == MailView.forYou) {
+        nudges = await _readNudges();
         try {
           b = await widget.api.briefing();
         } on NotBuiltYet {
@@ -98,6 +107,7 @@ class InboxListState extends State<InboxList> {
         _threads = page.threads;
         _nextCursor = page.nextCursor;
         _briefing = b;
+        _nudges = nudges;
         _failed = false;
       });
     } on SignInAgain {
@@ -105,6 +115,55 @@ class InboxListState extends State<InboxList> {
     } catch (_) {
       if (mounted) setState(() => _failed = true);
     }
+  }
+
+  /// The mail itself still shows when the nudges can't be read.
+  Future<List<Nudge>> _readNudges() async {
+    try {
+      return await widget.api.nudges();
+    } on SignInAgain {
+      rethrow;
+    } catch (_) {
+      return _nudges;
+    }
+  }
+
+  Future<void> _writeFollowUp(Nudge nudge) async {
+    final thread = await guarded(context, () => widget.api.thread(nudge.threadId));
+    if (thread == null || !mounted) return;
+    final sent = thread.messages.where((message) => message.id == nudge.messageId).firstOrNull;
+    if (sent == null || _isAnswered(thread, sent)) {
+      say(context, 'There is an answer already.');
+      reload();
+      return;
+    }
+    widget.onCompose(ComposeSeed.answer(thread, sent, AnswerKind.replyAll, body: nudge.text));
+  }
+
+  /// Someone else wrote after [sent]. The person's own drafts don't count.
+  bool _isAnswered(Thread thread, Message sent) {
+    final later = thread.messages.skip(thread.messages.indexOf(sent) + 1);
+    return later.any((message) => message.from.email.toLowerCase() != sent.from.email.toLowerCase());
+  }
+
+  Future<void> _dismissNudge(Nudge nudge) async {
+    setState(() => _nudges = [..._nudges]..remove(nudge));
+    await guarded(context, () => widget.api.dismissNudge(nudge.messageId));
+    if (mounted) reload();
+  }
+
+  List<Widget> _nudgeSection() {
+    if (widget.view != MailView.forYou || _nudges.isEmpty) return const [];
+    return [
+      const SectionTitle('No answer yet'),
+      for (final nudge in _nudges)
+        NudgeCard(
+          key: ValueKey('nudge-${nudge.messageId}'),
+          nudge: nudge,
+          onWrite: () => _writeFollowUp(nudge),
+          onDismiss: () => _dismissNudge(nudge),
+        ),
+    ];
   }
 
   Future<bool> _loadMore() async {
@@ -236,6 +295,7 @@ class InboxListState extends State<InboxList> {
     );
 
     if (threads.isEmpty) {
+      children.addAll(_nudgeSection());
       children.add(
         Padding(
           padding: const EdgeInsets.all(40),
@@ -251,11 +311,16 @@ class InboxListState extends State<InboxList> {
       final check = threads.where(isPhishing).toList();
       final needs = threads.where((t) => !isPhishing(t) && t.triage?.priority == Priority.needsYou).toList();
       final wait = threads.where((t) => !isPhishing(t) && t.triage?.priority != Priority.needsYou).toList();
-      for (final (title, group) in [('Needs you', needs), ('Check first', check), ('Can wait', wait)]) {
-        if (group.isEmpty) continue;
+      void addGroup(String title, List<ThreadSummary> group) {
+        if (group.isEmpty) return;
         children.add(SectionTitle(title));
         children.addAll(group.map(row));
       }
+
+      addGroup('Needs you', needs);
+      addGroup('Check first', check);
+      children.addAll(_nudgeSection());
+      addGroup('Can wait', wait);
     } else {
       children.addAll(threads.map(row));
     }

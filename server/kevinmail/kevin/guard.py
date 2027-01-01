@@ -17,7 +17,7 @@ import json
 import re
 import unicodedata
 
-from ..models import Priority, Verdict
+from ..models import FollowUp, Priority, Verdict
 from ..safety import rules
 
 # Format characters (Cf) except the two joiners, the blank fillers, and the
@@ -338,6 +338,32 @@ def parse_triage(answer: str) -> tuple[Priority, str, str | None] | None:
         elif v and not re.fullmatch(r"(none|nothing|no|n/?a)\.?", v, re.I):
             todo = v if v.lower().startswith("to do") else "To do: " + v
     return prio, why, todo
+
+
+def parse_follow_up(answer: str) -> FollowUp | None:
+    """Whether the person still waits for an answer, and the follow-up Kevin
+    suggests. None for no clear answer, or a follow-up with a link in it."""
+    lines = [plain(line).strip() for line in (answer or "").splitlines() if line.strip()]
+    if not lines:
+        return None
+    head = re.sub(r"[^A-Z]", " ", lines[0].upper()).split()
+    if head == ["DONE"]:
+        return FollowUp(is_wanted=False)
+    if head != ["WAITING"]:
+        return None
+    why, text = "", ""
+    for line in lines[1:]:
+        match = re.match(r"^\W*(why|follow[ _-]?up)\s*:\s*(.*)$", line, re.I)
+        if not match:
+            continue
+        value = _tidy(match.group(2))
+        if match.group(1).lower() == "why":
+            why = _cut(scrub_links(value)[0], 80)
+        else:
+            text = draft(value)
+    if not text or len(text) > 400 or has_link(text) or text.lower().rstrip(".") == "none":
+        return None
+    return FollowUp(is_wanted=True, why=why, text=text)
 
 
 def utf16(text: str, index: int) -> int:

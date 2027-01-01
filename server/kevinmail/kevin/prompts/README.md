@@ -19,6 +19,7 @@ lines).
 | `crash.txt` | Debug logs the app sent | a few plain lines on what went wrong |
 | `screen.txt` | Spam and phishing (background) | `OK`, `SPAM` or `PHISHING`, then `WHY:` |
 | `triage.txt` | Needs you / Can wait (background) | `NEEDS_YOU` or `CAN_WAIT`, `WHY:`, `TODO:` |
+| `follow_up.txt` | Nudges for unanswered mail (background) | `WAITING` or `DONE`, `WHY:`, `FOLLOW_UP:` |
 | `briefing.txt` | Daily briefing (background) | up to 3 sentences |
 | `mail-helper-system.txt` | The `mail-helper` entry's own prompt in LibreChat (the kevin-deploy chart puts it in `librechat.yaml`) | |
 

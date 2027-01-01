@@ -70,6 +70,7 @@ from .logos.service import SenderLogos
 from .memory.feed import MemoryFeed
 from .memory.inbox import Inbox
 from .metrics import METRICS
+from .nudges import Nudges
 from .providers.google import GoogleSignIn
 from .providers.google_contacts import GoogleContacts
 from .providers.imap import ImapProvider
@@ -292,9 +293,9 @@ def build_real_service(env) -> Service:
     invitation_feed = None
     if calendar is not None:
         invitation_feed = InvitationFeed(store, calendar, trusted_authserv_ids(env))
-    _safety, mail_kevin, new_mail = kevin.build(store, mailbox, bus, REGISTRY, env,
-                                                memory=memory_feed,
-                                                invitations=invitation_feed)
+    safety, mail_kevin, new_mail = kevin.build(store, mailbox, bus, REGISTRY, env,
+                                               memory=memory_feed,
+                                               invitations=invitation_feed)
     sync = SyncManager(store, provider_for=provider_for, hook=new_mail.hook, bus=bus,
                        metrics=meter, has_room=lambda: has_room_beside(store_path))
     parts = base_parts(env, auth, store, mailbox, mail_kevin, bus, uploads)
@@ -314,8 +315,11 @@ def build_real_service(env) -> Service:
     parts.needs_you_now = briefings.needs_you_now
     parts.service_secret = env.get("KEVINMAIL_SERVICE_SECRET")
     briefings.start()
+    nudges = Nudges(store, safety, mail_kevin, new_mail.gpu, bus)
+    parts.nudges = nudges
+    nudges.start()
     service = Service(parts, collectors=[store.stats], sync=sync)
-    service.closers = [briefings.stop, new_mail.gpu.stop, mailbox.close, store.close]
+    service.closers = [briefings.stop, nudges.stop, new_mail.gpu.stop, mailbox.close, store.close]
     if memory_feed is not None:
         memory_feed.start()
         # Before the store closes, because the feed reads from it.

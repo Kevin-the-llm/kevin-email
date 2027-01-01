@@ -19,7 +19,7 @@ import datetime as dt
 from typing import Callable, Iterable, Iterator, Protocol, runtime_checkable
 
 from .models import (
-    Account, Address, Event, Folder, KevinMark, Message, Outgoing, Owner, Page, RawMessage,
+    Account, Address, Event, Folder, FollowUp, KevinMark, Message, Outgoing, Owner, Page, RawMessage,
     SafetyReport, Settings, SyncState, Thread, ThreadSummary, Triage,
 )
 
@@ -195,6 +195,20 @@ class Store(Protocol):
     def leave_memory_queue(self, message_id: str, change: str) -> None:
         """Take a message off the list, unless another change came meanwhile."""
 
+    # sent mail that nobody answered (nudges.py)
+    def unanswered(self, owner_id: str, sent_after: dt.datetime,
+                   sent_before: dt.datetime) -> list[Message]:
+        """Sent messages from that time that are still the newest in their
+        thread, newest first. Drafts, trash and spam don't count as newer."""
+    def conversation(self, owner_id: str, thread_id: str) -> Thread:
+        """The thread without its drafts, trash and spam, by the same rule as
+        unanswered(). NotFound when nothing is left."""
+    def follow_up(self, owner_id: str, message_id: str) -> FollowUp | None:
+        """What Kevin said about this message, or None when he hasn't read it."""
+    def save_follow_up(self, owner_id: str, message_id: str, follow_up: FollowUp) -> None: ...
+    def dismiss_follow_up(self, owner_id: str, message_id: str) -> None:
+        """Raises NotFound when there is none for this message."""
+
     # mail with a calendar file that Kevin Calendar still has to see (invitations/feed.py)
     def queue_for_calendar(self, owner_id: str, message_id: str) -> None: ...
     def calendar_queue(self) -> list[tuple[str, str]]:
@@ -243,6 +257,9 @@ class Kevin(Protocol):
         models.SPAM_LEVELS and models.PHISHING_LEVELS. The verdict is Kevin's
         own; the caller drops one the person's level does not allow."""
     def triage(self, owner_id: str, thread: Thread) -> Triage: ...
+    def follow_up(self, owner_id: str, thread: Thread) -> FollowUp:
+        """Does the person's own last message still need an answer, and what
+        could they write to ask again?"""
     def brief(self, threads: list[ThreadSummary]) -> str:
         """A few sentences on the threads that need the person, for the daily
         briefing."""

@@ -26,6 +26,14 @@ void main() {
     expect(s.toJson()['spam_protection'], isFalse);
   });
 
+  test('the nudges switch is sent back only to a server that has it', () {
+    final older = Settings.fromJson(settingsJson({'spam_level': 'off'}));
+    expect(older.nudges, isNull);
+    expect(older.toJson().containsKey('nudges'), isFalse);
+    final newer = Settings.fromJson(settingsJson({'spam_level': 'off', 'nudges': false}));
+    expect(newer.toJson()['nudges'], isFalse);
+  });
+
   test('phishing level is read and sent back, and an older server means normal', () {
     final s = Settings.fromJson(settingsJson({'spam_level': 'normal', 'phishing_level': 'off'}));
     expect(s.phishingLevel, 'off');

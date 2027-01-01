@@ -1,0 +1,14 @@
+{
+  "nudges": [
+    {
+      "message_id": "m_2001",
+      "thread_id": "t_fence",
+      "account_id": "a_gmail",
+      "subject": "Fence repair",
+      "to": [{"email": "sam@example.com", "name": "Sam Okafor"}],
+      "sent_at": "2026-11-30T15:00:00Z",
+      "why": "You asked Sam for a price",
+      "text": "Did you get a chance to work out a price for the fence?"
+    }
+  ]
+}

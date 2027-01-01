@@ -173,6 +173,7 @@ class _SettingsViewState extends State<SettingsView> {
     bool? briefing,
     String? briefingTime,
     String? theme,
+    bool? nudges,
   }) {
     final s = _s!;
     return Settings(
@@ -182,6 +183,7 @@ class _SettingsViewState extends State<SettingsView> {
       briefing: briefing ?? s.briefing,
       briefingTime: briefingTime ?? s.briefingTime,
       theme: theme ?? s.theme,
+      nudges: nudges ?? s.nudges,
     );
   }
 
@@ -364,6 +366,15 @@ class _SettingsViewState extends State<SettingsView> {
                           ],
                         ),
                       ),
+                      if (s.nudges != null)
+                        _row(
+                          title: 'Nudges',
+                          subtitle: 'Points out mail you sent that got no answer after 4 days.',
+                          trailing: Switch(
+                            value: s.nudges! && s.backgroundReading,
+                            onChanged: s.backgroundReading ? (v) => _save(_with(nudges: v)) : null,
+                          ),
+                        ),
                       Padding(
                         padding: const EdgeInsets.fromLTRB(16, 6, 16, 14),
                         child: Row(

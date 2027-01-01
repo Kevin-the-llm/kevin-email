@@ -57,6 +57,9 @@ class FakeMailApi implements MailApi {
   /// The names of the files that were uploaded, by upload id. Tests read it.
   final uploads = <String, String>{};
 
+  /// Sent mail that nobody answered. The demo has none; tests add some.
+  final openNudges = <Nudge>[];
+
   final _events = StreamController<MailEvent>.broadcast();
   // Ids only go up, so a removed draft or account never frees an id that a
   // newer one still uses.
@@ -84,6 +87,7 @@ class FakeMailApi implements MailApi {
     briefing: true,
     briefingTime: '08:00',
     theme: 'system',
+    nudges: true,
   );
 
   static const me_ = Address(name: 'Alex', email: 'alex@example.com');
@@ -765,6 +769,18 @@ class FakeMailApi implements MailApi {
       }
     }
     return merged;
+  }
+
+  @override
+  Future<List<Nudge>> nudges() async {
+    _check();
+    return [...openNudges];
+  }
+
+  @override
+  Future<void> dismissNudge(String messageId) async {
+    _check();
+    openNudges.removeWhere((nudge) => nudge.messageId == messageId);
   }
 
   @override

@@ -1,0 +1,11 @@
+$fence $now
+
+<mail>
+$mail
+</mail>
+
+$me wrote the last message, and nobody has answered it for $days days. Is $me still waiting for an answer to it? That is so when the last message asks a question, asks someone to do something, or needs a decision. It is not so for a thank-you, a confirmation, a goodbye, or news that needs no answer. If you are unsure, say DONE.
+Answer in exactly three lines:
+WAITING or DONE
+WHY: at most 8 words, for example "You asked Dana about Saturday dinner"
+FOLLOW_UP: a short, friendly follow-up that $me could send, one or two sentences, at most 30 words, in the language of the mail. No greeting, no name at the end, no web addresses. If DONE, write "none".
