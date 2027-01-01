@@ -14,11 +14,10 @@ class Background {
   }
   static final instance = Background._();
 
-  final _opens = StreamController<String>.broadcast();
+  final _taps = StreamController<void>.broadcast();
 
-  /// What the person opened from a notification (a thread's id) or from a link in
-  /// another Kevin app (a message's id). The screens go there.
-  Stream<String> get openThread => _opens.stream;
+  /// The person tapped a notification. [takeOpenThread] has its thread.
+  Stream<void> get notificationTapped => _taps.stream;
 
   final _shares = StreamController<void>.broadcast();
 
@@ -29,11 +28,9 @@ class Background {
   /// read, Reply). Home sets it once it can reach the mail service.
   Future<void> Function(String threadId, String action, {String? replyText})? onNotificationAction;
 
-  /// True when the screens took the tap, so Android forgets it. With no
-  /// listener yet, Android keeps it for [takeOpenThread].
   Future<Object?> _fromAndroid(MethodCall call) async {
-    if (call.method == 'openThread' && call.arguments is String && _opens.hasListener) {
-      _opens.add(call.arguments as String);
+    if (call.method == 'notificationTapped') {
+      _taps.add(null);
       return true;
     }
     if (call.method == 'shareArrived') {
@@ -63,10 +60,16 @@ class Background {
     if (onAndroid) await platformChannel.invokeMethod<void>('notificationActionsReady');
   }
 
-  /// The one that was opened before the screens were listening.
-  Future<String?> takeOpenThread() async => onAndroid
-      ? await platformChannel.invokeMethod<String>('takeOpenThread')
-      : null;
+  /// The id of the thread whose notification was tapped, once. Null when
+  /// there is none.
+  Future<String?> takeOpenThread() async {
+    if (!onAndroid) return null;
+    try {
+      return await platformChannel.invokeMethod<String>('takeOpenThread');
+    } on MissingPluginException {
+      return null;
+    }
+  }
 
   /// Keep the connection in the background. Call when signed in and the
   /// person has not turned notifications off.

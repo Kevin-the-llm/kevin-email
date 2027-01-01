@@ -11,10 +11,10 @@ String? messageIdIn(Uri address) {
 
 /// Each one is the id of a thread, or of a message in it.
 abstract class EmailsToOpen {
-  /// The ones that come while the screens are listening.
-  Stream<String> get arrived;
+  /// One came, which waits for [take].
+  Stream<void> get arrived;
 
-  /// The one that came before that, once. Null when there is none.
+  /// The id of the one that waits, once. Null when there is none.
   Future<String?> take();
 }
 
@@ -23,7 +23,7 @@ class AndroidEmailsToOpen implements EmailsToOpen {
   const AndroidEmailsToOpen();
 
   @override
-  Stream<String> get arrived => Background.instance.openThread;
+  Stream<void> get arrived => Background.instance.notificationTapped;
 
   @override
   Future<String?> take() => Background.instance.takeOpenThread();
@@ -37,7 +37,7 @@ class AddressEmailsToOpen implements EmailsToOpen {
   String? _waiting;
 
   @override
-  Stream<String> get arrived => const Stream.empty();
+  Stream<void> get arrived => const Stream.empty();
 
   @override
   Future<String?> take() async {
@@ -47,5 +47,5 @@ class AddressEmailsToOpen implements EmailsToOpen {
   }
 }
 
-/// This build's way, set in main(). Tests put another one here.
-EmailsToOpen emailsToOpen = AddressEmailsToOpen(Uri());
+/// The website sets its own in main(). Tests put another one here.
+EmailsToOpen emailsToOpen = const AndroidEmailsToOpen();

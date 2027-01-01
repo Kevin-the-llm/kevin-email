@@ -49,6 +49,7 @@ class MainActivity : FlutterActivity() {
         super.onActivityResult(requestCode, resultCode, data)
         val place = if (resultCode == RESULT_OK) data?.data else null
         MailEngine.bridge?.onActivityResult(requestCode, place)
+        MailEngine.bridge?.filePicker?.onActivityResult(requestCode, if (resultCode == RESULT_OK) data else null)
         MailEngine.bridge?.googleSignIn?.onActivityResult(requestCode, data)
     }
 

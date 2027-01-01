@@ -21,7 +21,7 @@ Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   catchCrashes();
   // Before the first screen, because Flutter changes the page's address then.
-  emailsToOpen = onAndroid ? const AndroidEmailsToOpen() : AddressEmailsToOpen(Uri.base);
+  if (!onAndroid) emailsToOpen = AddressEmailsToOpen(Uri.base);
   if (onAndroid) {
     await AppLog.instance.keepIn(const VaultSealedBox());
     await takeAndroidCrashNotes();

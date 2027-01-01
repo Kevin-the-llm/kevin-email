@@ -9,15 +9,15 @@ import 'helpers.dart';
 
 const _cabinSubject = "Re: Cabin weekend, who's bringing what";
 
-/// Plays Android's side: one email that waits, and ones that come later.
+/// One email that waits, and word of ones that come later.
 class _FakeEmailsToOpen implements EmailsToOpen {
   _FakeEmailsToOpen({this.waiting});
 
   String? waiting;
-  final arrivals = StreamController<String>.broadcast(sync: true);
+  final arrivals = StreamController<void>.broadcast(sync: true);
 
   @override
-  Stream<String> get arrived => arrivals.stream;
+  Stream<void> get arrived => arrivals.stream;
 
   @override
   Future<String?> take() async {
@@ -27,7 +27,7 @@ class _FakeEmailsToOpen implements EmailsToOpen {
   }
 }
 
-void _playAndroid(_FakeEmailsToOpen emails) {
+void _putEmailsToOpen(_FakeEmailsToOpen emails) {
   final before = emailsToOpen;
   emailsToOpen = emails;
   addTearDown(() => emailsToOpen = before);
@@ -73,7 +73,7 @@ void main() {
 
   testWidgets('a link opens its email once the person is signed in', (tester) async {
     final emails = _FakeEmailsToOpen(waiting: 'm_t_cabin_6');
-    _playAndroid(emails);
+    _putEmailsToOpen(emails);
     await pumpApp(tester);
     expect(find.text(_cabinSubject), findsOneWidget);
     expect(button, findsOneWidget);
@@ -82,30 +82,30 @@ void main() {
 
   testWidgets('a link waits while nobody is signed in', (tester) async {
     final emails = _FakeEmailsToOpen(waiting: 'm_t_cabin_6');
-    _playAndroid(emails);
+    _putEmailsToOpen(emails);
     await pumpApp(tester, signedIn: false);
     expect(emails.waiting, 'm_t_cabin_6');
   });
 
-  testWidgets('a tap on a notification opens its thread', (tester) async {
+  testWidgets('a link opens its email while the app is open', (tester) async {
     final emails = _FakeEmailsToOpen();
-    _playAndroid(emails);
+    _putEmailsToOpen(emails);
     await pumpApp(tester);
-    emails.arrivals.add('t_cabin');
+    emails.waiting = 'm_t_cabin_6';
+    emails.arrivals.add(null);
     await tester.pumpAndSettle();
     expect(button, findsOneWidget);
   });
 
-  testWidgets('a computer shows the email next to the list', (tester) async {
-    _playAndroid(_FakeEmailsToOpen(waiting: 'm_t_cabin_6'));
+  testWidgets('a link opens its email on a computer', (tester) async {
+    _putEmailsToOpen(_FakeEmailsToOpen(waiting: 'm_t_cabin_6'));
     await pumpApp(tester, size: desktop);
     expect(button, findsOneWidget);
-    expect(find.text('Compose'), findsOneWidget);
-    expect(find.byType(BackButton), findsNothing);
+    expect(find.byType(BackButton), findsOneWidget);
   });
 
   testWidgets('a link to an email that is gone says so', (tester) async {
-    _playAndroid(_FakeEmailsToOpen(waiting: 'm_gone'));
+    _putEmailsToOpen(_FakeEmailsToOpen(waiting: 'm_gone'));
     await pumpApp(tester);
     expect(find.text("That email isn't here any more."), findsOneWidget);
   });

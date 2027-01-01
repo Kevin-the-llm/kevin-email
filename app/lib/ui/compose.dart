@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 
 import '../data/mail_api.dart';
 import '../data/models.dart';
+import '../platform/file_picker.dart';
 import 'attachments.dart';
 import 'look.dart';
 import 'outgoing_files.dart';
@@ -296,6 +297,18 @@ class ComposeEditorState extends State<ComposeEditor> {
   /// Sends the files home. Each row shows how its own file is doing.
   Future<void> _uploadFiles() => guarded(context, _files.upload);
 
+  /// Lets the person pick files and attaches them.
+  Future<void> _attachFiles() async {
+    final picked = await pickFiles();
+    if (!mounted || picked.isEmpty) return;
+    _dirty = true;
+    _files.add(picked.map(_fileToAttach));
+    await _uploadFiles();
+  }
+
+  static FileToAttach _fileToAttach(PickedFile file) =>
+      FileToAttach(name: file.name, size: file.size, read: () => file.read(maxAttachedBytes));
+
   void _retryFile(OutgoingFile file) {
     _files.retry(file);
     _uploadFiles();
@@ -540,6 +553,7 @@ class ComposeEditorState extends State<ComposeEditor> {
     if (widget.onSent != null) {
       widget.onSent!();
     } else {
+      _files.removeAll();
       setState(() {
         _body.clear();
         _fixes = null;
@@ -660,7 +674,7 @@ class ComposeEditorState extends State<ComposeEditor> {
               IconButton(
                 tooltip: 'Attach a file',
                 icon: const Icon(Icons.attach_file),
-                onPressed: () => say(context, 'Attaching files is coming soon.'),
+                onPressed: _sending ? null : _attachFiles,
               ),
               Padding(
                 padding: const EdgeInsets.only(right: 12),
@@ -676,8 +690,7 @@ class ComposeEditorState extends State<ComposeEditor> {
               children: [
                 _headers(),
                 Padding(padding: const EdgeInsets.fromLTRB(16, 12, 16, 12), child: _editor(minLines: 8)),
-                for (final file in _files.all)
-                  OutgoingFileRow(file: file, onRetry: () => _retryFile(file), onRemove: () => _removeFile(file)),
+                ..._fileRows(),
                 _forwarded(),
               ],
             ),
@@ -694,6 +707,11 @@ class ComposeEditorState extends State<ComposeEditor> {
       ],
     );
   }
+
+  List<Widget> _fileRows() => [
+    for (final file in _files.all)
+      OutgoingFileRow(file: file, onRetry: () => _retryFile(file), onRemove: () => _removeFile(file)),
+  ];
 
   Widget _compact() {
     final p = context.mail;
@@ -719,6 +737,7 @@ class ComposeEditorState extends State<ComposeEditor> {
             ),
             child: _editor(minLines: 3),
           ),
+          ..._fileRows(),
           if (_fixes != null) Padding(padding: const EdgeInsets.only(top: 10), child: _fixBar()),
           if (_helpOpen) Padding(padding: const EdgeInsets.only(top: 10), child: _helpPanel(inline: true)),
           const SizedBox(height: 10),
@@ -733,6 +752,11 @@ class ComposeEditorState extends State<ComposeEditor> {
                 onPressed: () => setState(() => _helpOpen = !_helpOpen),
               ),
               SoftButton(label: 'Proofread', onPressed: _kevinWorking ? null : _proofread),
+              SoftButton(
+                label: 'Attach a file',
+                icon: Icons.attach_file,
+                onPressed: _sending ? null : _attachFiles,
+              ),
               SoftButton(
                 label: 'Ask Kevin',
                 onPressed: () => say(context, 'Asking Kevin about one thread is coming later.'),
