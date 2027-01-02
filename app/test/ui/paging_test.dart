@@ -50,7 +50,7 @@ class _LongLists extends FakeMailApi {
   }
 
   @override
-  Future<ThreadSummary> act(String threadId, String action, {String? label}) async {
+  Future<ThreadSummary> act(String threadId, String action, {String? label, DateTime? until}) async {
     final mail = _mails.firstWhere((mail) => mail.id == threadId);
     _mails.remove(mail);
     return mail;

@@ -250,6 +250,7 @@ class ThreadSummary:
     triage: Triage | None = None
     quick_action: QuickAction | None = None
     recipients: list[Address] | None = None    # Sent and Drafts views only
+    snoozed_until: dt.datetime | None = None
 
 
 @dc.dataclass

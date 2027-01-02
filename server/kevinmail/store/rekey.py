@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import base64
 import dataclasses
+import datetime as dt
 import os
 import sys
 import zlib
@@ -51,6 +52,7 @@ def rekey(old: SqliteStore, new_path: str, new_keys: Keyring,
         _copy_follow_ups(old, new, owner_moves)
         _copy_calendar_queue(old, new, owner_moves)
         _copy_outbox(old, new, owner_moves)
+        _copy_snoozes(old, new, owner_moves)
     except BaseException:
         new.close()
         os.remove(new_path)
@@ -157,6 +159,19 @@ def _copy_outbox(old: SqliteStore, new: SqliteStore, owner_moves: dict) -> None:
         for mail in old.outbox(owner_id):
             moved_mail = dataclasses.replace(mail, owner_id=owner_moves.get(owner_id, owner_id))
             new.add_to_outbox(moved_mail, old.outbox_content(owner_id, mail.id))
+
+
+def _copy_snoozes(old: SqliteStore, new: SqliteStore, owner_moves: dict) -> None:
+    """Threads that are away, and those that came back."""
+    for row in old._rows("SELECT * FROM snoozes"):
+        owner_id, thread_id = owner_moves.get(row["owner_id"], row["owner_id"]), row["thread_id"]
+        new.snooze_thread(owner_id, thread_id, _moment(row["until"]))
+        if row["woke_at"] is not None:
+            new.wake_thread(owner_id, thread_id, _moment(row["woke_at"]))
+
+
+def _moment(seconds: int) -> dt.datetime:
+    return dt.datetime.fromtimestamp(seconds, dt.timezone.utc)
 
 
 def main(argv: list[str]) -> int:

@@ -38,7 +38,7 @@ class TakenBack {
   final String draftId, threadId;
 }
 
-enum MailView { forYou, inbox, archived, all, unread, starred, sent, drafts, scheduled, kevinSpam, trash }
+enum MailView { forYou, inbox, archived, all, unread, starred, snoozed, sent, drafts, scheduled, kevinSpam, trash }
 
 abstract class MailApi {
   Future<ThreadPage> threads(MailView view, {String? account, String? cursor});
@@ -68,8 +68,9 @@ abstract class MailApi {
   Future<void> deleteTask(String taskId);
 
   /// archive, trash, star, unstar, read, unread, move, add_label, remove_label,
-  /// restore (out of Trash, to the inbox).
-  Future<ThreadSummary> act(String threadId, String action, {String? label});
+  /// restore (out of Trash, to the inbox), snooze (away from the inbox, and back
+  /// at [until]).
+  Future<ThreadSummary> act(String threadId, String action, {String? label, DateTime? until});
 
   /// not_spam, safe, spam, phishing.
   Future<KevinMark> verdict(String messageId, String verdict);

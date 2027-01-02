@@ -85,6 +85,7 @@ class ThreadSummary {
     this.triage,
     this.quickAction,
     this.recipients,
+    this.snoozedUntil,
   });
   final String id, accountId, subject, snippet;
   final List<Address> participants;
@@ -98,6 +99,9 @@ class ThreadSummary {
   final KevinMark kevin;
   final Triage? triage;
   final QuickAction? quickAction;
+
+  /// When it comes back to the inbox. Null when it isn't snoozed.
+  final DateTime? snoozedUntil;
 
   factory ThreadSummary.fromJson(Map<String, dynamic> j) => ThreadSummary(
         id: j['id'] as String,
@@ -117,6 +121,7 @@ class ThreadSummary {
             ? null
             : QuickAction.fromJson(j['quick_action'] as Map<String, dynamic>),
         recipients: j['recipients'] == null ? null : _list(j['recipients'], Address.fromJson),
+        snoozedUntil: j['snoozed_until'] == null ? null : _date(j['snoozed_until']),
       );
 }
 
@@ -426,6 +431,7 @@ class Thread {
     required this.messages,
     this.summary,
     this.canMakeTask = false,
+    this.snoozedUntil,
   });
   final String id, accountId, subject;
   final List<String> labels;
@@ -435,6 +441,9 @@ class Thread {
   final bool canMakeTask;
   final KevinSummary? summary;
 
+  /// When it comes back to the inbox. Null when it isn't snoozed.
+  final DateTime? snoozedUntil;
+
   factory Thread.fromJson(Map<String, dynamic> j) => Thread(
         id: j['id'] as String,
         accountId: j['account_id'] as String,
@@ -442,6 +451,7 @@ class Thread {
         labels: _strings(j['labels']),
         messages: _list(j['messages'], Message.fromJson),
         canMakeTask: j['can_make_task'] as bool? ?? false,
+        snoozedUntil: j['snoozed_until'] == null ? null : _date(j['snoozed_until']),
         summary: j['summary'] == null
             ? null
             : KevinSummary.fromJson(j['summary'] as Map<String, dynamic>),

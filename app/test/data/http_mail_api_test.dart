@@ -48,6 +48,20 @@ void main() {
     await expectLater(api.threads(MailView.trash), throwsA(isA<NotBuiltYet>()));
   });
 
+  test('snooze: the time in UTC, and an older server', () async {
+    final summary = {...(jsonDecode(example('ThreadPage')) as Map)['threads'][0] as Map, 'snoozed_until': '2026-12-06T14:00:00Z'};
+    http.on('/v1/threads/t1/actions', (_) => FakeHomeHttp.json(200, summary));
+    final until = DateTime.utc(2026, 12, 6, 14);
+    expect((await api.act('t1', 'snooze', until: until.toLocal())).snoozedUntil, until);
+    expect(jsonDecode(mail().single.body!), {'action': 'snooze', 'until': '2026-12-06T14:00:00.000Z'});
+
+    http.on('/v1/threads/t2/actions', (_) => FakeHomeHttp.json(400, {'error': 'action must be one of archive'}));
+    await expectLater(api.act('t2', 'snooze', until: until),
+        throwsA(isA<MailRefused>().having((e) => e.message, 'message', contains('needs an update'))));
+    http.on('/v1/threads', (_) => FakeHomeHttp.json(400, {'error': 'view must be one of'}));
+    await expectLater(api.threads(MailView.snoozed), throwsA(isA<NotBuiltYet>()));
+  });
+
   test("labels: the person's own, without the folders that Gmail adds", () async {
     http.on('/v1/me', (_) => HomeResponse(200, example('Me')));
     final account = (await api.me()).accounts.single;

@@ -43,6 +43,7 @@ from ..models import (
     Owner, ProviderKind, ThreadSummary, Verdict,
 )
 from ..outbox import NOT_IN_DRAFTS, Outbox, TooLate
+from ..snooze import ENDS_SNOOZE, Snoozer
 from ..providers.google import GoogleKey, GoogleSignIn
 from ..providers.google_contacts import GoogleContacts, merge_contacts
 from . import convert, images, needs_you, validate
@@ -114,6 +115,8 @@ class Parts:
     nudges: object | None = None
     # outbox.Outbox, or None: then the app sends with /v1/send.
     outbox: Outbox | None = None
+    # snooze.Snoozer, or None: then nothing can be snoozed.
+    snoozer: Snoozer | None = None
     # None on a home server without Kevin Tasks.
     kevin_tasks: KevinTasks | None = None
     # invitations.calendar.KevinCalendar, or None on a home server without it.
@@ -545,7 +548,8 @@ class Api(http.server.BaseHTTPRequestHandler):
             show_images[m.id] = self._images_always_shown(m, marks[m.id])
         self._json(200, convert.thread(t, marks, self._cached_summary(threadId, len(t.messages)),
                                        self.parts.authserv_ids, show_images,
-                                       can_make_task=self.parts.kevin_tasks is not None))
+                                       can_make_task=self.parts.kevin_tasks is not None,
+                                       snoozed_until=store.snoozed_until(self.owner.id, threadId)))
 
     def _shown_thread(self, thread_id: str, trash: bool = False):
         """The thread without what was deleted from it, or only that part.
@@ -651,14 +655,27 @@ class Api(http.server.BaseHTTPRequestHandler):
                          "bookings": [convert.booking(b) for b in found]})
 
     def h_thread_action(self, threadId):
-        action, label = validate.thread_action(self._read_json())
+        body = self._read_json()
+        action, label = validate.thread_action(body)
         self.parts.store.thread(self.owner.id, threadId)      # 404 if not theirs
         try:
-            s = self.parts.mailbox.apply(self.owner.id, threadId, action, label)
+            if action == "snooze":
+                s = self._snooze(threadId, body)
+            else:
+                s = self.parts.mailbox.apply(self.owner.id, threadId, action, label)
         except i.ProviderError as e:
             raise Reply(502, _said(e) or "The mail server refused that.") from None
+        if action in ENDS_SNOOZE:
+            self.parts.store.end_snooze(self.owner.id, threadId)
+            s.snoozed_until = None
         self._publish("thread.updated", account_id=s.account_id, thread_id=threadId)
         self._json(200, convert.summary(s))
+
+    def _snooze(self, thread_id, body):
+        if self.parts.snoozer is None:
+            raise validate.Bad("This home server can't snooze.")
+        until = validate.snooze_until(body, _now())
+        return self.parts.snoozer.snooze(self.owner.id, thread_id, until)
 
     def h_verdict(self, messageId):
         body = validate.obj(self._read_json())
@@ -701,6 +718,7 @@ class Api(http.server.BaseHTTPRequestHandler):
             self.parts.mailbox.apply(self.owner.id, thread_id, "move", target)
         except i.ProviderError as e:
             raise Reply(502, _said(e) or "The mail server refused the move.") from None
+        self.parts.store.end_snooze(self.owner.id, thread_id)
         self._publish("thread.updated", account_id=account_id, thread_id=thread_id)
 
     def h_attachment(self, messageId, attachmentId):

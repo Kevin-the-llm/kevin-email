@@ -53,6 +53,8 @@ class FakeStore:
         self._sends: dict[tuple[str, str], dict] = {}
         self._follow_ups: dict[tuple[str, str], FollowUp] = {}
         self._outbox: dict[str, tuple[OutboxMail, bytes]] = {}
+        self._snoozes: dict[str, tuple[str, dt.datetime]] = {}
+        self._woke_at: dict[str, dt.datetime] = {}
 
     # accounts
     def add_account(self, account, password):
@@ -166,6 +168,7 @@ class FakeStore:
         # As the real store: an emptied thread loses its triage too.
         if not self._thread_in_use(thread_id):
             self._triage.pop(thread_id, None)
+            self._snoozes.pop(thread_id, None)
 
     def _thread_in_use(self, thread_id):
         for other in self._messages.values():
@@ -186,12 +189,14 @@ class FakeStore:
         return ThreadSummary(
             id=thread_id, account_id=last.account_id, subject=last.subject,
             participants=list({m.from_.email: m.from_ for m in ms}.values()),
-            snippet=last.body_text[:140], last_date=last.date,
+            snippet=last.body_text[:140],
+            last_date=max(last.date, self._woke_at.get(thread_id, last.date)),
             unread=any(not m.seen for m in ms), starred=any(m.starred for m in ms),
             has_attachment=any(m.attachments for m in ms), message_count=len(ms),
             labels=sorted({lab for m in ms for lab in m.labels}),
             kevin=self._marks.get(last.id, KevinMark()),
-            triage=self._triage.get(thread_id))
+            triage=self._triage.get(thread_id),
+            snoozed_until=self.snoozed_until(owner_id, thread_id))
 
     def threads(self, owner_id, view, account_id=None, folder_id=None, cursor=None, limit=50):
         ids = {m.thread_id for m in self._messages.values()
@@ -226,7 +231,8 @@ class FakeStore:
         return {
             "for_you": "inbox" in labels and not spam,
             "inbox": "inbox" in labels and not spam,
-            "archived": FakeStore._is_archived(labels),
+            "archived": FakeStore._is_archived(labels) and s.snoozed_until is None,
+            "snoozed": s.snoozed_until is not None and "inbox" not in labels and not spam,
             "all": not spam and "trash" not in labels,
             "unread": s.unread and not spam,
             "starred": s.starred,
@@ -397,6 +403,29 @@ class FakeStore:
     def outbox_in_state(self, state):
         found = [mail for mail, _ in self._outbox.values() if mail.state == state]
         return sorted(found, key=lambda mail: mail.send_at)
+
+    # threads that are away until a time
+    def snooze_thread(self, owner_id, thread_id, until):
+        self._thread_messages(owner_id, thread_id)
+        self._snoozes[thread_id] = (owner_id, until)
+        self._woke_at.pop(thread_id, None)
+
+    def end_snooze(self, owner_id, thread_id):
+        if self.snoozed_until(owner_id, thread_id) is not None:
+            del self._snoozes[thread_id]
+
+    def wake_thread(self, owner_id, thread_id, woke_at):
+        self.end_snooze(owner_id, thread_id)
+        self._woke_at[thread_id] = woke_at
+
+    def snoozed_until(self, owner_id, thread_id):
+        snoozed_by, until = self._snoozes.get(thread_id, (None, None))
+        return until if snoozed_by == owner_id else None
+
+    def snoozes(self):
+        found = [(owner_id, thread_id, until)
+                 for thread_id, (owner_id, until) in self._snoozes.items()]
+        return sorted(found, key=lambda snooze: snooze[2])
 
     # what still has to go to Kevin's inbox
     def queue_for_memory(self, owner_id, message_id, change):

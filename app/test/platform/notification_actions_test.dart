@@ -44,14 +44,14 @@ class _Notes implements MailNotifier {
 /// expired login.
 class _StuckApi extends FakeMailApi {
   @override
-  Future<ThreadSummary> act(String threadId, String action, {String? label}) =>
+  Future<ThreadSummary> act(String threadId, String action, {String? label, DateTime? until}) =>
       Completer<ThreadSummary>().future;
 }
 
 /// A mail service that sends, but then can't mark the thread read.
 class _ReadFailsApi extends FakeMailApi {
   @override
-  Future<ThreadSummary> act(String threadId, String action, {String? label}) async =>
+  Future<ThreadSummary> act(String threadId, String action, {String? label, DateTime? until}) async =>
       throw const NotHome();
 }
 
