@@ -12,10 +12,11 @@ import 'scheduled.dart';
 import 'search.dart';
 import 'settings.dart';
 import 'spam.dart';
+import 'subscriptions.dart';
 import 'thread.dart';
 import 'widgets.dart';
 
-enum _Right { empty, thread, compose, settings }
+enum _Right { empty, thread, compose, settings, subscriptions }
 
 class WebLayout extends StatefulWidget {
   const WebLayout({super.key, required this.api, this.onSettings, this.onlyNeedsYou, this.onSignOut});
@@ -37,6 +38,9 @@ class _WebLayoutState extends State<WebLayout> {
   MailLabel? _label;
   Map<String, List<String>> _labels = const {};
   bool _searching = false;
+
+  /// Whose mail the search starts with, after a click on a subscription.
+  Address? _searchFrom;
   _Right _right = _Right.empty;
   ThreadSummary? _summary;
   String? _threadId;
@@ -241,6 +245,11 @@ class _WebLayoutState extends State<WebLayout> {
                         _searching = false;
                       }),
                     ),
+                  item(
+                    'Subscriptions',
+                    _right == _Right.subscriptions,
+                    () => _leave(() => _right = _Right.subscriptions),
+                  ),
                   if (_labels.values.any((names) => names.isNotEmpty)) const SectionTitle('Labels'),
                   for (final account in _labels.entries)
                     for (final name in account.value) labelItem(MailLabel(accountId: account.key, name: name)),
@@ -300,6 +309,8 @@ class _WebLayoutState extends State<WebLayout> {
     if (_searching) {
       return SearchView(
         api: widget.api,
+        key: ValueKey(_searchFrom?.email),
+        from: _searchFrom,
         selectedId: _threadId,
         onBack: () => setState(() => _searching = false),
         onOpen: _open,
@@ -327,7 +338,10 @@ class _WebLayoutState extends State<WebLayout> {
           button: true,
           child: InkWell(
             borderRadius: BorderRadius.circular(99),
-            onTap: () => setState(() => _searching = true),
+            onTap: () => setState(() {
+              _searching = true;
+              _searchFrom = null;
+            }),
             child: Container(
               height: 48,
               padding: const EdgeInsets.symmetric(horizontal: 16),
@@ -402,6 +416,20 @@ class _WebLayoutState extends State<WebLayout> {
               onSettings: widget.onSettings,
               onlyNeedsYou: widget.onlyNeedsYou,
               onSignOut: widget.onSignOut,
+            ),
+          ),
+        );
+      case _Right.subscriptions:
+        return Align(
+          alignment: Alignment.topCenter,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 640),
+            child: SubscriptionsView(
+              api: widget.api,
+              onOpenSender: (sender) => setState(() {
+                _searching = true;
+                _searchFrom = sender;
+              }),
             ),
           ),
         );

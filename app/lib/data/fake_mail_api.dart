@@ -41,6 +41,15 @@ class FakeMailApi implements MailApi {
   /// Messages whose sender was set to always show pictures. Tests read it.
   final imageSenders = <String>{};
 
+  /// Blocked addresses, and when. Tests read it.
+  final blocked = <String, DateTime>{};
+
+  /// Senders that were asked to stop, and when. Tests read it.
+  final unsubscribed = <String, DateTime>{};
+
+  /// Senders that want the person on their website, by address.
+  final unsubscribePages = <String, String>{'orders@trailhead.example.com': 'https://trailhead.example.com/email'};
+
   /// What [messageImage] was asked for, as "messageId/index". Tests read it.
   final imagesAsked = <String>[];
 
@@ -342,6 +351,7 @@ class FakeMailApi implements MailApi {
       kevin: s.kevin,
       remoteImages: phishing ? 2 : 0,
       senderVerified: !phishing,
+      senderBlocked: blocked.containsKey(from.email),
     );
     final earlier = [
       for (var i = 1; i < s.messageCount; i++)
@@ -514,6 +524,60 @@ class FakeMailApi implements MailApi {
     } else {
       imageSenders.remove(messageId);
     }
+  }
+
+  @override
+  Future<List<BlockedSender>> blockedSenders() async {
+    _check();
+    return [
+      for (final MapEntry(:key, :value) in blocked.entries.toList().reversed) BlockedSender(email: key, blockedAt: value),
+    ];
+  }
+
+  @override
+  Future<void> setBlocked(String email, {required bool isBlocked}) async {
+    _check();
+    if (isBlocked) {
+      blocked[email] = DateTime.utc(2026, 12, 5, 17);
+    } else {
+      blocked.remove(email);
+    }
+  }
+
+  @override
+  Future<SubscriptionList> subscriptions() async {
+    _check();
+    Subscription from(Address sender, int count, DateTime lastDate) => Subscription(
+      accountId: 'a_gmail',
+      sender: sender,
+      recentCount: count,
+      lastDate: lastDate,
+      isBlocked: blocked.containsKey(sender.email),
+      unsubscribedAt: unsubscribed[sender.email],
+    );
+    return SubscriptionList(
+      days: 90,
+      subscriptions: [
+        from(
+          const Address(name: 'Trailhead Outfitters', email: 'orders@trailhead.example.com'),
+          31,
+          DateTime.utc(2026, 12, 4, 15),
+        ),
+        from(
+          const Address(name: 'The Weekly Loaf', email: 'news@weeklyloaf.example.com'),
+          12,
+          DateTime.utc(2026, 12, 5, 11),
+        ),
+      ],
+    );
+  }
+
+  @override
+  Future<String?> unsubscribe(String accountId, String email) async {
+    _check();
+    final page = unsubscribePages[email];
+    if (page == null) unsubscribed[email] = DateTime.utc(2026, 12, 5, 17);
+    return page;
   }
 
   @override

@@ -17,6 +17,7 @@ import 'outbox_card.dart';
 import 'report.dart';
 import 'selection_bar.dart';
 import 'thread_moves.dart';
+import 'unwanted.dart';
 import 'widgets.dart';
 
 String viewName(MailView v) => switch (v) {
@@ -518,14 +519,13 @@ class InboxListState extends State<InboxList> {
   Future<void> _quickAction(ThreadSummary t, QuickAction a) async {
     final link = webLink(a.url ?? '');
     if (link == null) return;
-    final sender = t.participants.firstOrNull?.email ?? '';
-    String? warning;
-    // A tracking address is the carrier's own, made at home from the number.
-    final isChosenBySender = a.kind != 'track_package';
-    if (isChosenBySender && sender.isNotEmpty && siteOf(link.host) != siteOf(sender)) {
-      warning = "That isn't the sender's site (${siteOf(sender)}). Only go on if you expected this.";
+    final sender = t.participants.firstOrNull;
+    if (a.kind == 'unsubscribe' && sender != null) {
+      await unsubscribeFrom(context, widget.api, accountId: t.accountId, sender: sender, knownPage: link);
+      return;
     }
-    await askThenOpen(context, title: a.label, link: link, warning: warning);
+    // A tracking address is the carrier's own, made at home from the number.
+    await askThenOpen(context, title: a.label, link: link);
   }
 
   @override
@@ -960,12 +960,4 @@ class _Chip extends StatelessWidget {
       ),
     );
   }
-}
-
-/// The last two labels of a host or an address's domain, e.g. example.com.
-/// Rough on purpose (no public-suffix list): it only decides when to warn.
-String siteOf(String hostOrEmail) {
-  final host = hostOrEmail.contains('@') ? hostOrEmail.split('@').last : hostOrEmail;
-  final parts = host.toLowerCase().split('.').where((s) => s.isNotEmpty).toList();
-  return parts.length <= 2 ? parts.join('.') : parts.sublist(parts.length - 2).join('.');
 }

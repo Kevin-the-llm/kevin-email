@@ -20,9 +20,9 @@ from typing import Callable, Iterable, Iterator, Protocol, runtime_checkable
 
 from .bookings.booking import Booking
 from .models import (
-    Account, Address, Event, Folder, FollowUp, KevinMark, Message, Outgoing, OutboxMail,
-    OutboxState, Owner, Page, RawMessage,
-    SafetyReport, Settings, SyncState, Thread, ThreadSummary, Triage,
+    Account, Address, BlockedSender, Event, Folder, FollowUp, KevinMark, Message, Outgoing,
+    OutboxMail, OutboxState, Owner, Page, RawMessage,
+    SafetyReport, Settings, Subscription, SyncState, Thread, ThreadSummary, Triage,
 )
 
 
@@ -108,6 +108,9 @@ class Mailbox(Protocol):
 
     def apply(self, owner_id: str, thread_id: str, action: str,
               label: str | None = None) -> ThreadSummary: ...
+
+    def move_message(self, owner_id: str, message_id: str, label: str) -> None:
+        """Moves one message, and leaves the rest of its thread."""
 
     def send(self, owner_id: str, outgoing: Outgoing) -> tuple[str, str]:
         """Returns (message_id, thread_id). Raises MaybeSent when the message can
@@ -200,6 +203,24 @@ class Store(Protocol):
     def has_mail_from(self, owner_id: str, email: str, other_than: str) -> bool:
         """The owner already has mail from this address, besides message
         other_than. Only mail already screened as OK or safe counts."""
+
+    # senders the person is done with (unwanted.py, unsubscribe.py)
+    def block_sender(self, owner_id: str, email: str, at: dt.datetime) -> None: ...
+    def unblock_sender(self, owner_id: str, email: str) -> None: ...
+    def is_blocked(self, owner_id: str, email: str) -> bool: ...
+    def blocked_senders(self, owner_id: str) -> list[BlockedSender]:
+        """The last one blocked first."""
+    def subscriptions(self, owner_id: str, since: dt.datetime) -> list[Subscription]:
+        """Who sent list mail since then, the most frequent first. Spam and
+        phishing don't count."""
+    def newest_list_mail(self, owner_id: str, account_id: str, email: str) -> Message:
+        """The newest message from this sender that says how to unsubscribe,
+        and that is not a trick. Raises NotFound."""
+    def set_unsubscribed(self, owner_id: str, account_id: str, email: str,
+                         at: dt.datetime) -> None: ...
+    def end_unsubscribed(self, owner_id: str, account_id: str, email: str) -> None:
+        """The person wants this sender's list mail again."""
+    def is_unsubscribed(self, owner_id: str, account_id: str, email: str) -> bool: ...
 
     # per-person settings
     def settings(self, owner_id: str) -> Settings: ...

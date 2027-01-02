@@ -94,6 +94,22 @@ abstract class MailApi {
   /// Throws [MailRefused] for spam or a sender the mail server didn't prove.
   Future<void> setSenderImages(String messageId, {required bool always});
 
+  /// The senders the person blocks, the last one blocked first. Throws
+  /// [NotBuiltYet] on an older server.
+  Future<List<BlockedSender>> blockedSenders();
+
+  /// Sends a sender's new mail to Kevin/Spam, or no longer. Throws
+  /// [MailRefused] for the person's own address, and on an older server.
+  Future<void> setBlocked(String email, {required bool isBlocked});
+
+  /// Who sends the person list mail. Throws [NotBuiltYet] on an older server.
+  Future<SubscriptionList> subscriptions();
+
+  /// Asks a sender to take the person off its list. Null when that is done, else
+  /// the sender's page where the person has to do it. Throws [NotBuiltYet] when
+  /// home can't ask, and [MailRefused] when the sender gives no safe way.
+  Future<String?> unsubscribe(String accountId, String email);
+
   Future<KevinSummary> summarize(String threadId);
   Future<List<String>> suggestReplies(String threadId);
 

@@ -107,6 +107,27 @@ void main() {
     expect(invitation.myAnswer, isNull);
   });
 
+  test('BlockedSenderList', () {
+    final senders = example('BlockedSenderList')['senders'] as List;
+    final blocked = BlockedSender.fromJson(senders.single as Map<String, dynamic>);
+    expect(blocked.email, 'pest@example.com');
+    expect(blocked.blockedAt.toUtc(), DateTime.utc(2026, 12, 5, 17));
+  });
+
+  test('SubscriptionList', () {
+    final list = SubscriptionList.fromJson(example('SubscriptionList'));
+    expect(list.days, 90);
+    expect(list.subscriptions.first.sender.shown, 'The Weekly Loaf');
+    expect(list.subscriptions.first.recentCount, 12);
+    expect(list.subscriptions.first.unsubscribedAt, isNull);
+    expect(list.subscriptions.last.isBlocked, isTrue);
+    expect(list.subscriptions.last.unsubscribedAt!.toUtc(), DateTime.utc(2026, 11, 20, 18));
+  });
+
+  test('Unsubscribed', () {
+    expect(example('Unsubscribed')['website'], 'https://weeklyloaf.example/u/123');
+  });
+
   test('every example has a test above', () {
     final names = Directory('../shared/api/examples')
         .listSync()
@@ -119,6 +140,7 @@ void main() {
       'SearchPage.json', 'Draft.json', 'Fix.json', 'DebugReport.json',
       'KevinMemory.json', 'MessageInvitation.json', 'ContactList.json', 'NudgeList.json',
       'EmailTask.json', 'BookingList.json', 'OutboxList.json',
+      'BlockedSenderList.json', 'SubscriptionList.json', 'Unsubscribed.json',
     });
   });
 }

@@ -209,6 +209,15 @@ class ImapMailbox:
                                    thread_id=thread_id))
         return summary_of(self.store, owner_id, thread_id)
 
+    def move_message(self, owner_id: str, message_id: str, label: str) -> None:
+        """Moves one message, and leaves the rest of its thread. The caller
+        tells the apps."""
+        message = self.store.message(owner_id, message_id)
+        account, folder_id, uid = self.store.locate(owner_id, message_id)
+        self._with_session(account, lambda s: self._apply_one(s, account, message, folder_id,
+                                                              uid, "move", label))
+        log("mailbox_message_moved", account=account.id)
+
     def _apply_one(self, s, account: Account, m, folder_id: str, uid: int,
                    action: str, label: str | None) -> None:
         folder = self._folder(s, folder_id)

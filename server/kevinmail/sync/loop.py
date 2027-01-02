@@ -70,11 +70,14 @@ class AccountSync:
                  bus: EventBus | None = None, metrics=SINK, guard: LoginGuard = GUARD,
                  renew: int = RENEW, debounce: float = DEBOUNCE, backfill: int = BACKFILL,
                  now: Callable[[], float] = time.time,
-                 has_room: Callable[[], bool] = lambda: True):
+                 has_room: Callable[[], bool] = lambda: True,
+                 turn_away: Callable[[str, Message], bool] = lambda owner_id, message: False):
         self.account_id = account_id
         self.store, self.provider_for = store, provider_for
         self.parser = parser or MailParser()
         self.hook, self.bus, self.metrics, self.guard = hook, bus, metrics, guard
+        # Puts new mail from an unwanted sender away (unwanted.py).
+        self.turn_away = turn_away
         self.renew, self.debounce, self.backfill, self.now = renew, debounce, backfill, now
         self.older_mail = OlderMail(account_id, store, self.parser, has_room=has_room, now=now)
         self._stop = threading.Event()
@@ -385,9 +388,14 @@ class AccountSync:
         key = {"account": self.account_id}
         if ts > self.metrics.get("kevinmail_last_message_seconds", key):
             self.metrics.set("kevinmail_last_message_seconds", key, ts)
+        is_own = "sent" in msg.labels or "drafts" in msg.labels
+        # Before the apps hear of it, so it never rings.
+        if not is_own and not backfill and self._is_turned_away(owner_id, msg):
+            self._tell_apps("thread.updated", owner_id, msg)
+            return
         kind = "thread.updated" if (msg.in_reply_to or msg.references) else "thread.new"
         self._tell_apps(kind, owner_id, msg)
-        if not self.hook or "sent" in msg.labels or "drafts" in msg.labels:
+        if not self.hook or is_own:
             return
         if backfill and (now - msg.date.timestamp()) > SCREEN_BACKFILL_DAYS * 86400:
             return
@@ -395,6 +403,13 @@ class AccountSync:
             self.hook(owner_id, msg)
         except Exception as e:  # noqa: BLE001 -- Kevin trouble never stops sync
             log("new_message_hook_failed", account=self.account_id, error=type(e).__name__)
+
+    def _is_turned_away(self, owner_id: str, msg: Message) -> bool:
+        try:
+            return self.turn_away(owner_id, msg)
+        except Exception as e:  # noqa: BLE001 -- the message then comes in as usual
+            log("turn_away_failed", account=self.account_id, error=type(e).__name__)
+            return False
 
     # -- the loop
 

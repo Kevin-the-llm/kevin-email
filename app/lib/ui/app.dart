@@ -17,6 +17,7 @@ import 'settings.dart';
 import 'share_receiver.dart';
 import 'sign_in.dart';
 import 'spam.dart';
+import 'subscriptions.dart';
 import 'thread.dart';
 import 'web.dart';
 import 'widgets.dart';
@@ -325,6 +326,13 @@ class _InboxScreenState extends State<InboxScreen> {
   List<Widget> _drawerItems(MailPalette p) => [
     _drawerTitle(p),
     for (final view in MailView.values) _drawerItem(view),
+    ListTile(
+      title: const Text('Subscriptions', style: TextStyle(fontWeight: FontWeight.w700)),
+      onTap: () {
+        Navigator.of(context).pop(); // the drawer
+        _push(SubscriptionsScreen(api: widget.api));
+      },
+    ),
     if (_labels.values.any((names) => names.isNotEmpty)) const SectionTitle('Labels'),
     for (final account in _labels.entries)
       for (final name in account.value) _drawerLabel(MailLabel(accountId: account.key, name: name)),

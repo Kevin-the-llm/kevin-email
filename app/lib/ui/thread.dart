@@ -16,6 +16,7 @@ import 'look.dart';
 import 'message_body.dart';
 import 'report.dart';
 import 'thread_moves.dart' as moves;
+import 'unwanted.dart';
 import 'widgets.dart';
 
 /// The phone screen around a ThreadView.
@@ -367,6 +368,7 @@ class ThreadViewState extends State<ThreadView> {
 
     final labels = ownLabels(t.labels, _labels ?? const []);
     final last = t.messages.last;
+    final sender = moves.newestReceived(t);
     final earlier = t.messages.sublist(0, t.messages.length - 1);
     final children = <Widget>[
       Padding(
@@ -381,6 +383,11 @@ class ThreadViewState extends State<ThreadView> {
       ),
       if (t.snoozedUntil != null)
         Padding(padding: EdgeInsets.fromLTRB(widget.wide ? 0 : 16, 0, 16, 8), child: SnoozedNote(t.snoozedUntil!)),
+      if (sender != null && sender.senderBlocked)
+        Padding(
+          padding: EdgeInsets.fromLTRB(widget.wide ? 0 : 16, 0, 16, 8),
+          child: BlockedNote(sender: sender.from, onUnblock: () => _setBlocked(sender.from, isBlocked: false)),
+        ),
       if (labels.isNotEmpty)
         Padding(padding: EdgeInsets.fromLTRB(widget.wide ? 0 : 16, 0, 16, 8), child: LabelChips(labels)),
       if (widget.inTrash) _trashNote() else _summaryCard(),
@@ -584,8 +591,40 @@ class ThreadViewState extends State<ThreadView> {
         PopupMenuItem(value: _snooze, child: Text(t.snoozedUntil == null ? 'Snooze' : 'Change snooze time')),
       if (_labels != null) PopupMenuItem(value: _changeLabels, child: const Text('Labels')),
       ..._reportItems(t),
+      ?_blockItem(t),
     ],
   );
+
+  /// Blocks who wrote the newest received message, or lets them in again.
+  PopupMenuItem<VoidCallback>? _blockItem(Thread t) {
+    final message = moves.newestReceived(t);
+    if (message == null) return null;
+    final sender = message.from;
+    final isBlocked = message.senderBlocked;
+    return PopupMenuItem(
+      value: () => _setBlocked(sender, isBlocked: !isBlocked),
+      child: Text(
+        isBlocked ? 'Unblock ${sender.shown}' : 'Block ${sender.shown}',
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+      ),
+    );
+  }
+
+  Future<void> _setBlocked(Address sender, {required bool isBlocked}) {
+    final threadId = widget.threadId;
+    void showChange() => _showAgain(threadId);
+    if (isBlocked) return blockSender(context, widget.api, sender, onChanged: showChange);
+    return unblockSender(context, widget.api, sender, onChanged: showChange);
+  }
+
+  /// Reads the thread again, unless another one is open by now.
+  Future<void> _showAgain(String threadId) async {
+    if (!mounted || threadId != widget.threadId) return;
+    final changed = await guarded(context, () => widget.api.thread(threadId, trash: widget.inTrash));
+    if (changed == null || !mounted || threadId != widget.threadId) return;
+    setState(() => _thread = changed);
+  }
 
   bool _canSnooze(Thread t) => moves.newestReceived(t) != null && !moves.hasAnyLabel(t.labels, const {'kevin/spam'});
 

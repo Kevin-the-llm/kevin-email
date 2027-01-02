@@ -19,7 +19,8 @@ from .rekey import rekey
 from .sqlite_store import SqliteStore
 
 OWNER_TABLES = ("accounts", "contacts", "image_senders", "settings", "memory_queue",
-                "calendar_queue", "follow_ups", "outbox", "snoozes")
+                "calendar_queue", "follow_ups", "outbox", "snoozes", "blocked_senders",
+                "unsubscribed")
 KEPT_SUFFIX = ".before-owner-move"
 NEW_SUFFIX = ".owner-move"
 
