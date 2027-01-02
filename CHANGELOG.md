@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.24.0](https://github.com/Kevin-the-llm/kevin-email/compare/v0.23.0...v0.24.0) (2027-01-02)
+
+
+### Features
+
+* add Cc and Bcc, and undo after sending an email ([#130](https://github.com/Kevin-the-llm/kevin-email/issues/130)) ([4476b08](https://github.com/Kevin-the-llm/kevin-email/commit/4476b080f27bf1307603c0f7d1024dd6c723cf17))
+
 ## [0.23.0](https://github.com/Kevin-the-llm/kevin-email/compare/v0.22.0...v0.23.0) (2027-01-01)
 
 
