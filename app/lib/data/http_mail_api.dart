@@ -13,6 +13,7 @@
 //    [offline] says so.
 import 'dart:async';
 import 'dart:convert';
+import 'dart:math';
 import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart';
@@ -89,6 +90,7 @@ class HttpMailApi implements MailApi {
     Map<String, String?> query = const {},
     Object? body,
     Uint8List? file,
+    Map<String, String> headers = const {},
     bool kevin = false,
     Duration timeout = const Duration(seconds: 30),
   }) async {
@@ -98,6 +100,7 @@ class HttpMailApi implements MailApi {
         headers: {
           'Accept': 'application/json',
           'Authorization': 'Bearer $token',
+          ...headers,
         },
         body: text,
         file: file,
@@ -516,6 +519,65 @@ class HttpMailApi implements MailApi {
   Future<String> send(Outgoing outgoing) async {
     final body = await _callThatSends('/v1/send', outgoing.toJson());
     return _obj(body)['message_id'] as String;
+  }
+
+  @override
+  Future<OutboxMail?> sendSoon(Outgoing outgoing) async {
+    final body = {'outgoing': outgoing.toJson()};
+    final headers = {'Idempotency-Key': _randomKey()};
+    Future<String> add() =>
+        _call('POST', '/v1/outbox', body: body, headers: headers, timeout: const Duration(seconds: 90));
+    try {
+      try {
+        return OutboxMail.fromJson(_obj(await add()));
+      } on NoAnswer {
+        // Home may have it already. The same key keeps it from sending two.
+        return OutboxMail.fromJson(_obj(await add()));
+      }
+    } on NoAnswer {
+      throw const MailRefused(maybeSent);
+    } on MailError catch (problem) {
+      // A server from before the outbox.
+      if (problem.status != 404) rethrow;
+      await send(outgoing);
+      return null;
+    }
+  }
+
+  /// Text that no other message of this person has.
+  static String _randomKey() {
+    final random = Random.secure();
+    return List.generate(24, (_) => random.nextInt(36).toRadixString(36)).join();
+  }
+
+  @override
+  Future<List<OutboxMail>> outbox() async {
+    try {
+      final answer = _obj(await _call('GET', '/v1/outbox'));
+      return [for (final mail in answer['mail'] as List) OutboxMail.fromJson(mail as Map<String, dynamic>)];
+    } on MailError catch (problem) {
+      // A server from before the outbox.
+      if (problem.status == 404) return const [];
+      rethrow;
+    }
+  }
+
+  @override
+  Future<TakenBack> takeBack(String outboxId) async {
+    final answer = _obj(await _changeOutbox('DELETE', outboxId));
+    return TakenBack(draftId: answer['draft_id'] as String, threadId: answer['thread_id'] as String);
+  }
+
+  @override
+  Future<void> sendNow(String outboxId) => _changeOutbox('PUT', outboxId, body: const <String, dynamic>{});
+
+  Future<String> _changeOutbox(String method, String outboxId, {Map<String, dynamic>? body}) async {
+    try {
+      return await _call(method, '/v1/outbox/${_id(outboxId)}', body: body);
+    } on MailError catch (problem) {
+      if (problem.status == 409) throw const MailRefused('It is too late: it was sent already.');
+      rethrow;
+    }
   }
 
   /// A call that sends a mail, so a second try could send it twice.

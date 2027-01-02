@@ -11,7 +11,16 @@ import datetime as dt
 import secrets
 
 from .. import interfaces as i
-from ..models import Address, Message, RawMessage
+from ..models import Address, Message, Outgoing, RawMessage
+from ..sync.compose import build
+from ..sync.parser import MailParser
+
+
+def _outgoing_from(account_id: str, rfc822: bytes) -> Outgoing:
+    """What the person wrote, read back from the finished message."""
+    written = MailParser().parse(RawMessage(account_id, "", 0, rfc822), "", "")
+    return Outgoing(account_id, to=written.to, cc=written.cc, bcc=written.bcc,
+                    subject=written.subject, body_text=written.body_text)
 
 
 class StoreOnlyMailbox:
@@ -71,6 +80,17 @@ class StoreOnlyMailbox:
         if outgoing.draft_id and self.owns_draft(owner_id, outgoing.draft_id):
             del self.drafts[outgoing.draft_id]
         return mid, thread_id
+
+    def compose(self, owner_id, outgoing):
+        account = self.store.account(owner_id, outgoing.account_id)
+        return build(account, owner_id, outgoing, self.store, draft=True).rfc822
+
+    def send_composed(self, owner_id, account_id, rfc822):
+        return self.send(owner_id, _outgoing_from(account_id, rfc822))
+
+    def save_composed(self, owner_id, account_id, rfc822):
+        draft_id = self.save_draft(owner_id, _outgoing_from(account_id, rfc822))
+        return draft_id, "t_" + draft_id
 
     def owns_draft(self, owner_id, draft_id):
         return self.drafts.get(draft_id, (None,))[0] == owner_id

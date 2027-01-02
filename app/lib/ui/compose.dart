@@ -9,7 +9,7 @@ import '../platform/file_picker.dart';
 import 'attachments.dart';
 import 'look.dart';
 import 'outgoing_files.dart';
-import 'recipient_suggestions.dart';
+import 'recipient_row.dart';
 import 'report.dart';
 import 'widgets.dart';
 
@@ -22,6 +22,7 @@ class ComposeSeed {
     this.accountId,
     this.to = const [],
     this.cc = const [],
+    this.bcc = const [],
     this.subject = '',
     this.body = '',
     this.inReplyTo,
@@ -47,7 +48,7 @@ class ComposeSeed {
 
   /// The saved draft this goes on with. Saving replaces it, sending removes it.
   final String? draftId;
-  final List<Address> to, cc;
+  final List<Address> to, cc, bcc;
   final String subject, body;
 
   /// Wrap [body] in "Hi Dana," and the sender's name, as a reply would.
@@ -118,9 +119,10 @@ class ComposeSeed {
   static String _nameAndEmail(Address address) =>
       address.name.isEmpty ? address.email : '${address.name} <${address.email}>';
 
-  /// Goes on with the draft in [t]. Null when there is none.
-  static ComposeSeed? draft(Thread t) {
-    final draft = t.messages.where(_isDraft).lastOrNull;
+  /// Goes on with the draft in [t], the one called [id] if it says so. Null
+  /// when there is none.
+  static ComposeSeed? draft(Thread t, {String? id}) {
+    final draft = t.messages.where((m) => _isDraft(m) && (id == null || m.id == id)).lastOrNull;
     if (draft == null) return null;
     // A draft that was saved again leaves its old copy in Trash.
     final answered = t.messages.where((m) => !_isDraft(m) && !_isTrash(m)).lastOrNull;
@@ -129,6 +131,7 @@ class ComposeSeed {
       accountId: draft.accountId,
       to: draft.to,
       cc: draft.cc,
+      bcc: draft.bcc,
       subject: draft.subject,
       body: _withoutGap(draft.bodyText, bodyEnd),
       forwardedText: draft.bodyText.substring(bodyEnd),
@@ -158,6 +161,14 @@ class ComposeSeed {
 
   /// The server's label is "drafts"; Gmail's own word is "DRAFT".
   static bool _isDraft(Message m) => m.labels.any((label) => const {'drafts', 'draft'}.contains(label.toLowerCase()));
+}
+
+/// Takes a message back before it goes out, and gives what Compose goes on with.
+Future<ComposeSeed> takeBack(MailApi api, String outboxId) async {
+  final taken = await api.takeBack(outboxId);
+  final seed = ComposeSeed.draft(await api.thread(taken.threadId), id: taken.draftId);
+  if (seed == null) throw const MailRefused('It was not sent. Look for it in Drafts.');
+  return seed;
 }
 
 class ComposeScreen extends StatefulWidget {
@@ -195,6 +206,12 @@ class _ComposeScreenState extends State<ComposeScreen> {
     Navigator.of(context).pop(key.currentState?.ending ?? '');
   }
 
+  /// By then this screen is closed, so the next one opens from [navigator].
+  ValueChanged<ComposeSeed> _reopenWith(NavigatorState navigator) => (seed) {
+    if (!navigator.mounted) return;
+    navigator.push(MaterialPageRoute<void>(builder: (_) => ComposeScreen(api: api, seed: seed)));
+  };
+
   @override
   Widget build(BuildContext context) {
     return PopScope(
@@ -210,6 +227,7 @@ class _ComposeScreenState extends State<ComposeScreen> {
             seed: seed,
             onClose: () => Navigator.of(context).maybePop(),
             onSent: _leave,
+            onReopen: _reopenWith(Navigator.of(context)),
           ),
         ),
       ),
@@ -222,6 +240,7 @@ class ComposeEditor extends StatefulWidget {
     super.key,
     required this.api,
     required this.seed,
+    required this.onReopen,
     this.compact = false,
     this.onClose,
     this.onSent,
@@ -229,6 +248,9 @@ class ComposeEditor extends StatefulWidget {
 
   final MailApi api;
   final ComposeSeed seed;
+
+  /// Opens Compose again with an email that was taken back after Send.
+  final ValueChanged<ComposeSeed> onReopen;
 
   /// The web layout's inline reply box.
   final bool compact;
@@ -244,9 +266,17 @@ class ComposeEditor extends StatefulWidget {
 class ComposeEditorState extends State<ComposeEditor> {
   final _body = TextEditingController();
   final _subject = TextEditingController();
-  final _toInput = TextEditingController();
   final _prompt = TextEditingController();
-  late List<Address> _to, _cc;
+  late final _to = RecipientField('To', widget.seed.to);
+  late final _cc = RecipientField('Cc', widget.seed.cc);
+  late final _bcc = RecipientField('Bcc', widget.seed.bcc);
+  late final _recipientFields = [_to, _cc, _bcc];
+
+  /// The person asked for the Cc and Bcc rows.
+  bool _isCcOpen = false;
+
+  /// The inline box shows its recipients as rows, to change them.
+  bool _isEditingRecipients = false;
   Set<String> _myEmails = const {};
   List<Account> _accounts = const [];
   String _myName = '';
@@ -266,14 +296,12 @@ class ComposeEditorState extends State<ComposeEditor> {
   @override
   void initState() {
     super.initState();
-    _to = widget.seed.to;
-    _cc = widget.seed.cc;
     _forwardOf = widget.seed.forwardOf;
     _accountId = widget.seed.accountId;
     _draftId = widget.seed.draftId;
     _subject.text = widget.seed.subject;
     _body.text = widget.seed.body;
-    for (final c in [_body, _subject, _toInput]) {
+    for (final c in [_body, _subject, for (final field in _recipientFields) field.input]) {
       c.addListener(() => _dirty = true);
     }
     _dirty = widget.seed.isShared;
@@ -285,7 +313,7 @@ class ComposeEditorState extends State<ComposeEditor> {
 
   @override
   void dispose() {
-    for (final c in [_body, _subject, _toInput, _prompt]) {
+    for (final c in [_body, _subject, _prompt, for (final field in _recipientFields) field.input]) {
       c.dispose();
     }
     _files.dispose();
@@ -340,23 +368,23 @@ class ComposeEditorState extends State<ComposeEditor> {
   /// Takes the person out of the recipients, unless they wrote only to themselves.
   void _dropMe() {
     bool isSomeoneElse(Address address) => !_myEmails.contains(address.email.toLowerCase());
-    final others = _to.where(isSomeoneElse).toList();
-    if (others.isNotEmpty) _to = others;
-    _cc = _cc.where(isSomeoneElse).toList();
+    final others = _to.chosen.where(isSomeoneElse).toList();
+    if (others.isNotEmpty) _to.chosen = others;
+    _cc.chosen = _cc.chosen.where(isSomeoneElse).toList();
   }
 
   /// Reply or Reply all chosen in the web layout: the words typed so far stay.
   void setRecipients(ComposeSeed seed) {
     setState(() {
-      _to = seed.to;
-      _cc = seed.cc;
+      _to.chosen = seed.to;
+      _cc.chosen = seed.cc;
       _dropMe();
       _dirty = true;
     });
   }
 
   String _greeted(String text) {
-    final first = _to.firstOrNull?.name.split(' ').first ?? '';
+    final first = _to.chosen.firstOrNull?.name.split(' ').first ?? '';
     return '${first.isEmpty ? 'Hi' : 'Hi $first'},\n\n$text\n\n$_myName'.trimRight();
   }
 
@@ -370,8 +398,9 @@ class ComposeEditorState extends State<ComposeEditor> {
 
   Outgoing _outgoing() => Outgoing(
     accountId: _accountId ?? '',
-    to: _to,
-    cc: _cc,
+    to: _to.chosen,
+    cc: _cc.chosen,
+    bcc: _bcc.chosen,
     subject: _subject.text,
     bodyText: _fullText(),
     inReplyTo: widget.seed.inReplyTo,
@@ -462,15 +491,26 @@ class ComposeEditorState extends State<ComposeEditor> {
     return true;
   }
 
-  /// Turns what is typed under To into recipients. What is not an email
-  /// address stays in the box, with a message. Returns false when some is left.
+  /// Everyone the email goes to.
+  List<Address> get _everyone => [for (final field in _recipientFields) ...field.chosen];
+
+  /// Turns what is typed under To, Cc and Bcc into recipients. Returns false
+  /// when some of it is not an email address.
   bool _addTyped() {
-    if (_toInput.text.trim().isEmpty) return true;
-    final typed = TypedRecipients.read(_toInput.text);
+    for (final field in _recipientFields) {
+      if (!_addTypedIn(field)) return false;
+    }
+    return true;
+  }
+
+  /// What is not an email address stays in the box, with a message.
+  bool _addTypedIn(RecipientField field) {
+    if (field.input.text.trim().isEmpty) return true;
+    final typed = TypedRecipients.read(field.input.text);
     final wrong = typed.wrong.join(', ');
     setState(() {
-      _to = [..._to, ...typed.addresses];
-      _toInput.text = wrong;
+      field.chosen = [...field.chosen, ...typed.addresses];
+      field.input.text = wrong;
     });
     if (wrong.isEmpty) return true;
     say(context, '"$wrong" is not a full email address.');
@@ -479,17 +519,17 @@ class ComposeEditorState extends State<ComposeEditor> {
 
   /// A contact picked from the suggestions. Recipients typed before it are
   /// still in the box, so they are added too.
-  void _addSuggested(Address contact) {
-    setState(() => _to = [..._to, contact]);
-    _addTyped();
+  void _addSuggested(RecipientField field, Address contact) {
+    setState(() => field.chosen = [...field.chosen, contact]);
+    _addTypedIn(field);
   }
 
-  /// Enter under To. A full address is taken as it is typed: the suggestion
+  /// Enter in a row. A full address is taken as it is typed: the suggestion
   /// may be someone else whose address starts the same way.
-  void _enterRecipient(VoidCallback chooseHighlighted) {
-    final typed = TypedRecipients.read(_toInput.text);
+  void _enterRecipient(RecipientField field, VoidCallback chooseHighlighted) {
+    final typed = TypedRecipients.read(field.input.text);
     if (typed.wrong.isNotEmpty) chooseHighlighted();
-    _addTyped();
+    _addTypedIn(field);
   }
 
   /// A deleted draft can't come back, so a stray tap must not be enough.
@@ -527,7 +567,7 @@ class ComposeEditorState extends State<ComposeEditor> {
 
   Future<void> _send() async {
     if (!_addTyped()) return;
-    if (_to.isEmpty) {
+    if (_everyone.isEmpty) {
       say(context, 'Add who it goes to first.');
       return;
     }
@@ -544,12 +584,17 @@ class ComposeEditorState extends State<ComposeEditor> {
       say(context, '${missing.name} is not attached. Try it again or remove it first.');
       return;
     }
-    final id = await guarded(context, () => widget.api.send(_outgoing()));
+    var isSent = false;
+    final waiting = await guarded(context, () async {
+      final answer = await widget.api.sendSoon(_outgoing());
+      isSent = true;
+      return answer;
+    });
     if (!mounted) return;
     setState(() => _sending = false);
-    if (id == null) return;
+    if (!isSent) return;
     _dirty = false;
-    _end('Sent');
+    _endSent(waiting);
     if (widget.onSent != null) {
       widget.onSent!();
     } else {
@@ -560,6 +605,34 @@ class ComposeEditorState extends State<ComposeEditor> {
         _dirty = false;
       });
     }
+  }
+
+  /// Says that it goes out, with Undo while home still holds it back.
+  void _endSent(OutboxMail? waiting) {
+    if (waiting == null || waiting.secondsLeft == 0) {
+      _end('Sent');
+      return;
+    }
+    ending = 'Sending…';
+    say(
+      context,
+      ending,
+      action: 'Undo',
+      onAction: _undoSend(waiting),
+      duration: Duration(seconds: waiting.secondsLeft),
+    );
+  }
+
+  /// Takes the email back and opens it again. This editor is closed by then,
+  /// so what it needs is looked up now.
+  VoidCallback _undoSend(OutboxMail waiting) {
+    final api = widget.api;
+    final onReopen = widget.onReopen;
+    final screen = Navigator.of(context).context;
+    return () async {
+      final seed = await guarded(screen, () => takeBack(api, waiting.id));
+      if (seed != null) onReopen(seed);
+    };
   }
 
   Future<void> _kevin(String instruction) async {
@@ -715,18 +788,12 @@ class ComposeEditorState extends State<ComposeEditor> {
 
   Widget _compact() {
     final p = context.mail;
-    final recipients = [..._to, ..._cc];
     return MailCard(
       margin: EdgeInsets.zero,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(
-            recipients.isEmpty
-                ? 'Reply'
-                : 'Reply to ${recipients.length == 1 ? recipients.single.shown : recipients.map((a) => a.name.isEmpty ? a.email : a.name.split(' ').first).join(' and ')}',
-            style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: p.soft),
-          ),
+          if (_isEditingRecipients) ..._recipientRows() else _recipientSummary(),
           const SizedBox(height: 6),
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
@@ -769,6 +836,36 @@ class ComposeEditorState extends State<ComposeEditor> {
     );
   }
 
+  /// "Reply to Dana and Sam" above the inline box, with a way to change them.
+  Widget _recipientSummary() {
+    final colors = context.mail;
+    return Row(
+      children: [
+        Expanded(
+          child: Text(
+            _replyTitle(),
+            style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: colors.soft),
+          ),
+        ),
+        TextButton(
+          onPressed: () => setState(() {
+            _isEditingRecipients = true;
+            _isCcOpen = true;
+          }),
+          child: const Text('Cc/Bcc'),
+        ),
+      ],
+    );
+  }
+
+  String _replyTitle() {
+    final recipients = _everyone;
+    if (recipients.isEmpty) return 'Reply';
+    if (recipients.length == 1) return 'Reply to ${recipients.single.shown}';
+    final names = [for (final person in recipients) person.name.isEmpty ? person.email : person.name.split(' ').first];
+    return 'Reply to ${names.join(' and ')}';
+  }
+
   /// The forwarded message and its files, as they will be sent.
   Widget _forwarded() {
     final colors = context.mail;
@@ -787,49 +884,45 @@ class ComposeEditorState extends State<ComposeEditor> {
     );
   }
 
-  /// One recipient, with a button to take them out.
-  Widget _recipientChip(Address address, VoidCallback onRemove) {
-    final colors = context.mail;
-    return InputChip(
-      label: Text(
-        address.shown,
-        style: TextStyle(fontWeight: FontWeight.w700, color: colors.chipInk),
-      ),
-      backgroundColor: colors.chip,
-      side: BorderSide(color: colors.tintEdge),
-      shape: const StadiumBorder(),
-      deleteButtonTooltipMessage: 'Remove ${address.shown}',
-      onDeleted: onRemove,
-    );
-  }
+  /// Cc and Bcc show once they are asked for, or hold someone.
+  List<Widget> _recipientRows() => [
+    _recipientRow(
+      _to,
+      trailing: _showsCcAndBcc
+          ? null
+          : TextButton(onPressed: () => setState(() => _isCcOpen = true), child: const Text('Cc/Bcc')),
+    ),
+    if (_showsCcAndBcc) ...[_recipientRow(_cc), _recipientRow(_bcc)],
+  ];
+
+  bool get _showsCcAndBcc => _isCcOpen || !_cc.isEmpty || !_bcc.isEmpty;
+
+  Widget _recipientRow(RecipientField field, {Widget? trailing}) => RecipientRow(
+    key: ValueKey(field.label),
+    api: widget.api,
+    field: field,
+    alreadyChosen: _everyone,
+    onRemove: (address) => _removeRecipient(field, address),
+    onSuggested: (contact) => _addSuggested(field, contact),
+    onEnter: (chooseHighlighted) => _enterRecipient(field, chooseHighlighted),
+    trailing: trailing,
+  );
+
+  void _removeRecipient(RecipientField field, Address address) => setState(() {
+    field.chosen = [...field.chosen]..remove(address);
+    // The row stays, so that someone else can be added to it.
+    if (field != _to) _isCcOpen = true;
+    _dirty = true;
+  });
 
   Widget _headers() {
     final p = context.mail;
     final account = _accounts.where((a) => a.id == _accountId).firstOrNull;
-    Widget line(String label, Widget child) => Container(
-      constraints: const BoxConstraints(minHeight: 48),
-      padding: const EdgeInsets.symmetric(horizontal: 16),
-      decoration: BoxDecoration(
-        border: Border(bottom: BorderSide(color: p.edge)),
-      ),
-      child: Row(
-        children: [
-          SizedBox(
-            width: 64,
-            child: Text(
-              label,
-              style: TextStyle(color: p.soft, fontWeight: FontWeight.w700, fontSize: 14),
-            ),
-          ),
-          Expanded(child: child),
-        ],
-      ),
-    );
     return Column(
       children: [
-        line(
-          'From',
-          _accounts.length > 1
+        ComposeLine(
+          label: 'From',
+          child: _accounts.length > 1
               ? DropdownButton<String>(
                   value: _accountId,
                   isExpanded: true,
@@ -853,52 +946,10 @@ class ComposeEditorState extends State<ComposeEditor> {
                   ],
                 ),
         ),
-        RecipientSuggestions(
-          api: widget.api,
-          input: _toInput,
-          chosen: [..._to, ..._cc],
-          onChosen: _addSuggested,
-          builder: (focusNode, chooseHighlighted) => line(
-            'To',
-            Wrap(
-              spacing: 6,
-              runSpacing: 4,
-              crossAxisAlignment: WrapCrossAlignment.center,
-              children: [
-                for (final a in _to) _recipientChip(a, () => setState(() => _to = [..._to]..remove(a))),
-                SizedBox(
-                  width: 180,
-                  child: TextField(
-                    controller: _toInput,
-                    focusNode: focusNode,
-                    onEditingComplete: () => _enterRecipient(chooseHighlighted),
-                    keyboardType: TextInputType.emailAddress,
-                    decoration: const InputDecoration(
-                      hintText: 'Add someone',
-                      isCollapsed: true,
-                      border: InputBorder.none,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-        if (_cc.isNotEmpty)
-          line(
-            'Cc',
-            Wrap(
-              spacing: 6,
-              runSpacing: 4,
-              children: [
-                for (final address in _cc)
-                  _recipientChip(address, () => setState(() => _cc = [..._cc]..remove(address))),
-              ],
-            ),
-          ),
-        line(
-          'Subject',
-          TextField(
+        ..._recipientRows(),
+        ComposeLine(
+          label: 'Subject',
+          child: TextField(
             controller: _subject,
             style: TextStyle(fontWeight: FontWeight.w700, color: p.ink),
             decoration: const InputDecoration(isCollapsed: true, border: InputBorder.none),

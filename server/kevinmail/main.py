@@ -75,6 +75,7 @@ from .memory.feed import MemoryFeed
 from .memory.inbox import Inbox
 from .metrics import METRICS
 from .nudges import Nudges
+from .outbox import Outbox
 from .providers.google import GoogleSignIn
 from .providers.google_contacts import GoogleContacts
 from .providers.imap import ImapProvider
@@ -181,7 +182,18 @@ def build_fake_service(env) -> Service:
     parts = base_parts(env, auth, store, StoreOnlyMailbox(store), fakes.FakeKevin(),
                        MemoryEventBus(), Uploads())
     parts.debug_reports = DebugReports(env.get("KEVINMAIL_DEBUG_DIR") or tempfile.mkdtemp())
-    return Service(parts)
+    service = Service(parts)
+    start_outbox(service)
+    return service
+
+
+def start_outbox(service: Service) -> None:
+    """Start sending what waits in the outbox."""
+    parts = service.parts
+    parts.outbox = Outbox(parts.store, parts.mailbox, parts.bus)
+    parts.outbox.start()
+    # Before the mailbox and the store close, because it uses both.
+    service.closers.insert(0, parts.outbox.stop)
 
 
 def upload_reader(uploads: Uploads):
@@ -336,6 +348,7 @@ def build_real_service(env) -> Service:
     nudges.start()
     service = Service(parts, collectors=[store.stats], sync=sync)
     service.closers = [briefings.stop, nudges.stop, new_mail.gpu.stop, mailbox.close, store.close]
+    start_outbox(service)
     if memory_feed is not None:
         memory_feed.start()
         # Before the store closes, because the feed reads from it.

@@ -2,7 +2,7 @@
 
 Replies get In-Reply-To and References from the message answered, so every
 mail client threads them. Forwards carry the original's attachments. Bcc goes
-to the envelope only, never into the headers.
+to the envelope only, never into the headers of mail that goes out.
 """
 from __future__ import annotations
 
@@ -14,16 +14,21 @@ from typing import Callable
 
 from ..interfaces import ProviderError, Store
 from ..models import Account, Address, CalendarPart, Outgoing
+from .parser import headers
 
 # (owner_id, upload_id) -> (filename, content_type, bytes). The API owns uploads.
 UploadReader = Callable[[str, str], tuple[str, str, bytes]]
+
+
+# What a mail with only Bcc says under To. Some servers refuse one without To.
+NOBODY_NAMED = "undisclosed-recipients:;"
 
 
 @dc.dataclass
 class Composed:
     rfc822: bytes
     recipients: list[str]
-    message_id_header: str
+    message_id_header: str | None
     in_reply_to: str | None
     references: list[str]
 
@@ -52,6 +57,8 @@ def build(account: Account, owner_id: str, out: Outgoing, store: Store,
         msg["To"] = _fmt(out.to)
     if out.cc:
         msg["Cc"] = _fmt(out.cc)
+    if not draft and not (out.to or out.cc):
+        msg["To"] = NOBODY_NAMED
     if draft and out.bcc:
         msg["Bcc"] = _fmt(out.bcc)       # a draft keeps Bcc so it can be edited
     msg["Subject"] = _one_line(out.subject)
@@ -82,6 +89,29 @@ def build(account: Account, owner_id: str, out: Outgoing, store: Store,
             _attach(msg, *uploads(owner_id, upload_id))
     rcpts = list(dict.fromkeys(a.email.strip() for a in out.to + out.cc + out.bcc))
     return Composed(msg.as_bytes(), rcpts, mid, in_reply_to, refs)
+
+
+def ready_to_send(rfc822: bytes) -> Composed:
+    """What build(draft=True) made, as it goes out now: dated now, and with
+    Bcc taken out of the headers."""
+    msg = email.message_from_bytes(rfc822, policy=email.policy.SMTP)
+    recipients = []
+    for name in ("To", "Cc", "Bcc"):
+        if msg[name] is not None:
+            recipients += [address.addr_spec for address in msg[name].addresses]
+    del msg["Bcc"]
+    if msg["To"] is None and msg["Cc"] is None:
+        msg["To"] = NOBODY_NAMED
+    msg.replace_header("Date", email.utils.formatdate(localtime=False, usegmt=True))
+    message_id, in_reply_to, references = headers(rfc822)
+    return Composed(msg.as_bytes(), list(dict.fromkeys(recipients)), message_id,
+                    in_reply_to, references)
+
+
+def as_written(rfc822: bytes) -> Composed:
+    """What build(draft=True) made, unchanged, to go back in Drafts."""
+    message_id, in_reply_to, references = headers(rfc822)
+    return Composed(rfc822, [], message_id, in_reply_to, references)
 
 
 def _add_calendar(msg: EmailMessage, part: CalendarPart) -> None:

@@ -9,7 +9,7 @@ import smtplib
 import ssl
 from typing import Callable
 
-from ..interfaces import LoginFailed, MaybeSent, ProviderError
+from ..interfaces import LoginFailed, MaybeSent, ProviderError, Refused
 from ..logjson import log
 from ..models import Account
 from . import tls
@@ -21,8 +21,15 @@ LINE_BROKE = "The connection broke while sending. Look in Sent."
 MAX_BYTES = 25 * 1024 * 1024     # Gmail's limit; the API answers 413 above it
 
 
-class TooLarge(ProviderError):
+class TooLarge(Refused):
     """Over 25 MB."""
+
+
+def _no(codes: list[int], words: str) -> ProviderError:
+    """The error for a server's no. 4xx means "not now", 5xx means never."""
+    if all(code >= 500 for code in codes):
+        return Refused(words)
+    return ProviderError(words)
 
 
 def _pinned(cls, addr: str):
@@ -103,9 +110,10 @@ def send(account: Account, password: str, rfc822: bytes, recipients: list[str],
         try:
             refused = s.sendmail(account.email, recipients, rfc822)
         except smtplib.SMTPRecipientsRefused as e:
-            raise ProviderError("The mail server would not take any of the addresses.") from e
+            codes = [code for code, _ in e.recipients.values()]
+            raise _no(codes, "The mail server would not take any of the addresses.") from e
         except smtplib.SMTPDataError as e:
-            raise ProviderError("The mail server would not take the message.") from e
+            raise _no([e.smtp_code], "The mail server would not take the message.") from e
         except smtplib.SMTPServerDisconnected as e:
             # The server can have taken it and lost the line before it said so.
             raise MaybeSent(LINE_BROKE) from e

@@ -144,6 +144,56 @@ void main() {
         throwsA(isA<MailRefused>().having((e) => e.message, 'message', HttpMailApi.maybeSent)));
   });
 
+  group('the outbox', () {
+    const out = Outgoing(accountId: 'a', to: [Address(email: 'd@example.com')], subject: 's', bodyText: 'b');
+    const waiting = {
+      'id': 'o_1',
+      'account_id': 'a',
+      'state': 'waiting',
+      'send_at': '2026-12-05T15:00:07Z',
+      'seconds_left': 5,
+      'scheduled': false,
+      'to': [{'email': 'd@example.com'}],
+      'subject': 's',
+      'snippet': 'b',
+    };
+
+    test('a try without an answer is repeated with the same key', () async {
+      http.on('/v1/outbox', (_) => throw const NoAnswer());
+      http.on('/v1/outbox', (_) => FakeHomeHttp.json(201, waiting));
+      final mail = await api.sendSoon(out);
+      expect((mail!.id, mail.secondsLeft), ('o_1', 5));
+      final keys = [
+        for (final request in http.sent)
+          if (request.url.path == '/v1/outbox') request.headers['Idempotency-Key'],
+      ];
+      expect(keys, hasLength(2));
+      expect(keys.toSet().single, hasLength(24));
+    });
+
+    test('two tries without an answer say it may have gone', () async {
+      http.on('/v1/outbox', (_) => throw const NoAnswer());
+      await expectLater(
+        api.sendSoon(out),
+        throwsA(isA<MailRefused>().having((e) => e.message, 'message', HttpMailApi.maybeSent)),
+      );
+    });
+
+    test('an older server sends at once and has no outbox', () async {
+      http.on('/v1/send', (_) => FakeHomeHttp.json(200, {'message_id': 'm1'}));
+      expect(await api.sendSoon(out), isNull);
+      expect(http.sent.last.url.path, '/v1/send');
+      expect(await api.outbox(), isEmpty);
+    });
+
+    test('taking back, and too late for it', () async {
+      http.on('/v1/outbox/o_1', (_) => FakeHomeHttp.json(200, {'draft_id': 'm1', 'thread_id': 't1'}));
+      http.on('/v1/outbox/o_1', (_) => FakeHomeHttp.json(409, {'error': 'sent', 'code': 'already_sent'}));
+      expect((await api.takeBack('o_1')).threadId, 't1');
+      await expectLater(api.takeBack('o_1'), throwsA(isA<MailRefused>()));
+    });
+  });
+
   test('an invitation is read and answered', () async {
     http.on('/v1/messages/m1/invitation', (_) => FakeHomeHttp.json(200, {'invitation': null}));
     expect(await api.invitation('m1'), isNull);

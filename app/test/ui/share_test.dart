@@ -86,7 +86,7 @@ void main() {
       expect((sent.subject, sent.bodyText), ('A news story', 'https://example.com/story'));
       expect(sent.uploads, isEmpty);
       expect(find.text('New message'), findsNothing);
-      expect(shared.endings, ['Sent']);
+      expect(shared.endings, ['Sending…']);
     });
   }
 

@@ -11,7 +11,7 @@ import json
 
 from ..models import (
     Account, AccountStatus, Address, Attachment, KevinMark, Link, Message,
-    ProviderKind, Settings, Signal, Verdict,
+    OutboxMail, OutboxState, ProviderKind, Settings, Signal, Verdict,
 )
 
 
@@ -65,6 +65,7 @@ def message(data: dict) -> Message:
         message_id_header=data["message_id_header"], from_=address(data["from_"]),
         to=[address(item) for item in data["to"]],
         cc=[address(item) for item in data["cc"]],
+        bcc=[address(item) for item in data.get("bcc", [])],
         date=_date(data["date"]), subject=data["subject"], body_text=data["body_text"],
         body_html=data.get("body_html"), reply_to=address(data.get("reply_to")),
         in_reply_to=data.get("in_reply_to"), references=list(data.get("references", [])),
@@ -85,6 +86,17 @@ def account(data: dict) -> Account:
         smtp_host=data["smtp_host"], smtp_port=data["smtp_port"],
         status=AccountStatus(data["status"]), last_sync=_date(data.get("last_sync")),
         provider_tls_group=data.get("provider_tls_group"))
+
+
+def outbox_mail(row, details: dict) -> OutboxMail:
+    """An OutboxMail from its row and the sealed details."""
+    return OutboxMail(
+        id=row["id"], owner_id=row["owner_id"], account_id=row["account_id"],
+        send_at=dt.datetime.fromtimestamp(row["send_at"], dt.timezone.utc),
+        state=OutboxState(row["state"]), tries=row["tries"],
+        is_scheduled=bool(row["is_scheduled"]),
+        to=[address(item) for item in details["to"]], subject=details["subject"],
+        snippet=details["snippet"], draft_id=details["draft_id"], problem=details["problem"])
 
 
 def mark(verdict: str, data: dict) -> KevinMark:

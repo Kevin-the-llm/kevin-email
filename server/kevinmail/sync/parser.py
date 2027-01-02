@@ -571,6 +571,7 @@ class MailParser:
             message_id_header=mid[0] if mid else "",
             from_=frm[0] if frm else Address("", _header(msg, "From")[:200]),
             to=_addresses(_header(msg, "To")), cc=_addresses(_header(msg, "Cc")),
+            bcc=_addresses(_header(msg, "Bcc")),
             date=_date(_header(msg, "Date")),
             subject=" ".join(visible.strip_invisible(_header(msg, "Subject"))[0].split()),
             body_text=body_text, body_html=body_html,

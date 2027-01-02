@@ -20,7 +20,8 @@ from typing import Callable, Iterable, Iterator, Protocol, runtime_checkable
 
 from .bookings.booking import Booking
 from .models import (
-    Account, Address, Event, Folder, FollowUp, KevinMark, Message, Outgoing, Owner, Page, RawMessage,
+    Account, Address, Event, Folder, FollowUp, KevinMark, Message, Outgoing, OutboxMail,
+    OutboxState, Owner, Page, RawMessage,
     SafetyReport, Settings, SyncState, Thread, ThreadSummary, Triage,
 )
 
@@ -33,6 +34,10 @@ class ProviderError(Exception):
 
 class MaybeSent(ProviderError):
     """The connection broke while the message went out. It may have arrived."""
+
+
+class Refused(ProviderError):
+    """The server said no to this message. Trying it again won't help."""
 
 
 class LoginFailed(ProviderError):
@@ -107,6 +112,15 @@ class Mailbox(Protocol):
     def send(self, owner_id: str, outgoing: Outgoing) -> tuple[str, str]:
         """Returns (message_id, thread_id). Raises MaybeSent when the message can
         be out. After any other error nothing was sent."""
+
+    def compose(self, owner_id: str, outgoing: Outgoing) -> bytes:
+        """The whole message, attachments and Bcc included, to send later."""
+
+    def send_composed(self, owner_id: str, account_id: str, rfc822: bytes) -> tuple[str, str]:
+        """Sends what compose() gave. Answers and raises as send()."""
+
+    def save_composed(self, owner_id: str, account_id: str, rfc822: bytes) -> tuple[str, str]:
+        """Puts what compose() gave in Drafts. Returns (draft_id, thread_id)."""
 
     def save_draft(self, owner_id: str, outgoing: Outgoing,
                    draft_id: str | None = None) -> str: ...
@@ -225,6 +239,19 @@ class Store(Protocol):
                     thread_id: str) -> None: ...
     def forget_send(self, owner_id: str, key: str) -> None:
         """Nothing was sent, so the same key may try again."""
+
+    # mail the home server sends later (outbox.py)
+    def add_to_outbox(self, mail: OutboxMail, rfc822: bytes) -> bool:
+        """False when its id is there already."""
+    def change_outbox(self, mail: OutboxMail, was: OutboxState) -> bool:
+        """Save mail over the one with its id, if that one is still in state
+        was. Mail that is sent or cancelled loses its content."""
+    def outbox_mail(self, owner_id: str, mail_id: str) -> OutboxMail: ...
+    def outbox_content(self, owner_id: str, mail_id: str) -> bytes: ...
+    def outbox(self, owner_id: str) -> list[OutboxMail]:
+        """What still has to go out, the next to go first."""
+    def outbox_in_state(self, state: OutboxState) -> list[OutboxMail]:
+        """Everyone's, for the outbox worker only."""
 
 
 # ---- Kevin and safety ------------------------------------------------------

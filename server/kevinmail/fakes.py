@@ -17,7 +17,8 @@ import threading
 
 from .interfaces import KevinBusy, LoginFailed, NotFound
 from .models import (
-    KEVIN_SPAM_LABEL, Account, Event, Folder, FollowUp, KevinMark, Owner, Page, Priority, ProviderKind,
+    KEVIN_SPAM_LABEL, Account, Event, Folder, FollowUp, KevinMark, OutboxMail, OutboxState, Owner, Page,
+    Priority, ProviderKind,
     RawMessage, SafetyReport, Settings, Thread, ThreadSummary, Triage, Verdict,
 )
 
@@ -51,6 +52,7 @@ class FakeStore:
         self._calendar_queue: dict[str, str] = {}
         self._sends: dict[tuple[str, str], dict] = {}
         self._follow_ups: dict[tuple[str, str], FollowUp] = {}
+        self._outbox: dict[str, tuple[OutboxMail, bytes]] = {}
 
     # accounts
     def add_account(self, account, password):
@@ -355,6 +357,45 @@ class FakeStore:
 
     def forget_send(self, owner_id, key):
         self._sends.pop((owner_id, key), None)
+
+    # mail the home server sends later
+    def add_to_outbox(self, mail, rfc822):
+        if mail.id in self._outbox:
+            return False
+        self._outbox[mail.id] = (mail, rfc822)
+        return True
+
+    def change_outbox(self, mail, was):
+        current, rfc822 = self._outbox[mail.id]
+        if current.state != was or current.owner_id != mail.owner_id:
+            return False
+        if mail.state in (OutboxState.SENT, OutboxState.CANCELLED):
+            mail, rfc822 = dc.replace(mail, to=[], subject="", snippet="", problem=""), b""
+        self._outbox[mail.id] = (mail, rfc822)
+        return True
+
+    def outbox_mail(self, owner_id, mail_id):
+        mail, _ = self._outbox.get(mail_id, (None, b""))
+        if mail is None or mail.owner_id != owner_id:
+            raise NotFound(mail_id)
+        return mail
+
+    def outbox_content(self, owner_id, mail_id):
+        self.outbox_mail(owner_id, mail_id)
+        rfc822 = self._outbox[mail_id][1]
+        if not rfc822:
+            raise NotFound(mail_id)
+        return rfc822
+
+    def outbox(self, owner_id):
+        is_out = (OutboxState.SENT, OutboxState.CANCELLED)
+        found = [mail for mail, _ in self._outbox.values()
+                 if mail.owner_id == owner_id and mail.state not in is_out]
+        return sorted(found, key=lambda mail: mail.send_at)
+
+    def outbox_in_state(self, state):
+        found = [mail for mail, _ in self._outbox.values() if mail.state == state]
+        return sorted(found, key=lambda mail: mail.send_at)
 
     # what still has to go to Kevin's inbox
     def queue_for_memory(self, owner_id, message_id, change):

@@ -251,6 +251,21 @@ class ImapMailbox:
         message can be out. Any other one means that nothing was sent."""
         account = self.store.account(owner_id, outgoing.account_id)
         built = compose.build(account, owner_id, outgoing, self.store, self.uploads)
+        return self._deliver(owner_id, account, built, outgoing.draft_id)
+
+    def compose(self, owner_id: str, outgoing: Outgoing) -> bytes:
+        """The whole message, attachments and Bcc included, to send later."""
+        account = self.store.account(owner_id, outgoing.account_id)
+        built = compose.build(account, owner_id, outgoing, self.store, self.uploads, draft=True)
+        return built.rfc822
+
+    def send_composed(self, owner_id: str, account_id: str, rfc822: bytes) -> tuple[str, str]:
+        """Sends what compose() gave. Answers and raises as send()."""
+        account = self.store.account(owner_id, account_id)
+        return self._deliver(owner_id, account, compose.ready_to_send(rfc822), None)
+
+    def _deliver(self, owner_id: str, account: Account, built: compose.Composed,
+                 draft_id: str | None) -> tuple[str, str]:
         password = self.store.password(account.id)
         provider = self._provider(account)
         with self._lock(account.id):
@@ -262,13 +277,13 @@ class ImapMailbox:
                 # Nobody knows how far it came.
                 raise MaybeSent("Something broke while sending. Look in Sent.") from e
         try:
-            return self._file_sent(owner_id, account, outgoing, built)
+            return self._file_sent(owner_id, account, built, draft_id)
         except Exception as e:
             log("sent_not_filed", account=account.id, error=type(e).__name__)
             raise MaybeSent("It went out, but could not be filed. Do not send it again.") from e
 
-    def _file_sent(self, owner_id: str, account: Account, outgoing: Outgoing,
-                   built) -> tuple[str, str]:
+    def _file_sent(self, owner_id: str, account: Account, built: compose.Composed,
+                   draft_id: str | None) -> tuple[str, str]:
         """What comes after a send. Gives the message's id and its thread's."""
         mid = message_id_for(account.id, built.rfc822)
         raw = RawMessage(account.id, "", 0, built.rfc822, frozenset({"\\Seen"}),
@@ -283,9 +298,9 @@ class ImapMailbox:
                     {"\\Seen"}, mid, tid))
             except Exception as e:  # noqa: BLE001 -- it was sent; a missing copy is not a failure
                 log("sent_copy_failed", account=account.id, error=type(e).__name__)
-        if outgoing.draft_id:
+        if draft_id:
             try:
-                self.delete_draft(owner_id, outgoing.draft_id)
+                self.delete_draft(owner_id, draft_id)
             except (NotFound, KeyError, ProviderError):
                 pass
         if self.bus:
@@ -313,21 +328,31 @@ class ImapMailbox:
                    draft_id: str | None = None) -> str:
         account = self.store.account(owner_id, outgoing.account_id)
         built = compose.build(account, owner_id, outgoing, self.store, self.uploads, draft=True)
+        mid, _ = self._store_draft(owner_id, account, built)
+        if draft_id:
+            try:
+                self.delete_draft(owner_id, draft_id)
+            except (NotFound, KeyError):
+                pass
+        return mid
+
+    def save_composed(self, owner_id: str, account_id: str, rfc822: bytes) -> tuple[str, str]:
+        """Puts what compose() gave in Drafts. Returns (draft_id, thread_id)."""
+        account = self.store.account(owner_id, account_id)
+        return self._store_draft(owner_id, account, compose.as_written(rfc822))
+
+    def _store_draft(self, owner_id: str, account: Account,
+                     built: compose.Composed) -> tuple[str, str]:
         mid = message_id_for(account.id, built.rfc822)
         raw = RawMessage(account.id, "", 0, built.rfc822)
         tid = self.store.thread_id_for(account.id, raw, built.in_reply_to, built.references)
         self._with_session(account, lambda s: self._store_copy(
             s, account, self._role_folder(s, "drafts", "Drafts"), built.rfc822,
             {"\\Draft", "\\Seen"}, mid, tid))
-        if draft_id:
-            try:
-                self.delete_draft(owner_id, draft_id)
-            except (NotFound, KeyError):
-                pass
         if self.bus:
             self.bus.publish(Event("thread.updated", owner_id, account_id=account.id,
                                    thread_id=tid, message_id=mid))
-        return mid
+        return mid, tid
 
     def delete_draft(self, owner_id: str, draft_id: str) -> None:
         account, folder_id, uid = self.store.locate(owner_id, draft_id)

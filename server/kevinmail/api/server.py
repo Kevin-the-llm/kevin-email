@@ -42,6 +42,7 @@ from ..models import (
     Account, AccountStatus, Address, Briefing, Event, KevinMark, KEVIN_SPAM_LABEL, Outgoing,
     Owner, ProviderKind, ThreadSummary, Verdict,
 )
+from ..outbox import NOT_IN_DRAFTS, Outbox, TooLate
 from ..providers.google import GoogleKey, GoogleSignIn
 from ..providers.google_contacts import GoogleContacts, merge_contacts
 from . import convert, images, needs_you, validate
@@ -111,6 +112,8 @@ class Parts:
     bookings: BookingFinder | None = None
     # nudges.Nudges, or None in fakes mode.
     nudges: object | None = None
+    # outbox.Outbox, or None: then the app sends with /v1/send.
+    outbox: Outbox | None = None
     # None on a home server without Kevin Tasks.
     kevin_tasks: KevinTasks | None = None
     # invitations.calendar.KevinCalendar, or None on a home server without it.
@@ -160,6 +163,10 @@ ROUTES: list[tuple[str, str, str]] = [
     ("PUT", "/v1/drafts/{draftId}", "replace_draft"),
     ("DELETE", "/v1/drafts/{draftId}", "delete_draft"),
     ("POST", "/v1/send", "send"),
+    ("GET", "/v1/outbox", "outbox"),
+    ("POST", "/v1/outbox", "add_to_outbox"),
+    ("PUT", "/v1/outbox/{mailId}", "reschedule"),
+    ("DELETE", "/v1/outbox/{mailId}", "take_back"),
     ("GET", "/v1/search", "search"),
     ("GET", "/v1/contacts", "contacts"),
     ("POST", "/v1/kevin/summary", "kevin_summary"),
@@ -793,7 +800,10 @@ class Api(http.server.BaseHTTPRequestHandler):
         self._json(201, up)
 
     def _outgoing(self, is_draft: bool = False) -> Outgoing:
-        o = validate.outgoing(self._read_json(), is_draft)
+        return self._checked_outgoing(self._read_json(), is_draft)
+
+    def _checked_outgoing(self, body, is_draft: bool = False) -> Outgoing:
+        o = validate.outgoing(body, is_draft)
         self._own_account(o.account_id)
         for uid in o.uploads:
             if self.parts.uploads.get(self.owner.id, uid) is None:
@@ -882,6 +892,53 @@ class Api(http.server.BaseHTTPRequestHandler):
         if earlier["state"] == "sent":
             return {"message_id": earlier["message_id"], "thread_id": earlier["thread_id"]}
         raise Reply(409, "It may have been sent already. Look in Sent.", "maybe_sent")
+
+    def _outbox(self) -> Outbox:
+        if self.parts.outbox is None:
+            raise i.NotFound("outbox")
+        return self.parts.outbox
+
+    def h_outbox(self):
+        self._outbox()
+        waiting = self.parts.store.outbox(self.owner.id)
+        self._json(200, {"mail": [convert.outbox_mail(mail, _now()) for mail in waiting]})
+
+    def h_add_to_outbox(self):
+        outbox = self._outbox()
+        body = validate.obj(self._read_json())
+        key = validate.idempotency_key(self.headers.get("Idempotency-Key"))
+        if key is not None:
+            # First: its draft and uploads are gone, so the checks would refuse it.
+            earlier = outbox.added_before(self.owner.id, key)
+            if earlier is not None:
+                return self._json(201, convert.outbox_mail(earlier, _now()))
+        outgoing = self._checked_outgoing(body.get("outgoing"))
+        send_at = validate.send_at(body, _now())
+        try:
+            mail = outbox.add(self.owner.id, outgoing, send_at, key)
+        except i.ProviderError as e:
+            raise Reply(502, _said(e) or "It could not be sent.") from None
+        for upload_id in outgoing.uploads:
+            self.parts.uploads.drop(self.owner.id, upload_id)
+        return self._json(201, convert.outbox_mail(mail, _now()))
+
+    def h_reschedule(self, mailId):
+        outbox = self._outbox()
+        send_at = validate.send_at(validate.obj(self._read_json()), _now())
+        try:
+            mail = outbox.reschedule(self.owner.id, mailId, send_at)
+        except TooLate:
+            raise Reply(409, "It was already sent.", "already_sent") from None
+        self._json(200, convert.outbox_mail(mail, _now()))
+
+    def h_take_back(self, mailId):
+        try:
+            draft_id, thread_id = self._outbox().cancel(self.owner.id, mailId)
+        except TooLate:
+            raise Reply(409, "It was already sent.", "already_sent") from None
+        except i.ProviderError:
+            raise Reply(502, NOT_IN_DRAFTS) from None
+        self._json(200, {"draft_id": draft_id, "thread_id": thread_id})
 
     def h_search(self):
         q = self._q("q") or ""

@@ -688,6 +688,122 @@ paths:
             application/json:
               schema: {$ref: "#/components/schemas/Error"}
 
+  /v1/outbox:
+    get:
+      summary: The person's mail that is still to be sent, the next to go first.
+      description: >
+        That is mail sent a few seconds ago, scheduled mail, and mail that
+        could not be sent. 404 from a server that has no outbox.
+      responses:
+        "200":
+          description: The mail. Empty when nothing waits.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/OutboxList"}
+        "401": {$ref: "#/components/responses/SignIn"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "503": {$ref: "#/components/responses/LoginCheckDown"}
+    post:
+      summary: Send a message in a few seconds, or at a chosen time.
+      description: >
+        Only a person's tap calls this; Kevin never does. The home server
+        sends it, also when the app is closed by then. Until then the person
+        can take it back. 404 from a server that has no outbox: use /v1/send.
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          description: >
+            Optional. A random text for this one message. A second call with
+            it adds nothing, and gets the message as it is now.
+          schema: {type: string, minLength: 1, maxLength: 100}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [outgoing]
+              properties:
+                outgoing: {$ref: "#/components/schemas/Outgoing"}
+                send_at:
+                  type: string
+                  format: date-time
+                  description: >
+                    When to send it, at most a year ahead. Without it the
+                    message goes out after undo_send_s (Settings).
+      responses:
+        "201":
+          description: It waits in the outbox.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/OutboxMail"}
+        "400": {$ref: "#/components/responses/Bad"}
+        "401": {$ref: "#/components/responses/SignIn"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "502":
+          description: It can't be sent, say because it is too large.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
+        "503": {$ref: "#/components/responses/LoginCheckDown"}
+
+  /v1/outbox/{mailId}:
+    parameters:
+      - {name: mailId, in: path, required: true, schema: {type: string}}
+    put:
+      summary: Send it at another time, or now.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                send_at: {type: string, format: date-time, description: Leave it out to send it now.}
+      responses:
+        "200":
+          description: It waits for the new time.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/OutboxMail"}
+        "400": {$ref: "#/components/responses/Bad"}
+        "401": {$ref: "#/components/responses/SignIn"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "409":
+          description: It was sent, or is on its way out. The body's code is already_sent.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
+        "503": {$ref: "#/components/responses/LoginCheckDown"}
+    delete:
+      summary: Take it back. It is not sent, and goes to Drafts.
+      responses:
+        "200":
+          description: The draft it is now.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [draft_id, thread_id]
+                properties:
+                  draft_id: {type: string}
+                  thread_id: {type: string}
+        "401": {$ref: "#/components/responses/SignIn"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "409":
+          description: It was sent, or is on its way out. The body's code is already_sent.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
+        "502":
+          description: >
+            Drafts could not be reached. It is not sent either, and stays in
+            the outbox as failed.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
+        "503": {$ref: "#/components/responses/LoginCheckDown"}
+
   /v1/search:
     get:
       summary: Full-text search over the person's mail (the local index, plus Gmail's own search where it helps).
@@ -1459,6 +1575,10 @@ components:
         reply_to: {$ref: "#/components/schemas/Address"}
         to: {type: array, items: {$ref: "#/components/schemas/Address"}}
         cc: {type: array, items: {$ref: "#/components/schemas/Address"}}
+        bcc:
+          type: array
+          description: Only on the person's own drafts and sent mail. Older servers leave it out.
+          items: {$ref: "#/components/schemas/Address"}
         date: {type: string, format: date-time}
         subject: {type: string}
         body_text:
@@ -1542,7 +1662,7 @@ components:
       required: [account_id, to, subject, body_text]
       properties:
         account_id: {type: string}
-        to: {type: array, description: "At least one to send. A draft may have none yet.", items: {$ref: "#/components/schemas/Address"}}
+        to: {type: array, description: "To send, at least one here, in cc or in bcc. A draft may have none yet.", items: {$ref: "#/components/schemas/Address"}}
         cc: {type: array, items: {$ref: "#/components/schemas/Address"}}
         bcc: {type: array, items: {$ref: "#/components/schemas/Address"}}
         subject: {type: string}
@@ -1560,6 +1680,37 @@ components:
           properties:
             method: {type: string, enum: [REQUEST, CANCEL, REPLY]}
             ics: {type: string, maxLength: 500000}
+
+    OutboxMail:
+      type: object
+      required: [id, account_id, state, send_at, seconds_left, scheduled, to, subject, snippet]
+      properties:
+        id: {type: string}
+        account_id: {type: string}
+        state:
+          type: string
+          enum: [waiting, sending, cancelling, failed, unclear, sent, cancelled]
+          description: >
+            waiting for its time or the next try. failed: nothing was sent and
+            the person decides. unclear: it may have been sent, so look in
+            Sent first. sent and cancelled come only as the answer to a call
+            that was made twice.
+        send_at: {type: string, format: date-time}
+        seconds_left:
+          type: integer
+          minimum: 0
+          description: For how many seconds from now the app may offer to take it back.
+        scheduled: {type: boolean, description: The person chose the time.}
+        to: {type: array, items: {$ref: "#/components/schemas/Address"}}
+        subject: {type: string}
+        snippet: {type: string}
+        problem: {type: string, description: "Why it is not sent yet, in words for the person."}
+
+    OutboxList:
+      type: object
+      required: [mail]
+      properties:
+        mail: {type: array, items: {$ref: "#/components/schemas/OutboxMail"}}
 
     Draft:
       type: object
@@ -1813,6 +1964,13 @@ components:
             Whether Kevin points out sent mail that nobody answered. Always
             sent by the server; older servers leave it out. An app that
             leaves it out keeps the saved value.
+        undo_send_s:
+          type: integer
+          enum: [5, 10, 20, 30]
+          description: >
+            For how many seconds a sent message can be taken back. Always
+            sent by the server; older servers leave it out. An app that leaves
+            it out keeps the saved value.
 
     Event:
       type: object
@@ -1826,7 +1984,7 @@ components:
         type:
           type: string
           enum: [thread.new, thread.updated, thread.removed, mark.updated,
-                 account.status, briefing.ready, resync]
+                 account.status, briefing.ready, outbox.changed, resync]
         at: {type: string, format: date-time}
         account_id: {type: string}
         thread_id: {type: string}

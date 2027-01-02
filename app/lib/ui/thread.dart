@@ -346,6 +346,7 @@ class ThreadViewState extends State<ThreadView> {
             key: _inlineKey,
             api: widget.api,
             seed: ComposeSeed.answer(t, last, _inlineKind),
+            onReopen: widget.onCompose,
             compact: true,
           ),
         ),

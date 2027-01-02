@@ -32,6 +32,12 @@ class MailRefused implements Exception {
   String toString() => message;
 }
 
+/// The draft that a message became when it was taken back.
+class TakenBack {
+  const TakenBack({required this.draftId, required this.threadId});
+  final String draftId, threadId;
+}
+
 enum MailView { forYou, inbox, archived, all, unread, starred, sent, drafts, kevinSpam }
 
 abstract class MailApi {
@@ -131,6 +137,20 @@ abstract class MailApi {
   /// Only a person's tap calls this; Kevin never sends. Returns the new
   /// message id. Throws [MailRefused] when the provider refuses it.
   Future<String> send(Outgoing outgoing);
+
+  /// Sends [outgoing] after the seconds in which the person can take it back.
+  /// Null from an older server, which has sent it at once.
+  Future<OutboxMail?> sendSoon(Outgoing outgoing);
+
+  /// What still has to be sent, the next to go first. Empty from an older server.
+  Future<List<OutboxMail>> outbox();
+
+  /// Takes a message back before it goes out. Gives the draft it is now.
+  /// Throws [MailRefused] when it is too late.
+  Future<TakenBack> takeBack(String outboxId);
+
+  /// Sends a message that waits, or that failed, now.
+  Future<void> sendNow(String outboxId);
 
   Future<SearchPage> search(
     String q, {

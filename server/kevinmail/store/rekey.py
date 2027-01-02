@@ -50,6 +50,7 @@ def rekey(old: SqliteStore, new_path: str, new_keys: Keyring,
         _copy_memory_queue(old, new, owner_moves)
         _copy_follow_ups(old, new, owner_moves)
         _copy_calendar_queue(old, new, owner_moves)
+        _copy_outbox(old, new, owner_moves)
     except BaseException:
         new.close()
         os.remove(new_path)
@@ -147,6 +148,15 @@ def _copy_calendar_queue(old: SqliteStore, new: SqliteStore, owner_moves: dict) 
     """What Kevin Calendar still has to see, in the same order."""
     for owner_id, message_id in old.calendar_queue():
         new.queue_for_calendar(owner_moves.get(owner_id, owner_id), message_id)
+
+
+def _copy_outbox(old: SqliteStore, new: SqliteStore, owner_moves: dict) -> None:
+    """Mail that still has to go out. What went out already stays behind."""
+    for row in old._rows("SELECT DISTINCT owner_id FROM outbox"):
+        owner_id = row["owner_id"]
+        for mail in old.outbox(owner_id):
+            moved_mail = dataclasses.replace(mail, owner_id=owner_moves.get(owner_id, owner_id))
+            new.add_to_outbox(moved_mail, old.outbox_content(owner_id, mail.id))
 
 
 def main(argv: list[str]) -> int:
