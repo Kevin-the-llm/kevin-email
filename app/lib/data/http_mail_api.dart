@@ -566,7 +566,25 @@ class HttpMailApi implements MailApi {
 
   @override
   Future<OutboxMail?> sendSoon(Outgoing outgoing) async {
-    final body = {'outgoing': outgoing.toJson()};
+    final waiting = await _addToOutbox({'outgoing': outgoing.toJson()});
+    if (waiting == null) await send(outgoing);
+    return waiting;
+  }
+
+  @override
+  Future<OutboxMail> sendLater(Outgoing outgoing, DateTime time) async {
+    final waiting = await _addToOutbox({
+      'outgoing': outgoing.toJson(),
+      'send_at': time.toUtc().toIso8601String(),
+    });
+    if (waiting == null) {
+      throw const MailRefused('Your home server needs an update before it can send later.');
+    }
+    return waiting;
+  }
+
+  /// Null from a server from before the outbox. Nothing was sent then.
+  Future<OutboxMail?> _addToOutbox(Map<String, dynamic> body) async {
     final headers = {'Idempotency-Key': _randomKey()};
     Future<String> add() =>
         _call('POST', '/v1/outbox', body: body, headers: headers, timeout: const Duration(seconds: 90));
@@ -580,9 +598,7 @@ class HttpMailApi implements MailApi {
     } on NoAnswer {
       throw const MailRefused(maybeSent);
     } on MailError catch (problem) {
-      // A server from before the outbox.
       if (problem.status != 404) rethrow;
-      await send(outgoing);
       return null;
     }
   }
@@ -613,6 +629,11 @@ class HttpMailApi implements MailApi {
 
   @override
   Future<void> sendNow(String outboxId) => _changeOutbox('PUT', outboxId, body: const <String, dynamic>{});
+
+  @override
+  Future<OutboxMail> reschedule(String outboxId, DateTime time) async => OutboxMail.fromJson(
+        _obj(await _changeOutbox('PUT', outboxId, body: {'send_at': time.toUtc().toIso8601String()})),
+      );
 
   Future<String> _changeOutbox(String method, String outboxId, {Map<String, dynamic>? body}) async {
     try {

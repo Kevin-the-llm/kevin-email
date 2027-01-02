@@ -7,6 +7,7 @@ import '../data/mail_api.dart';
 import '../data/models.dart';
 import '../platform/file_picker.dart';
 import 'attachments.dart';
+import 'later.dart';
 import 'look.dart';
 import 'outgoing_files.dart';
 import 'recipient_row.dart';
@@ -211,7 +212,11 @@ class _ComposeScreenState extends State<ComposeScreen> {
   /// By then this screen is closed, so the next one opens from [navigator].
   ValueChanged<ComposeSeed> _reopenWith(NavigatorState navigator) => (seed) {
     if (!navigator.mounted) return;
-    navigator.push(MaterialPageRoute<void>(builder: (_) => ComposeScreen(api: api, seed: seed)));
+    navigator.push(
+      MaterialPageRoute<void>(
+        builder: (_) => ComposeScreen(api: api, seed: seed),
+      ),
+    );
   };
 
   @override
@@ -567,16 +572,29 @@ class ComposeEditorState extends State<ComposeEditor> {
     widget.onSent?.call();
   }
 
-  Future<void> _send() async {
-    if (!_addTyped()) return;
+  /// Whether there is someone to send to and an account to send from. Says what is missing.
+  bool _canSend() {
+    if (!_addTyped()) return false;
     if (_everyone.isEmpty) {
       say(context, 'Add who it goes to first.');
-      return;
+      return false;
     }
     if (_accountId == null) {
       say(context, 'Add a mail account in Settings first.');
-      return;
+      return false;
     }
+    return true;
+  }
+
+  Future<void> _sendLater() async {
+    if (!_canSend()) return;
+    final time = await askWhen(context, title: 'Schedule send', choices: sendChoices(mailNow().toLocal()));
+    if (time != null && mounted) await _send(at: time);
+  }
+
+  /// Sends it now, or [at] a later time.
+  Future<void> _send({DateTime? at}) async {
+    if (!_canSend()) return;
     setState(() => _sending = true);
     await _waitForFiles();
     if (!mounted) return;
@@ -588,7 +606,7 @@ class ComposeEditorState extends State<ComposeEditor> {
     }
     var isSent = false;
     final waiting = await guarded(context, () async {
-      final answer = await widget.api.sendSoon(_outgoing());
+      final answer = at == null ? await widget.api.sendSoon(_outgoing()) : await widget.api.sendLater(_outgoing(), at);
       isSent = true;
       return answer;
     });
@@ -615,13 +633,13 @@ class ComposeEditorState extends State<ComposeEditor> {
       _end('Sent');
       return;
     }
-    ending = 'Sending…';
+    ending = waiting.isScheduled ? 'Goes out ${laterTime(waiting.sendAt)}' : 'Sending…';
     say(
       context,
       ending,
       action: 'Undo',
       onAction: _undoSend(waiting),
-      duration: Duration(seconds: waiting.secondsLeft),
+      duration: waiting.isScheduled ? actionMessageDuration : Duration(seconds: waiting.secondsLeft),
     );
   }
 
@@ -751,6 +769,11 @@ class ComposeEditorState extends State<ComposeEditor> {
                 icon: const Icon(Icons.attach_file),
                 onPressed: _sending ? null : _attachFiles,
               ),
+              IconButton(
+                tooltip: 'Schedule send',
+                icon: const Icon(Icons.schedule_send_outlined),
+                onPressed: _sending ? null : _sendLater,
+              ),
               Padding(
                 padding: const EdgeInsets.only(right: 12),
                 child: AccentButton(label: 'Send', icon: Icons.send_rounded, onPressed: _sending ? null : _send),
@@ -821,14 +844,15 @@ class ComposeEditorState extends State<ComposeEditor> {
                 onPressed: () => setState(() => _helpOpen = !_helpOpen),
               ),
               SoftButton(label: 'Proofread', onPressed: _kevinWorking ? null : _proofread),
-              SoftButton(
-                label: 'Attach a file',
-                icon: Icons.attach_file,
-                onPressed: _sending ? null : _attachFiles,
-              ),
+              SoftButton(label: 'Attach a file', icon: Icons.attach_file, onPressed: _sending ? null : _attachFiles),
               SoftButton(
                 label: 'Ask Kevin',
                 onPressed: () => say(context, 'Asking Kevin about one thread is coming later.'),
+              ),
+              SoftButton(
+                label: 'Schedule send',
+                icon: Icons.schedule_send_outlined,
+                onPressed: _sending ? null : _sendLater,
               ),
               AccentButton(label: 'Send', icon: Icons.send_rounded, onPressed: _sending ? null : _send),
             ],

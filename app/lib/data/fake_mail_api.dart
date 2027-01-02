@@ -71,6 +71,7 @@ class FakeMailApi implements MailApi {
   // newer one still uses.
   var _nextDraft = 0;
   var _nextAccount = 1;
+  var _nextScheduled = 0;
   var _nextTask = 0;
   final _threads = <String, ThreadSummary>{};
   final _accounts = <Account>[
@@ -251,7 +252,7 @@ class FakeMailApi implements MailApi {
       MailView.sent => t.labels.contains('SENT'),
       MailView.drafts => t.labels.contains('DRAFT'),
       MailView.kevinSpam => spam,
-      MailView.trash => false,
+      MailView.trash || MailView.scheduled => false,
     };
   }
 
@@ -762,6 +763,35 @@ class FakeMailApi implements MailApi {
       snippet: outgoing.bodyText,
     );
   }
+
+  @override
+  Future<OutboxMail> sendLater(Outgoing outgoing, DateTime time) async {
+    _check();
+    if (!hasOutbox) throw const MailRefused('Your home server needs an update before it can send later.');
+    final mail = _scheduled('o_later${_nextScheduled++}', outgoing, time);
+    _takeable[mail.id] = outgoing;
+    outboxMail.add(mail);
+    return mail;
+  }
+
+  @override
+  Future<OutboxMail> reschedule(String outboxId, DateTime time) async {
+    _check();
+    final index = outboxMail.indexWhere((mail) => mail.id == outboxId);
+    return outboxMail[index] = _scheduled(outboxId, _takeable[outboxId]!, time);
+  }
+
+  static OutboxMail _scheduled(String id, Outgoing outgoing, DateTime time) => OutboxMail(
+    id: id,
+    accountId: outgoing.accountId,
+    state: OutboxState.waiting,
+    sendAt: time.toUtc(),
+    secondsLeft: time.difference(DateTime.now()).inSeconds,
+    isScheduled: true,
+    to: outgoing.to,
+    subject: outgoing.subject,
+    snippet: outgoing.bodyText,
+  );
 
   @override
   Future<List<OutboxMail>> outbox() async {

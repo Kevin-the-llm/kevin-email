@@ -11,6 +11,7 @@ import 'inbox.dart';
 import 'labels.dart';
 import 'look.dart';
 import 'notification_receiver.dart';
+import 'scheduled.dart';
 import 'search.dart';
 import 'settings.dart';
 import 'share_receiver.dart';
@@ -272,6 +273,8 @@ class _InboxScreenState extends State<InboxScreen> {
     Navigator.of(context).maybePop(); // the drawer
     if (v == MailView.kevinSpam) {
       _push(SpamScreen(api: widget.api));
+    } else if (v == MailView.scheduled) {
+      _push(ScheduledScreen(api: widget.api));
     } else {
       _show(v);
     }
