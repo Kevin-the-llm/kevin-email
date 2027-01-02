@@ -17,9 +17,9 @@ import threading
 
 from .interfaces import KevinBusy, LoginFailed, NotFound
 from .models import (
-    KEVIN_SPAM_LABEL, Account, Event, Folder, FollowUp, KevinMark, OutboxMail, OutboxState, Owner, Page,
+    KEVIN_SPAM_LABEL, Account, BlockedSender, Event, Folder, FollowUp, KevinMark, OutboxMail, OutboxState, Owner, Page,
     Priority, ProviderKind,
-    RawMessage, SafetyReport, Settings, Thread, ThreadSummary, Triage, Verdict,
+    RawMessage, SafetyReport, Settings, Subscription, Thread, ThreadSummary, Triage, Verdict,
 )
 
 
@@ -47,6 +47,8 @@ class FakeStore:
         self._triage: dict[str, Triage] = {}
         self._trusted: set[tuple[str, str]] = set()
         self._image_senders: set[tuple[str, str]] = set()
+        self._blocked: dict[tuple[str, str], dt.datetime] = {}
+        self._unsubscribed: dict[tuple[str, str, str], dt.datetime] = {}
         self._settings: dict[str, Settings] = {}
         self._memory_queue: dict[str, tuple[str, str]] = {}
         self._calendar_queue: dict[str, str] = {}
@@ -315,6 +317,64 @@ class FakeStore:
             if email and (message.from_.email or "").lower() == email:
                 return True
         return False
+
+    # senders the person is done with
+    def block_sender(self, owner_id, email, at):
+        self._blocked[(owner_id, email.lower())] = at
+
+    def unblock_sender(self, owner_id, email):
+        self._blocked.pop((owner_id, email.lower()), None)
+
+    def is_blocked(self, owner_id, email):
+        return (owner_id, email.lower()) in self._blocked
+
+    def blocked_senders(self, owner_id):
+        found = []
+        for (owner, email), blocked_at in self._blocked.items():
+            if owner == owner_id:
+                found.append(BlockedSender(email, blocked_at))
+        found.sort(key=lambda blocked: blocked.blocked_at, reverse=True)
+        return found
+
+    def set_unsubscribed(self, owner_id, account_id, email, at):
+        self._unsubscribed[(owner_id, account_id, email.lower())] = at
+
+    def end_unsubscribed(self, owner_id, account_id, email):
+        self._unsubscribed.pop((owner_id, account_id, email.lower()), None)
+
+    def is_unsubscribed(self, owner_id, account_id, email):
+        return (owner_id, account_id, email.lower()) in self._unsubscribed
+
+    def _list_mail(self, owner_id, since=None):
+        """List mail that is not spam or phishing, the newest first."""
+        found = []
+        for message in self._messages.values():
+            is_own = self._accounts[message.account_id].owner_id == owner_id
+            is_hostile = self.mark(message.id).verdict in (Verdict.SPAM, Verdict.PHISHING)
+            is_recent = since is None or message.date >= since
+            if is_own and message.list_unsubscribe and is_recent and not is_hostile:
+                found.append(message)
+        found.sort(key=lambda message: message.date, reverse=True)
+        return found
+
+    def subscriptions(self, owner_id, since):
+        by_sender = {}
+        for message in self._list_mail(owner_id, since):
+            key = (owner_id, message.account_id, message.from_.email.lower())
+            by_sender.setdefault(key, []).append(message)
+        found = []
+        for key, messages in by_sender.items():
+            newest = messages[0]
+            found.append(Subscription(newest.account_id, newest.from_, len(messages), newest.date,
+                                      self._unsubscribed.get(key)))
+        found.sort(key=lambda subscription: -subscription.recent_count)
+        return found
+
+    def newest_list_mail(self, owner_id, account_id, email):
+        for message in self._list_mail(owner_id):
+            if message.account_id == account_id and message.from_.email.lower() == email.lower():
+                return message
+        raise NotFound(email)
 
     # settings
     def settings(self, owner_id):

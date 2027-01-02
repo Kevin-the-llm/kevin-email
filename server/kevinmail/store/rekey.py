@@ -54,6 +54,7 @@ def rekey(old: SqliteStore, new_path: str, new_keys: Keyring,
         _copy_outbox(old, new, owner_moves)
         _copy_snoozes(old, new, owner_moves)
         _copy_mutes(old, new, owner_moves)
+        _copy_unwanted_senders(old, new, owner_moves)
     except BaseException:
         new.close()
         os.remove(new_path)
@@ -174,6 +175,21 @@ def _copy_snoozes(old: SqliteStore, new: SqliteStore, owner_moves: dict) -> None
 def _copy_mutes(old: SqliteStore, new: SqliteStore, owner_moves: dict) -> None:
     for row in old._rows("SELECT * FROM mutes"):
         new.mute_thread(owner_moves.get(row["owner_id"], row["owner_id"]), row["thread_id"])
+
+
+def _copy_unwanted_senders(old: SqliteStore, new: SqliteStore, owner_moves: dict) -> None:
+    """Blocked senders, and the lists that the person left."""
+    for row in old._rows("SELECT DISTINCT owner_id FROM blocked_senders"):
+        owner_id = row["owner_id"]
+        for blocked in old.blocked_senders(owner_id):
+            new.block_sender(owner_moves.get(owner_id, owner_id), blocked.address,
+                             blocked.blocked_at)
+    for row in old._rows("SELECT * FROM unsubscribed"):
+        owner_id, account_id = row["owner_id"], row["account_id"]
+        where = old._unsubscribed_where(owner_id, account_id, row["ckey"])
+        address = old.keys.open(row["addr"], where).decode()
+        new.set_unsubscribed(owner_moves.get(owner_id, owner_id), account_id, address,
+                             _moment(row["unsubscribed_at"]))
 
 
 def _moment(seconds: int) -> dt.datetime:

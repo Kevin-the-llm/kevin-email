@@ -1054,6 +1054,93 @@ paths:
         "503": {$ref: "#/components/responses/LoginCheckDown"}
         "404": {$ref: "#/components/responses/NotFound"}
 
+  /v1/blocked-senders:
+    get:
+      summary: The senders the person blocks, the last one blocked first.
+      responses:
+        "200":
+          description: The list.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/BlockedSenderList"}
+        "401": {$ref: "#/components/responses/SignIn"}
+        "503": {$ref: "#/components/responses/LoginCheckDown"}
+    put:
+      summary: Block a sender, or stop blocking them.
+      description: >
+        A blocked sender's new mail goes to Kevin/Spam, in every account, and
+        rings nowhere. Mail that is here already stays where it is. The
+        verdict not_spam on their mail stops the block too. The person's own
+        address is refused (400).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, blocked]
+              properties:
+                email: {type: string, maxLength: 320}
+                blocked: {type: boolean}
+      responses:
+        "204": {description: Done. It is fine to ask for what is so already.}
+        "400": {$ref: "#/components/responses/Bad"}
+        "401": {$ref: "#/components/responses/SignIn"}
+        "503": {$ref: "#/components/responses/LoginCheckDown"}
+
+  /v1/subscriptions:
+    get:
+      summary: Who sends the person newsletters and other list mail, the most frequent first.
+      responses:
+        "200":
+          description: The senders that wrote in the last days.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/SubscriptionList"}
+        "401": {$ref: "#/components/responses/SignIn"}
+        "503": {$ref: "#/components/responses/LoginCheckDown"}
+
+  /v1/subscriptions/unsubscribe:
+    post:
+      summary: Ask a sender to take the person off its list.
+      description: >
+        Only for a person's tap. The home server asks the sender with the
+        one-click request (RFC 8058), or with an email from the person's
+        account. After that the sender's new list mail goes to Kevin/Spam,
+        until the person says not_spam to it. When the sender wants the person
+        on its website, or did not prove who it is, the answer has that website.
+        The app shows its address before it opens it.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [account_id, email]
+              properties:
+                account_id: {type: string}
+                email: {type: string, maxLength: 320, description: The sender.}
+      responses:
+        "200":
+          description: The sender was asked, or this is where the person has to go.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Unsubscribed"}
+        "400": {$ref: "#/components/responses/Bad"}
+        "401": {$ref: "#/components/responses/SignIn"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "422":
+          description: This sender gives no safe way to unsubscribe. The message is safe to show.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
+        "502":
+          description: The mail server did not take the email. The message is safe to show.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
+        "503": {$ref: "#/components/responses/LoginCheckDown"}
+
   /v1/service/needs-you:
     get:
       summary: The mail of the last day that needs a person, for Kevin's other services.
@@ -1633,6 +1720,9 @@ components:
         labels: {type: array, items: {type: string}}
         kevin: {$ref: "#/components/schemas/KevinMark"}
         sender_verified: {type: boolean, description: DMARC passed for the From domain.}
+        sender_blocked:
+          type: boolean
+          description: The person blocks this sender. Older servers leave it out.
 
     Thread:
       type: object
@@ -1946,6 +2036,49 @@ components:
         nudges:
           type: array
           items: {$ref: "#/components/schemas/Nudge"}
+
+    BlockedSenderList:
+      type: object
+      required: [senders]
+      properties:
+        senders:
+          type: array
+          items:
+            type: object
+            required: [email, blocked_at]
+            properties:
+              email: {type: string}
+              blocked_at: {type: string, format: date-time}
+
+    Subscription:
+      type: object
+      required: [account_id, sender, recent_count, last_date, blocked]
+      properties:
+        account_id: {type: string, description: The account the mail comes to.}
+        sender: {$ref: "#/components/schemas/Address"}
+        recent_count: {type: integer, description: "Messages in the last days, deleted ones too."}
+        last_date: {type: string, format: date-time}
+        blocked: {type: boolean}
+        unsubscribed_at:
+          type: string
+          format: date-time
+          description: When the sender was asked to stop. Left out when it was not.
+
+    SubscriptionList:
+      type: object
+      required: [subscriptions, days]
+      properties:
+        subscriptions:
+          type: array
+          items: {$ref: "#/components/schemas/Subscription"}
+        days: {type: integer, description: How many days recent_count looks back.}
+
+    Unsubscribed:
+      type: object
+      required: [done]
+      properties:
+        done: {type: boolean, description: The sender was asked.}
+        website: {type: string, description: "Only when done is false: an https address."}
 
     NeedsYou:
       type: object

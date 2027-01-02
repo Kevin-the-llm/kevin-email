@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import '../data/mail_api.dart';
 import '../data/models.dart';
 import '../platform/google_sign_in.dart';
+import 'blocked_senders.dart';
 import 'debug_log.dart';
 import 'look.dart';
 import 'sign_in.dart';
@@ -280,6 +281,10 @@ class _SettingsViewState extends State<SettingsView> {
     return '$warning $changes in them not sent home yet will be lost.';
   }
 
+  void _openBlockedSenders() {
+    Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => BlockedSendersScreen(api: widget.api)));
+  }
+
   void _openDebugLog() {
     Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => DebugLogScreen(api: widget.api)));
   }
@@ -409,6 +414,15 @@ class _SettingsViewState extends State<SettingsView> {
                             ),
                           ],
                         ),
+                      ),
+                    ]),
+                    const SectionTitle('Unwanted mail'),
+                    _group([
+                      _row(
+                        title: 'Blocked senders',
+                        subtitle: 'Their new mail goes to Kevin/Spam.',
+                        trailing: Icon(Icons.chevron_right, color: p.soft),
+                        onTap: _openBlockedSenders,
                       ),
                     ]),
                     if (s.undoSendSeconds != null) ...[

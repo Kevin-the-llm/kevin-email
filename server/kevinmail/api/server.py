@@ -47,6 +47,7 @@ from ..outbox import NOT_IN_DRAFTS, Outbox, TooLate
 from ..snooze import ENDS_SNOOZE, Snoozer
 from ..providers.google import GoogleKey, GoogleSignIn
 from ..providers.google_contacts import GoogleContacts, merge_contacts
+from ..unsubscribe import RECENT, NoWayOut, Unsubscriber
 from . import convert, images, needs_you, validate
 from .auth import AuthUnavailable, owner_id_for
 from .hosts import PrivateHost, UnknownHost, check_mail_host
@@ -118,6 +119,8 @@ class Parts:
     outbox: Outbox | None = None
     # snooze.Snoozer, or None: then nothing can be snoozed.
     snoozer: Snoozer | None = None
+    # unsubscribe.Unsubscriber, or None: then nobody can be asked to stop.
+    unsubscriber: Unsubscriber | None = None
     # None on a home server without Kevin Tasks.
     kevin_tasks: KevinTasks | None = None
     # invitations.calendar.KevinCalendar, or None on a home server without it.
@@ -181,6 +184,10 @@ ROUTES: list[tuple[str, str, str]] = [
     ("GET", "/v1/briefing", "briefing"),
     ("GET", "/v1/nudges", "nudges"),
     ("DELETE", "/v1/nudges/{messageId}", "dismiss_nudge"),
+    ("GET", "/v1/blocked-senders", "blocked_senders"),
+    ("PUT", "/v1/blocked-senders", "block_sender"),
+    ("GET", "/v1/subscriptions", "subscriptions"),
+    ("POST", "/v1/subscriptions/unsubscribe", "unsubscribe"),
     ("GET", NEEDS_YOU_PATH, "needs_you"),
     ("POST", ASK_PATH, "service_ask"),
     ("POST", "/v1/debug-reports", "send_debug_report"),
@@ -545,13 +552,17 @@ class Api(http.server.BaseHTTPRequestHandler):
         t = self._shown_thread(threadId, trash=self._q("trash") == "true")
         marks = {m.id: store.mark(m.id) for m in t.messages}
         show_images = {}
+        from_blocked = set()
         for m in t.messages:
             show_images[m.id] = self._images_always_shown(m, marks[m.id])
+            if store.is_blocked(self.owner.id, m.from_.email):
+                from_blocked.add(m.id)
         self._json(200, convert.thread(t, marks, self._cached_summary(threadId, len(t.messages)),
                                        self.parts.authserv_ids, show_images,
                                        can_make_task=self.parts.kevin_tasks is not None,
                                        snoozed_until=store.snoozed_until(self.owner.id, threadId),
-                                       muted=store.is_muted(self.owner.id, threadId)))
+                                       muted=store.is_muted(self.owner.id, threadId),
+                                       from_blocked=frozenset(from_blocked)))
 
     def _shown_thread(self, thread_id: str, trash: bool = False):
         """The thread without what was deleted from it, or only that part.
@@ -700,6 +711,9 @@ class Api(http.server.BaseHTTPRequestHandler):
             if old.verdict != Verdict.PHISHING and \
                     convert.sender_verified(m, self.parts.authserv_ids):
                 store.trust_sender(owner, m.from_.email)
+            # Else the sender's next mail would be in spam again.
+            store.unblock_sender(owner, m.from_.email)
+            store.end_unsubscribed(owner, m.account_id, m.from_.email)
         elif wanted == "safe":
             new = KevinMark(Verdict.SAFE, "You said it's safe.", list(old.signals))
         else:
@@ -1134,6 +1148,49 @@ class Api(http.server.BaseHTTPRequestHandler):
             raise i.NotFound(messageId)
         self.parts.nudges.dismiss(self.owner.id, messageId)
         self._json(204, None)
+
+    def h_blocked_senders(self):
+        blocked = self.parts.store.blocked_senders(self.owner.id)
+        self._json(200, {"senders": [convert.blocked_sender(b) for b in blocked]})
+
+    def h_block_sender(self):
+        body = validate.obj(self._read_json())
+        address = validate.email(body.get("email"), "email")
+        store = self.parts.store
+        if validate.boolean(body, "blocked"):
+            if self._account_with_address(address) is not None:
+                raise validate.Bad("That is your own address, so it can't be blocked.")
+            store.block_sender(self.owner.id, address, _now())
+        else:
+            store.unblock_sender(self.owner.id, address)
+        log("sender_block_changed", blocked=body["blocked"])
+        self._json(204, None)
+
+    def h_subscriptions(self):
+        store = self.parts.store
+        found = []
+        for subscription in store.subscriptions(self.owner.id, _now() - RECENT):
+            is_blocked = store.is_blocked(self.owner.id, subscription.sender.email)
+            found.append(convert.subscription(subscription, is_blocked))
+        self._json(200, {"subscriptions": found, "days": RECENT.days})
+
+    def h_unsubscribe(self):
+        body = validate.obj(self._read_json())
+        address = validate.email(body.get("email"), "email")
+        account = self._own_account(validate.string(body, "account_id", max_len=100))
+        if self.parts.unsubscriber is None:
+            raise Reply(404, "This server can't unsubscribe.")
+        try:
+            website = self.parts.unsubscriber.unsubscribe(self.owner.id, account.id, address)
+        except NoWayOut:
+            raise Reply(422, "This sender gives no safe way to unsubscribe. "
+                             "You can block them instead.") from None
+        except i.ProviderError as e:
+            raise Reply(502, _said(e) or "The mail server refused that.") from None
+        out = {"done": website is None}
+        if website is not None:
+            out["website"] = website
+        self._json(200, out)
 
     def h_needs_you(self):
         owner_id = self._service_owner().id

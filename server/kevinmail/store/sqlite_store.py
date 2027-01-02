@@ -39,10 +39,10 @@ from cryptography.exceptions import InvalidTag
 
 from ..interfaces import NotFound
 from ..models import (
-    Account, Address, Folder, FollowUp, KevinMark, Message, OutboxMail, OutboxState, Page, Priority, QuickAction,
-    RawMessage, Settings, SyncState, Thread, ThreadSummary, Triage, Verdict,
+    Account, Address, BlockedSender, Folder, FollowUp, KevinMark, Message, OutboxMail, OutboxState,
+    Page, Priority, QuickAction, RawMessage, Settings, Subscription, SyncState, Thread, ThreadSummary, Triage, Verdict,
 )
-from ..quick_actions import may_have_button, quick_action_for
+from ..quick_actions import is_list_mail, may_have_button, quick_action_for
 from . import codec, schema, textindex
 from .crypto import Keyring, StoreKeyError
 
@@ -70,15 +70,15 @@ _MESSAGE_ID = re.compile(r"<([^<>]+)>")
 _INSERT_MESSAGE = (
     "INSERT INTO messages (id, account_id, owner_id, thread_id, fkey, uid, date, "
     "seen, starred, has_att, roles, msgid_key, content_key, folder, head, body, raw, "
-    "labels) VALUES (:id, :account_id, :owner_id, :thread_id, :fkey, :uid, :date, "
+    "labels, is_list_mail) VALUES (:id, :account_id, :owner_id, :thread_id, :fkey, :uid, :date, "
     ":seen, :starred, :has_att, :roles, :msgid_key, :content_key, :folder, :head, "
-    ":body, :raw, :labels)")
+    ":body, :raw, :labels, :is_list_mail)")
 _UPDATE_MESSAGE = (
     "UPDATE messages SET id = :id, account_id = :account_id, owner_id = :owner_id, "
     "thread_id = :thread_id, fkey = :fkey, uid = :uid, date = :date, seen = :seen, "
     "starred = :starred, has_att = :has_att, roles = :roles, msgid_key = :msgid_key, "
     "content_key = :content_key, folder = :folder, head = :head, body = :body, raw = "
-    ":raw, labels = :labels WHERE rowid = :rowid")
+    ":raw, labels = :labels, is_list_mail = :is_list_mail WHERE rowid = :rowid")
 
 
 class BadCursor(ValueError):
@@ -207,6 +207,12 @@ class SqliteStore:
     def _image_sender_key(self, owner_id: str, address: str) -> str:
         return self.keys.blind("image_sender:" + owner_id, address.strip().lower())
 
+    def _blocked_key(self, owner_id: str, address: str) -> str:
+        return self.keys.blind("blocked:" + owner_id, address.strip().lower())
+
+    def _unsubscribed_key(self, owner_id: str, address: str) -> str:
+        return self.keys.blind("unsubscribed:" + owner_id, address.strip().lower())
+
     def _content_key(self, account_id: str, rfc822: bytes) -> str:
         """Blind hash of the raw bytes: tells a move (same bytes) from new mail."""
         return self.keys.blind("raw:" + account_id, hashlib.sha256(rfc822).hexdigest())
@@ -310,6 +316,7 @@ class SqliteStore:
             db.execute("DELETE FROM outbox WHERE account_id=?", (account_id,))
             db.execute("DELETE FROM snoozes WHERE account_id=?", (account_id,))
             db.execute("DELETE FROM mutes WHERE account_id=?", (account_id,))
+            db.execute("DELETE FROM unsubscribed WHERE account_id=?", (account_id,))
             db.execute("DELETE FROM accounts WHERE id=?", (account_id,))
 
     def sync_state(self, account_id: str, folder_id: str) -> SyncState | None:
@@ -498,6 +505,7 @@ class SqliteStore:
             "body": sealed(body, "body"),
             "raw": sealed(zlib.compress(raw.rfc822, 6), "raw"),
             "labels": sealed(labels, "labels"),
+            "is_list_mail": int(is_list_mail(message)),
         }
         return values, stored
 
@@ -634,8 +642,8 @@ class SqliteStore:
             self._refresh_thread(db, row["thread_id"])
 
     def _refresh_thread(self, db, thread_id: str) -> None:
-        """Recompute a thread's row (counts, flags, roles, sealed summary). Trashed
-        messages only show in it when nothing else is left."""
+        """Recompute a thread's row (counts, flags, roles, sealed summary). Trash and
+        spam only show in it when nothing else is left."""
         rows = db.execute("SELECT * FROM messages WHERE thread_id=? ORDER BY date, rowid",
                           (thread_id,)).fetchall()
         if not rows:
@@ -644,13 +652,13 @@ class SqliteStore:
             db.execute("DELETE FROM snoozes WHERE thread_id=?", (thread_id,))
             db.execute("DELETE FROM mutes WHERE thread_id=?", (thread_id,))
             return
-        shown = [row for row in rows if not row["roles"] & schema.TRASH] or rows
-        last = shown[-1]
-        owner_id = last["owner_id"]
         alive = []
         for row in rows:
             if not row["roles"] & schema.DEAD:
                 alive.append(row)
+        shown = alive or [row for row in rows if not row["roles"] & schema.TRASH] or rows
+        last = shown[-1]
+        owner_id = last["owner_id"]
         triage = db.execute("SELECT priority FROM triage WHERE thread_id=?",
                             (thread_id,)).fetchone()
         rank = _UNTRIAGED_RANK
@@ -899,7 +907,7 @@ class SqliteStore:
         participants = []
         for person in summary["participants"]:
             participants.append(Address(person["email"], person.get("name", "")))
-        mark = self._thread_mark(thread_id, summary["last_message"])
+        mark = self._thread_mark(thread_id, summary["last_message"], is_alive=row["alive"] > 0)
         quick_action = None
         # Mail that may be a trick gets no button. Neither does mail from
         # before the buttons existed, which has none stored.
@@ -916,14 +924,18 @@ class SqliteStore:
             snoozed_until=self.snoozed_until(owner_id, thread_id),
             muted=self.is_muted(owner_id, thread_id))
 
-    def _thread_mark(self, thread_id, last_message_id) -> KevinMark:
-        """The most serious open verdict in the thread, else the newest message's."""
+    def _thread_mark(self, thread_id, last_message_id, is_alive: bool) -> KevinMark:
+        """The most serious open verdict in the thread, else the newest message's.
+        One spam message that was put away does not make a living thread spam."""
         worst = None
-        rows = self._rows("SELECT k.message_id FROM marks k JOIN messages m "
+        rows = self._rows("SELECT k.message_id, m.roles FROM marks k JOIN messages m "
                           "ON m.id=k.message_id WHERE m.thread_id=? AND k.verdict IN (?,?)",
                           (thread_id, Verdict.PHISHING.value, Verdict.SPAM.value))
         for row in rows:
             mark = self.mark(row["message_id"])
+            is_put_away = bool(row["roles"] & schema.KEVIN_SPAM)
+            if is_alive and is_put_away and mark.verdict == Verdict.SPAM:
+                continue
             if worst is None or _SEVERITY[mark.verdict] > _SEVERITY[worst.verdict]:
                 worst = mark
         return worst or self.mark(last_message_id)
@@ -1235,6 +1247,149 @@ class SqliteStore:
             "AND m.rowid IN (SELECT rowid FROM fts WHERE fts MATCH ?) LIMIT 1",
             (owner_id, other_than, Verdict.OK.value, Verdict.SAFE.value, sender_token))
         return row is not None
+
+    def block_sender(self, owner_id: str, email: str, at: dt.datetime) -> None:
+        """New mail from this address goes to Kevin/Spam."""
+        sender_key = self._blocked_key(owner_id, email)
+        sealed = self._seal(email.strip().lower().encode(),
+                            "blocked_senders:%s:%s" % (owner_id, sender_key))
+        with self._transaction() as db:
+            db.execute("INSERT OR REPLACE INTO blocked_senders VALUES (?,?,?,?)",
+                       (owner_id, sender_key, sealed, int(at.timestamp())))
+
+    def unblock_sender(self, owner_id: str, email: str) -> None:
+        """New mail from this address comes in as before."""
+        with self._transaction() as db:
+            db.execute("DELETE FROM blocked_senders WHERE owner_id=? AND ckey=?",
+                       (owner_id, self._blocked_key(owner_id, email)))
+
+    def is_blocked(self, owner_id: str, email: str) -> bool:
+        """True while the person blocks this address."""
+        row = self._row("SELECT 1 FROM blocked_senders WHERE owner_id=? AND ckey=?",
+                        (owner_id, self._blocked_key(owner_id, email)))
+        return row is not None
+
+    def blocked_senders(self, owner_id: str) -> list[BlockedSender]:
+        """Everyone the person blocks, the last one blocked first."""
+        found = []
+        for row in self._rows("SELECT * FROM blocked_senders WHERE owner_id=? "
+                              "ORDER BY blocked_at DESC, rowid DESC", (owner_id,)):
+            where = "blocked_senders:%s:%s" % (owner_id, row["ckey"])
+            blocked_at = dt.datetime.fromtimestamp(row["blocked_at"], dt.timezone.utc)
+            found.append(BlockedSender(self.keys.open(row["addr"], where).decode(), blocked_at))
+        return found
+
+    def set_unsubscribed(self, owner_id: str, account_id: str, email: str,
+                         at: dt.datetime) -> None:
+        """The person left this sender's list."""
+        sender_key = self._unsubscribed_key(owner_id, email)
+        sealed = self._seal(email.strip().lower().encode(),
+                            self._unsubscribed_where(owner_id, account_id, sender_key))
+        with self._transaction() as db:
+            db.execute("INSERT OR REPLACE INTO unsubscribed VALUES (?,?,?,?,?)",
+                       (owner_id, account_id, sender_key, sealed, int(at.timestamp())))
+
+    def end_unsubscribed(self, owner_id: str, account_id: str, email: str) -> None:
+        """The person wants this sender's list mail again."""
+        with self._transaction() as db:
+            db.execute("DELETE FROM unsubscribed WHERE owner_id=? AND account_id=? AND ckey=?",
+                       (owner_id, account_id, self._unsubscribed_key(owner_id, email)))
+
+    def is_unsubscribed(self, owner_id: str, account_id: str, email: str) -> bool:
+        """True when the person left this sender's list."""
+        return self._unsubscribed_at(owner_id, account_id, email) is not None
+
+    def _unsubscribed_at(self, owner_id, account_id, email) -> dt.datetime | None:
+        row = self._row("SELECT unsubscribed_at FROM unsubscribed "
+                        "WHERE owner_id=? AND account_id=? AND ckey=?",
+                        (owner_id, account_id, self._unsubscribed_key(owner_id, email)))
+        if row is None:
+            return None
+        return dt.datetime.fromtimestamp(row["unsubscribed_at"], dt.timezone.utc)
+
+    @staticmethod
+    def _unsubscribed_where(owner_id: str, account_id: str, sender_key: str) -> str:
+        return "unsubscribed:%s:%s:%s" % (owner_id, account_id, sender_key)
+
+    def subscriptions(self, owner_id: str, since: dt.datetime) -> list[Subscription]:
+        """Who sent list mail since then, the most frequent first. Deleted mail
+        counts: people delete most of their newsletters unread."""
+        by_sender = {}
+        for row in self._list_mail_rows(owner_id, int(since.timestamp())):
+            sender = self._sender_in(row)
+            by_sender.setdefault((row["account_id"], sender.email.lower()), []).append(row)
+        found = []
+        for (account_id, address), rows in by_sender.items():
+            if self._newest_honest(rows) is None:
+                continue
+            newest = rows[0]
+            found.append(Subscription(
+                account_id, self._sender_in(newest), len(rows),
+                dt.datetime.fromtimestamp(newest["date"], dt.timezone.utc),
+                self._unsubscribed_at(owner_id, account_id, address)))
+        found.sort(key=lambda subscription: (-subscription.recent_count,
+                                             subscription.sender.email.lower()))
+        return found
+
+    def newest_list_mail(self, owner_id: str, account_id: str, email: str) -> Message:
+        """The newest message from this sender that says how to unsubscribe."""
+        wanted = email.strip().lower()
+        rows = []
+        sender_token = self._query_token("f:", owner_id, "@" + wanted)
+        for row in self._list_mail_rows(owner_id, since=0, sender_token=sender_token):
+            if row["account_id"] == account_id and self._sender_in(row).email.lower() == wanted:
+                rows.append(row)
+        message_id = self._newest_honest(rows)
+        if message_id is None:
+            raise NotFound(email)
+        return self.message(owner_id, message_id)
+
+    def _list_mail_rows(self, owner_id, since: int, sender_token: str | None = None):
+        """List mail that is not spam or phishing, the newest first. With a
+        token from the search index, only from that sender."""
+        not_wanted = schema.SPAM | schema.KEVIN_SPAM | schema.SENT | schema.DRAFTS
+        where = ("m.owner_id=? AND m.date>=? AND m.is_list_mail=1 AND m.roles & ? = 0 "
+                 "AND k.verdict NOT IN (?,?)")
+        args = [owner_id, since, not_wanted, *_HOSTILE]
+        if sender_token is not None:
+            where += " AND m.rowid IN (SELECT rowid FROM fts WHERE fts MATCH ?)"
+            args.append(sender_token)
+        return self._rows("SELECT m.id, m.owner_id, m.account_id, m.date, m.head "
+                          "FROM messages m JOIN marks k ON k.message_id=m.id "
+                          "WHERE " + where + " ORDER BY m.date DESC, m.rowid DESC", args)
+
+    def _sender_in(self, row) -> Address:
+        """Who sent the message, from its row."""
+        where = self._message_where(row["owner_id"], row["id"], "head")
+        return codec.address(self._open(row["head"], where)["from"])
+
+    def _newest_honest(self, rows) -> str | None:
+        """The id of the first message whose unsubscribe address can be trusted."""
+        for row in rows:
+            if may_have_button(self.mark(row["id"])):
+                return row["id"]
+        return None
+
+    def note_list_mail(self, since: dt.datetime) -> int:
+        """Look which messages since then, stored before the store kept that,
+        are list mail. Returns how many it read."""
+        rows = self._rows("SELECT rowid FROM messages WHERE is_list_mail IS NULL AND date>=?",
+                          (int(since.timestamp()),))
+        for row in rows:
+            self._note_one_list_mail(row["rowid"])
+        return len(rows)
+
+    def _note_one_list_mail(self, rowid: int) -> None:
+        """One short transaction each, so sync can write between them."""
+        with self._transaction() as db:
+            row = db.execute("SELECT owner_id, id, body FROM messages WHERE rowid=?",
+                             (rowid,)).fetchone()
+            if row is None:
+                return                          # deleted meanwhile
+            where = self._message_where(row["owner_id"], row["id"], "body")
+            message = codec.message(self._open(row["body"], where))
+            db.execute("UPDATE messages SET is_list_mail=? WHERE rowid=?",
+                       (int(is_list_mail(message)), rowid))
 
     def settings(self, owner_id: str) -> Settings:
         """A person's settings (defaults if never saved)."""

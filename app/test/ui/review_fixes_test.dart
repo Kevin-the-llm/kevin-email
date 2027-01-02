@@ -10,7 +10,7 @@ import 'package:kevinmail/data/mail_api.dart';
 import 'package:kevinmail/data/models.dart';
 import 'package:kevinmail/platform/link_opener.dart';
 import 'package:kevinmail/ui/compose.dart';
-import 'package:kevinmail/ui/inbox.dart';
+import 'package:kevinmail/ui/links.dart';
 import 'package:kevinmail/ui/look.dart';
 import 'package:kevinmail/ui/search.dart';
 import 'package:kevinmail/ui/sign_in.dart';

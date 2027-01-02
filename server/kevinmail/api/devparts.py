@@ -65,6 +65,10 @@ class StoreOnlyMailbox:
                 cursor = page.next_cursor
         raise i.NotFound(thread_id)
 
+    def move_message(self, owner_id, message_id, label):
+        message = self.store.message(owner_id, message_id)
+        self.store.set_flags(message.account_id, message_id, labels=[label])
+
     def send(self, owner_id, outgoing):
         account = self.store.account(owner_id, outgoing.account_id)
         mid = "m_" + secrets.token_hex(6)

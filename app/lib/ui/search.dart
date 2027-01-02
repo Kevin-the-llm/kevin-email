@@ -19,9 +19,12 @@ bool looksLikeQuestion(String q) {
 }
 
 class SearchScreen extends StatelessWidget {
-  const SearchScreen({super.key, required this.api, this.initial = ''});
+  const SearchScreen({super.key, required this.api, this.initial = '', this.from});
   final MailApi api;
   final String initial;
+
+  /// See [SearchView.from].
+  final Address? from;
 
   @override
   Widget build(BuildContext context) => Scaffold(
@@ -29,6 +32,7 @@ class SearchScreen extends StatelessWidget {
       child: SearchView(
         api: api,
         initial: initial,
+        from: from,
         onBack: () => Navigator.of(context).maybePop(),
         onOpen: (threadId) => Navigator.of(context).push(
           MaterialPageRoute<void>(
@@ -83,12 +87,16 @@ class SearchView extends StatefulWidget {
     required this.onOpen,
     this.onBack,
     this.initial = '',
+    this.from,
     this.selectedId,
   });
   final MailApi api;
   final ValueChanged<String> onOpen;
   final VoidCallback? onBack;
   final String initial;
+
+  /// Starts with all mail from this sender.
+  final Address? from;
   final String? selectedId;
 
   @override
@@ -103,7 +111,7 @@ class _SearchViewState extends State<SearchView> {
   Future<SearchPage> Function(String? cursor)? _pageSearch;
   int _pageRequest = 0;
   bool _searching = false;
-  Address? _from;
+  late Address? _from = widget.from;
   _Dates _dates = _Dates.any;
   bool _attachment = false;
   String? _label;
@@ -115,7 +123,7 @@ class _SearchViewState extends State<SearchView> {
   @override
   void initState() {
     super.initState();
-    if (widget.initial.isNotEmpty) _run(isSubmitted: true);
+    if (widget.initial.isNotEmpty || _from != null) _run(isSubmitted: true);
   }
 
   @override
@@ -301,7 +309,7 @@ class _SearchViewState extends State<SearchView> {
               Expanded(
                 child: TextField(
                   controller: _q,
-                  autofocus: widget.initial.isEmpty,
+                  autofocus: widget.initial.isEmpty && widget.from == null,
                   textInputAction: TextInputAction.search,
                   onSubmitted: (_) => _run(isSubmitted: true),
                   onChanged: (_) {

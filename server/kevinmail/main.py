@@ -45,6 +45,7 @@ Settings, all from the environment:
 """
 from __future__ import annotations
 
+import datetime as dt
 import os
 import shutil
 import signal
@@ -87,6 +88,8 @@ from .store.sqlite_store import SqliteStore
 from .sync import parser
 from .sync.loop import SyncManager
 from .sync.mailbox import ImapMailbox
+from .unsubscribe import RECENT, Unsubscriber
+from .unwanted import UnwantedMail
 
 # Post-quantum key exchange (X25519MLKEM768) needs OpenSSL 3.5 or later.
 MIN_OPENSSL = (3, 5)
@@ -173,6 +176,7 @@ def base_parts(env, auth, store, mailbox, kevin_part, bus, uploads) -> Parts:
                  vpn_nets=parse_nets(env.get("KEVINMAIL_VPN_NETS", DEFAULT_VPN_NETS)),
                  authserv_ids=trusted_authserv_ids(env),
                  mail_host_allow=comma_set(env.get("KEVINMAIL_HOST_ALLOWLIST", "")),
+                 unsubscriber=Unsubscriber(store, mailbox, trusted_authserv_ids(env)),
                  calendar_address=calendar_address(env),
                  bookings=BookingFinder(store, kevin_part, home_zone_name()))
 
@@ -322,6 +326,8 @@ def build_real_service(env) -> Service:
     # In the background: a big mailbox takes a while, and sync can run meanwhile.
     threading.Thread(target=reclean_stored_html, args=(store,), name="reclean-html",
                      daemon=True).start()
+    threading.Thread(target=note_stored_list_mail, args=(store,), name="note-list-mail",
+                     daemon=True).start()
     threading.Thread(target=collect_stored_contacts, args=(store,), name="collect-contacts",
                      daemon=True).start()
     bus = MemoryEventBus()
@@ -338,7 +344,8 @@ def build_real_service(env) -> Service:
                                                invitations=invitation_feed)
     sync = SyncManager(store, provider_for=provider_for, hook=new_mail.hook, bus=bus,
                        metrics=meter, has_room=lambda: has_room_beside(store_path),
-                       mutes=Mutes(store, mailbox))
+                       mutes=Mutes(store, mailbox),
+                       turn_away=UnwantedMail(store, mailbox, bus).turn_away)
     parts = base_parts(env, auth, store, mailbox, mail_kevin, bus, uploads)
     parts.on_account_added = lambda account: sync.ensure()
     parts.on_account_removed = account_removed(sync, meter)
@@ -399,6 +406,17 @@ def collect_stored_contacts(store: SqliteStore) -> None:
         log("contacts_collect_failed", error=type(error).__name__)
         return
     log("contacts_collected", messages=messages)
+
+
+def note_stored_list_mail(store: SqliteStore) -> None:
+    """Find the list mail of late that was stored before the store noted it."""
+    since = dt.datetime.now(dt.timezone.utc) - RECENT
+    try:
+        messages = store.note_list_mail(since)
+    except Exception as error:  # noqa: BLE001 -- the server runs on without it
+        log("list_mail_note_failed", error=type(error).__name__)
+        return
+    log("list_mail_noted", messages=messages)
 
 
 def build_sender_logos(env) -> SenderLogos | None:
