@@ -105,6 +105,9 @@ class FakeMailApi implements MailApi {
     theme: 'system',
     nudges: true,
     undoSendSeconds: 5,
+    swipeLeft: Swipe.archive,
+    swipeRight: Swipe.archive,
+    keyboardShortcuts: true,
   );
 
   static const me_ = Address(name: 'Alex', email: 'alex@example.com');
@@ -126,6 +129,7 @@ class FakeMailApi implements MailApi {
     QuickAction? quickAction,
     bool hasAttachment = false,
   }) => ThreadSummary(
+    muted: false,
     id: id,
     accountId: 'a_gmail',
     subject: subject,
@@ -370,6 +374,7 @@ class FakeMailApi implements MailApi {
       messages: [...earlier, msg(s.messageCount, s.participants.first, _body(s), s.lastDate)],
       canMakeTask: true,
       snoozedUntil: s.snoozedUntil,
+      muted: s.muted,
     );
   }
 
@@ -409,6 +414,7 @@ class FakeMailApi implements MailApi {
     KevinMark? kevin,
     DateTime? snoozedUntil,
     bool endsSnooze = false,
+    bool? muted,
   }) =>
       ThreadSummary(
         id: t.id,
@@ -427,6 +433,7 @@ class FakeMailApi implements MailApi {
         quickAction: t.quickAction,
         recipients: t.recipients,
         snoozedUntil: endsSnooze ? null : snoozedUntil ?? t.snoozedUntil,
+        muted: muted ?? t.muted,
       );
 
   @override
@@ -464,6 +471,8 @@ class FakeMailApi implements MailApi {
     final next = switch (action) {
       'snooze' => _copy(t, labels: labels..removeWhere(const {'INBOX', 'TRASH'}.contains), snoozedUntil: until),
       'archive' => _copy(t, labels: labels..removeWhere(const {'INBOX', 'TRASH'}.contains), endsSnooze: true),
+      'mute' => _copy(t, labels: labels..removeWhere(const {'INBOX', 'TRASH'}.contains), endsSnooze: true, muted: true),
+      'unmute' => _copy(t, muted: false),
       'trash' => _copy(t, endsSnooze: true, labels: [...labels.where((l) => l != 'INBOX'), 'TRASH']),
       'restore' => _copy(t, endsSnooze: true, labels: [...labels.where((l) => l != 'TRASH'), 'INBOX']),
       'star' => _copy(t, starred: true),
@@ -777,6 +786,7 @@ class FakeMailApi implements MailApi {
 
   /// A thread for something the person wrote, so Sent and Drafts show it.
   ThreadSummary _mine(String id, Outgoing o, String label, DateTime at) => ThreadSummary(
+        muted: false,
     id: id,
     accountId: o.accountId,
     subject: o.subject,

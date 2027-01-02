@@ -315,6 +315,7 @@ class SqliteStore:
             db.execute("DELETE FROM sync_state WHERE account_id=?", (account_id,))
             db.execute("DELETE FROM outbox WHERE account_id=?", (account_id,))
             db.execute("DELETE FROM snoozes WHERE account_id=?", (account_id,))
+            db.execute("DELETE FROM mutes WHERE account_id=?", (account_id,))
             db.execute("DELETE FROM unsubscribed WHERE account_id=?", (account_id,))
             db.execute("DELETE FROM accounts WHERE id=?", (account_id,))
 
@@ -561,6 +562,8 @@ class SqliteStore:
             # Still to come back, now as part of this thread.
             db.execute("UPDATE OR REPLACE snoozes SET thread_id=? WHERE thread_id=?",
                        (thread_id, other_thread))
+            db.execute("UPDATE OR REPLACE mutes SET thread_id=? WHERE thread_id=?",
+                       (thread_id, other_thread))
 
     def _index(self, db, owner_id, rowid, message: Message, verdict: str) -> None:
         """(Re)write one message's search tokens: a SET of blind tokens, no
@@ -647,6 +650,7 @@ class SqliteStore:
             db.execute("DELETE FROM threads WHERE id=?", (thread_id,))
             db.execute("DELETE FROM triage WHERE thread_id=?", (thread_id,))
             db.execute("DELETE FROM snoozes WHERE thread_id=?", (thread_id,))
+            db.execute("DELETE FROM mutes WHERE thread_id=?", (thread_id,))
             return
         alive = []
         for row in rows:
@@ -917,7 +921,8 @@ class SqliteStore:
             has_attachment=bool(row["has_att"]), message_count=row["count"],
             labels=summary["labels"],
             kevin=mark, triage=self._triage(thread_id), quick_action=quick_action,
-            snoozed_until=self.snoozed_until(owner_id, thread_id))
+            snoozed_until=self.snoozed_until(owner_id, thread_id),
+            muted=self.is_muted(owner_id, thread_id))
 
     def _thread_mark(self, thread_id, last_message_id, is_alive: bool) -> KevinMark:
         """The most serious open verdict in the thread, else the newest message's.
@@ -1542,6 +1547,26 @@ class SqliteStore:
             until = dt.datetime.fromtimestamp(row["until"], dt.timezone.utc)
             found.append((row["owner_id"], row["thread_id"], until))
         return found
+
+    def mute_thread(self, owner_id: str, thread_id: str) -> None:
+        """New answers in it skip the inbox from now on."""
+        with self._transaction() as db:
+            thread = db.execute("SELECT account_id FROM threads WHERE id=? AND owner_id=?",
+                                (thread_id, owner_id)).fetchone()
+            if thread is None:
+                raise NotFound(thread_id)
+            db.execute("INSERT OR REPLACE INTO mutes VALUES (?,?,?)",
+                       (thread_id, owner_id, thread["account_id"]))
+
+    def unmute_thread(self, owner_id: str, thread_id: str) -> None:
+        """Nothing happens when it isn't muted."""
+        with self._transaction() as db:
+            db.execute("DELETE FROM mutes WHERE thread_id=? AND owner_id=?", (thread_id, owner_id))
+
+    def is_muted(self, owner_id: str, thread_id: str) -> bool:
+        row = self._row("SELECT 1 FROM mutes WHERE thread_id=? AND owner_id=?",
+                        (thread_id, owner_id))
+        return row is not None
 
     def unanswered(self, owner_id: str, sent_after: dt.datetime,
                    sent_before: dt.datetime) -> list[Message]:

@@ -5,12 +5,14 @@ import 'package:flutter/material.dart';
 import '../data/mail_api.dart';
 import '../data/models.dart';
 import 'compose.dart';
+import 'current_settings.dart';
 import 'inbox.dart';
 import 'labels.dart';
 import 'look.dart';
 import 'scheduled.dart';
 import 'search.dart';
 import 'settings.dart';
+import 'shortcuts.dart';
 import 'spam.dart';
 import 'subscriptions.dart';
 import 'thread.dart';
@@ -127,8 +129,39 @@ class _WebLayoutState extends State<WebLayout> {
     _list.currentState?.reload();
   }
 
+  void _show(MailView view) => setState(() {
+    _view = view;
+    _label = null;
+    _searching = false;
+  });
+
+  /// What each key does right now. An open thread gets the keys that change
+  /// mail, unless other mail is selected in the list.
+  KeyActions _keys() {
+    final list = _list.currentState;
+    final thread = _right == _Right.thread ? _threadKey.currentState : null;
+    final isAboutThread = thread != null && !(list?.hasSelection ?? false);
+    return {
+      'c': () => _compose(const ComposeSeed()),
+      '/': () => setState(() => _searching = true),
+      '?': () => showShortcutHelp(context),
+      'z': () => pressUndo(context),
+      'g i': () => _show(MailView.inbox),
+      'g s': () => _show(MailView.starred),
+      'g b': () => _show(MailView.snoozed),
+      'g t': () => _show(MailView.sent),
+      'g d': () => _show(MailView.drafts),
+      'g a': () => _show(MailView.all),
+      if (_right == _Right.thread) 'u': _closeThread,
+      ...?list?.listKeys,
+      if (isAboutThread) ...thread.keys else ...?list?.changeKeys,
+    };
+  }
+
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => MailShortcuts(actions: _keys, child: _panes());
+
+  Widget _panes() {
     final p = context.mail;
     return Scaffold(
       body: SafeArea(
@@ -239,11 +272,7 @@ class _WebLayoutState extends State<WebLayout> {
                     item(
                       viewName(v),
                       _view == v && _label == null && !_searching,
-                      () => setState(() {
-                        _view = v;
-                        _label = null;
-                        _searching = false;
-                      }),
+                      () => _show(v),
                     ),
                   item(
                     'Subscriptions',
@@ -330,6 +359,7 @@ class _WebLayoutState extends State<WebLayout> {
       labels: _labels,
       onLabelsChanged: _loadLabels,
       selectedId: _threadId,
+      hasShortcuts: CurrentSettings.of(context)?.keyboardShortcuts ?? false,
       onOpen: _openFromList,
       onCompose: _compose,
       header: Padding(
@@ -416,6 +446,7 @@ class _WebLayoutState extends State<WebLayout> {
               onSettings: widget.onSettings,
               onlyNeedsYou: widget.onlyNeedsYou,
               onSignOut: widget.onSignOut,
+              hasShortcuts: true,
             ),
           ),
         );

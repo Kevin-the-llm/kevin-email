@@ -57,6 +57,7 @@ class FakeStore:
         self._outbox: dict[str, tuple[OutboxMail, bytes]] = {}
         self._snoozes: dict[str, tuple[str, dt.datetime]] = {}
         self._woke_at: dict[str, dt.datetime] = {}
+        self._mutes: dict[str, str] = {}
 
     # accounts
     def add_account(self, account, password):
@@ -171,6 +172,7 @@ class FakeStore:
         if not self._thread_in_use(thread_id):
             self._triage.pop(thread_id, None)
             self._snoozes.pop(thread_id, None)
+            self._mutes.pop(thread_id, None)
 
     def _thread_in_use(self, thread_id):
         for other in self._messages.values():
@@ -198,7 +200,8 @@ class FakeStore:
             labels=sorted({lab for m in ms for lab in m.labels}),
             kevin=self._marks.get(last.id, KevinMark()),
             triage=self._triage.get(thread_id),
-            snoozed_until=self.snoozed_until(owner_id, thread_id))
+            snoozed_until=self.snoozed_until(owner_id, thread_id),
+            muted=self.is_muted(owner_id, thread_id))
 
     def threads(self, owner_id, view, account_id=None, folder_id=None, cursor=None, limit=50):
         ids = {m.thread_id for m in self._messages.values()
@@ -492,6 +495,18 @@ class FakeStore:
         found = [(owner_id, thread_id, until)
                  for thread_id, (owner_id, until) in self._snoozes.items()]
         return sorted(found, key=lambda snooze: snooze[2])
+
+    # threads whose new answers skip the inbox
+    def mute_thread(self, owner_id, thread_id):
+        self._thread_messages(owner_id, thread_id)
+        self._mutes[thread_id] = owner_id
+
+    def unmute_thread(self, owner_id, thread_id):
+        if self.is_muted(owner_id, thread_id):
+            del self._mutes[thread_id]
+
+    def is_muted(self, owner_id, thread_id):
+        return self._mutes.get(thread_id) == owner_id
 
     # what still has to go to Kevin's inbox
     def queue_for_memory(self, owner_id, message_id, change):

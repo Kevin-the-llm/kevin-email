@@ -286,6 +286,12 @@ class Store(Protocol):
         """Everyone's (owner id, thread id, until), soonest first. For the
         snooze worker only."""
 
+    # threads whose new answers skip the inbox (mutes.py)
+    def mute_thread(self, owner_id: str, thread_id: str) -> None:
+        """Raises NotFound when the thread is not theirs."""
+    def unmute_thread(self, owner_id: str, thread_id: str) -> None: ...
+    def is_muted(self, owner_id: str, thread_id: str) -> bool: ...
+
 
 # ---- Kevin and safety ------------------------------------------------------
 

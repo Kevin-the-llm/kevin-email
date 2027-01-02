@@ -86,6 +86,7 @@ class ThreadSummary {
     this.quickAction,
     this.recipients,
     this.snoozedUntil,
+    this.muted,
   });
   final String id, accountId, subject, snippet;
   final List<Address> participants;
@@ -102,6 +103,9 @@ class ThreadSummary {
 
   /// When it comes back to the inbox. Null when it isn't snoozed.
   final DateTime? snoozedUntil;
+
+  /// New answers skip the inbox. Null from a server that can't mute.
+  final bool? muted;
 
   factory ThreadSummary.fromJson(Map<String, dynamic> j) => ThreadSummary(
         id: j['id'] as String,
@@ -122,6 +126,7 @@ class ThreadSummary {
             : QuickAction.fromJson(j['quick_action'] as Map<String, dynamic>),
         recipients: j['recipients'] == null ? null : _list(j['recipients'], Address.fromJson),
         snoozedUntil: j['snoozed_until'] == null ? null : _date(j['snoozed_until']),
+        muted: j['muted'] as bool?,
       );
 }
 
@@ -490,6 +495,7 @@ class Thread {
     this.summary,
     this.canMakeTask = false,
     this.snoozedUntil,
+    this.muted,
   });
   final String id, accountId, subject;
   final List<String> labels;
@@ -502,6 +508,9 @@ class Thread {
   /// When it comes back to the inbox. Null when it isn't snoozed.
   final DateTime? snoozedUntil;
 
+  /// New answers skip the inbox. Null from a server that can't mute.
+  final bool? muted;
+
   factory Thread.fromJson(Map<String, dynamic> j) => Thread(
         id: j['id'] as String,
         accountId: j['account_id'] as String,
@@ -510,6 +519,7 @@ class Thread {
         messages: _list(j['messages'], Message.fromJson),
         canMakeTask: j['can_make_task'] as bool? ?? false,
         snoozedUntil: j['snoozed_until'] == null ? null : _date(j['snoozed_until']),
+        muted: j['muted'] as bool?,
         summary: j['summary'] == null
             ? null
             : KevinSummary.fromJson(j['summary'] as Map<String, dynamic>),
@@ -522,6 +532,22 @@ const filterLevels = ['off', 'relaxed', 'normal', 'strict'];
 /// For how many seconds a sent message can be taken back, as in Gmail.
 const undoSendChoices = [5, 10, 20, 30];
 
+/// What a swipe over an email in a list does.
+enum Swipe {
+  archive('archive'),
+  delete('delete'),
+  readUnread('read_unread'),
+  move('move'),
+  snooze('snooze'),
+  none('none');
+
+  const Swipe(this.apiName);
+  final String apiName;
+
+  /// Null from a server that has no choice yet.
+  static Swipe? fromApi(Object? name) => values.where((swipe) => swipe.apiName == name).firstOrNull;
+}
+
 class Settings {
   const Settings({
     required this.backgroundReading,
@@ -532,6 +558,9 @@ class Settings {
     required this.theme,
     this.nudges,
     this.undoSendSeconds,
+    this.swipeLeft,
+    this.swipeRight,
+    this.keyboardShortcuts,
   });
   final bool backgroundReading, briefing;
 
@@ -540,6 +569,12 @@ class Settings {
 
   /// How long a sent message can be taken back. Null from a server that can't.
   final int? undoSendSeconds;
+
+  /// Null from a server that can't keep them: then a swipe archives.
+  final Swipe? swipeLeft, swipeRight;
+
+  /// Null from a server that can't keep it: then there are no shortcuts.
+  final bool? keyboardShortcuts;
   final String spamLevel, phishingLevel; // off | relaxed | normal | strict
   final String briefingTime; // "08:00"
   final String theme; // system | light | dark
@@ -553,6 +588,9 @@ class Settings {
         theme: j['theme'] as String,
         nudges: j['nudges'] as bool?,
         undoSendSeconds: j['undo_send_s'] as int?,
+        swipeLeft: Swipe.fromApi(j['swipe_left']),
+        swipeRight: Swipe.fromApi(j['swipe_right']),
+        keyboardShortcuts: j['keyboard_shortcuts'] as bool?,
       );
 
   /// A server older than spam levels sends only the on/off switch.
@@ -581,6 +619,9 @@ class Settings {
         'theme': theme,
         'nudges': ?nudges,
         'undo_send_s': ?undoSendSeconds,
+        'swipe_left': ?swipeLeft?.apiName,
+        'swipe_right': ?swipeRight?.apiName,
+        'keyboard_shortcuts': ?keyboardShortcuts,
       };
 }
 

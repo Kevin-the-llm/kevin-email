@@ -15,6 +15,7 @@ import 'links.dart';
 import 'look.dart';
 import 'message_body.dart';
 import 'report.dart';
+import 'shortcuts.dart';
 import 'thread_moves.dart' as moves;
 import 'unwanted.dart';
 import 'widgets.dart';
@@ -266,12 +267,85 @@ class ThreadViewState extends State<ThreadView> {
     return () => moves.putBack(api, threadId, thread.labels, snoozedUntil: thread.snoozedUntil);
   }
 
+  /// The keys that work on the open thread. They do what its buttons do.
+  KeyActions get keys {
+    final t = _thread;
+    if (t == null || widget.inTrash) return const {};
+    final canReport = moves.newestReceived(t) != null && !moves.hasAnyLabel(t.labels, const {'kevin/spam'});
+    return {
+      if (!_isArchived(t)) 'e': _archive,
+      '#': _delete,
+      'U': _markUnread,
+      if (canReport) '!': () => _report('spam', 'Reported as spam'),
+      // The warning about phishing has no other buttons.
+      if (!_phishing(t)) ...{
+        's': _star,
+        if (_canMute(t)) 'm': t.muted! ? _unmute : _mute,
+        if (_canSnooze(t)) 'b': _snooze,
+        if (_labels != null) 'l': _changeLabels,
+        if (_canMove(t)) 'v': _moveToLabel,
+        if (t.canMakeTask) 'T': _makeTask,
+        'r': () => _answerByKey(t.messages.last, AnswerKind.reply),
+        'a': () => _answerByKey(t.messages.last, AnswerKind.replyAll),
+        'f': () => _answerByKey(t.messages.last, AnswerKind.forward),
+      },
+    };
+  }
+
+  void _answerByKey(Message message, AnswerKind kind) {
+    _answer(message, kind);
+    if (kind != AnswerKind.forward) _inlineKey.currentState?.focusBody();
+  }
+
+  Future<void> _archive() => _act('archive', 'Archived', undo: _backToHere());
+
+  Future<void> _markUnread() => _act('unread', 'Marked unread');
+
+  Future<void> _star() async {
+    final isStarred = _thread!.messages.last.starred;
+    await guarded(context, () => widget.api.act(widget.threadId, isStarred ? 'unstar' : 'star'));
+    _load();
+  }
+
   Future<void> _delete() => _act('trash', 'Deleted', undo: _backToHere());
 
   Future<void> _snooze() async {
     final until = await askSnooze(context);
     if (until == null || !mounted) return;
     await _act('snooze', 'Snoozed until ${laterTime(until)}', until: until, undo: _backToHere());
+  }
+
+  Future<void> _mute() {
+    final api = widget.api;
+    final threadId = widget.threadId;
+    final thread = _thread!;
+    return _act(
+      'mute',
+      'Muted',
+      undo: () => moves.undoMute(api, threadId, thread.labels, snoozedUntil: thread.snoozedUntil),
+    );
+  }
+
+  /// The thread stays open: unmuting does not move it.
+  Future<void> _unmute() async {
+    final done = await guarded(context, () => widget.api.act(widget.threadId, 'unmute'));
+    if (done == null || !mounted) return;
+    say(context, 'Unmuted');
+    _load();
+  }
+
+  Future<void> _moveToLabel() async {
+    final name = await askMove(context, _labels!);
+    if (name == null || !mounted) return;
+    final api = widget.api;
+    final threadId = widget.threadId;
+    final thread = _thread!;
+    await _act(
+      'move',
+      'Moved to $name',
+      label: name,
+      undo: () => moves.undoMove(api, threadId, name, thread.labels, snoozedUntil: thread.snoozedUntil),
+    );
   }
 
   Future<void> _report(String verdict, String done) async {
@@ -383,6 +457,8 @@ class ThreadViewState extends State<ThreadView> {
       ),
       if (t.snoozedUntil != null)
         Padding(padding: EdgeInsets.fromLTRB(widget.wide ? 0 : 16, 0, 16, 8), child: SnoozedNote(t.snoozedUntil!)),
+      if (t.muted ?? false)
+        Padding(padding: EdgeInsets.fromLTRB(widget.wide ? 0 : 16, 0, 16, 8), child: const MutedNote()),
       if (sender != null && sender.senderBlocked)
         Padding(
           padding: EdgeInsets.fromLTRB(widget.wide ? 0 : 16, 0, 16, 8),
@@ -524,7 +600,7 @@ class ThreadViewState extends State<ThreadView> {
     return IconButton(
       tooltip: 'Archive',
       icon: const Icon(Icons.archive_outlined),
-      onPressed: () => _act('archive', 'Archived', undo: _backToHere()),
+      onPressed: _archive,
     );
   }
 
@@ -562,15 +638,12 @@ class ThreadViewState extends State<ThreadView> {
     IconButton(
       tooltip: 'Mark unread',
       icon: const Icon(Icons.mark_email_unread_outlined),
-      onPressed: () => _act('unread', 'Marked unread'),
+      onPressed: _markUnread,
     ),
     IconButton(
       tooltip: last.starred ? 'Unstar' : 'Star',
       icon: Icon(last.starred ? Icons.star_rounded : Icons.star_outline_rounded),
-      onPressed: () async {
-        await guarded(context, () => widget.api.act(widget.threadId, last.starred ? 'unstar' : 'star'));
-        _load();
-      },
+      onPressed: _star,
     ),
     if (t.canMakeTask)
       IconButton(
@@ -590,10 +663,18 @@ class ThreadViewState extends State<ThreadView> {
       if (_canSnooze(t))
         PopupMenuItem(value: _snooze, child: Text(t.snoozedUntil == null ? 'Snooze' : 'Change snooze time')),
       if (_labels != null) PopupMenuItem(value: _changeLabels, child: const Text('Labels')),
+      if (_canMove(t)) PopupMenuItem(value: _moveToLabel, child: const Text('Move to')),
+      if (_canMute(t))
+        PopupMenuItem(value: t.muted! ? _unmute : _mute, child: Text(t.muted! ? 'Unmute' : 'Mute')),
       ..._reportItems(t),
       ?_blockItem(t),
     ],
   );
+
+  /// Only Gmail accounts have labels to move to.
+  bool _canMove(Thread t) => (_labels?.isNotEmpty ?? false) && _canSnooze(t);
+
+  bool _canMute(Thread t) => t.muted != null && _canSnooze(t);
 
   /// Blocks who wrote the newest received message, or lets them in again.
   PopupMenuItem<VoidCallback>? _blockItem(Thread t) {

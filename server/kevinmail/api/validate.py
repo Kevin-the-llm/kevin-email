@@ -256,7 +256,27 @@ def settings(body, current: Settings) -> Settings:
                     briefing=boolean(b, "briefing"), briefing_time=t,
                     theme=string(b, "theme", allowed=("system", "light", "dark")),
                     nudges=nudges(b, current),
-                    undo_send_s=undo_send_s(b, current))
+                    undo_send_s=undo_send_s(b, current),
+                    swipe_left=swipe(b, "swipe_left", current.swipe_left),
+                    swipe_right=swipe(b, "swipe_right", current.swipe_right),
+                    keyboard_shortcuts=keyboard_shortcuts(b, current))
+
+
+SWIPES = ("archive", "delete", "read_unread", "move", "snooze", "none")
+
+
+def swipe(b: dict, name: str, saved: str) -> str:
+    """What a swipe does. An app older than the choice keeps the saved one."""
+    if name in b:
+        return string(b, name, allowed=SWIPES)
+    return saved
+
+
+def keyboard_shortcuts(b: dict, current: Settings) -> bool:
+    """The shortcuts switch. An app older than it keeps the saved one."""
+    if "keyboard_shortcuts" in b:
+        return boolean(b, "keyboard_shortcuts")
+    return current.keyboard_shortcuts
 
 
 def nudges(b: dict, current: Settings) -> bool:
@@ -297,7 +317,7 @@ def phishing_level(b: dict, current: Settings) -> str:
 
 
 THREAD_ACTIONS = ("archive", "trash", "star", "unstar", "read", "unread",
-                  "move", "add_label", "remove_label", "restore", "snooze")
+                  "move", "add_label", "remove_label", "restore", "snooze", "mute", "unmute")
 # Words with a meaning of their own in Gmail or here. As a label they would
 # file mail as spam, or make a folder that looks like Gmail's own.
 RESERVED_LABELS = ("inbox", "sent", "drafts", "trash", "spam", "starred", "important",

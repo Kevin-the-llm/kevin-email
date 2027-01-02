@@ -52,6 +52,23 @@ class LabelChips extends StatelessWidget {
   }
 }
 
+/// "Muted", in a row or above an open email.
+class MutedNote extends StatelessWidget {
+  const MutedNote({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final color = context.mail.soft;
+    return Row(
+      children: [
+        Icon(Icons.notifications_off_outlined, size: 15, color: color),
+        const SizedBox(width: 4),
+        Text('Muted', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: color)),
+      ],
+    );
+  }
+}
+
 /// Asks which labels some threads get and lose. Gives true for a label to add and
 /// false for one to take off, by name. Null when the person changed nothing.
 Future<Map<String, bool>?> askLabels(
@@ -61,6 +78,24 @@ Future<Map<String, bool>?> askLabels(
 }) => showDialog<Map<String, bool>>(
   context: context,
   builder: (_) => _LabelsDialog(names: names, labelsOfThreads: labelsOfThreads),
+);
+
+/// Asks for the one label that some threads move to. Null when the person chooses none.
+Future<String?> askMove(BuildContext context, List<String> names) => showDialog<String>(
+  context: context,
+  builder: (dialog) => SimpleDialog(
+    title: const Text('Move to'),
+    children: [
+      for (final name in names)
+        SimpleDialogOption(
+          onPressed: () => Navigator.pop(dialog, name),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 8),
+            child: Text(name, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15)),
+          ),
+        ),
+    ],
+  ),
 );
 
 /// Makes the [changes] that [askLabels] gave to one thread.

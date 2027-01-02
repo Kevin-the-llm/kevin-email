@@ -152,7 +152,12 @@ MIGRATIONS = [
                           account_id TEXT NOT NULL, until INTEGER NOT NULL,
                           woke_at INTEGER);
     """,
-    # 9 -> 10: blocked senders, lists the person left, and which messages are
+    # 9 -> 10: threads whose new answers skip the inbox (mutes.py).
+    """
+    CREATE TABLE mutes (thread_id TEXT PRIMARY KEY, owner_id TEXT NOT NULL,
+                        account_id TEXT NOT NULL);
+    """,
+    # 10 -> 11: blocked senders, lists the person left, and which messages are
     # list mail (NULL in mail from before, see note_list_mail).
     """
     CREATE TABLE blocked_senders (owner_id TEXT NOT NULL, ckey TEXT NOT NULL,

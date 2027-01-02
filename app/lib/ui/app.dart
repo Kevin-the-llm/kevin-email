@@ -6,6 +6,7 @@ import '../data/mail_api.dart';
 import '../data/models.dart';
 import '../data/server_cas.dart';
 import 'compose.dart';
+import 'current_settings.dart';
 import 'debug_log.dart';
 import 'inbox.dart';
 import 'labels.dart';
@@ -79,6 +80,7 @@ class MailApp extends StatefulWidget {
 
 class _MailAppState extends State<MailApp> {
   ThemeMode _mode = ThemeMode.system;
+  Settings? _settings;
   final _navigator = GlobalKey<NavigatorState>();
   late bool _signedIn = widget.signedIn;
 
@@ -115,13 +117,14 @@ class _MailAppState extends State<MailApp> {
 
   void _applySettings(Settings s) {
     if (!mounted) return;
-    setState(
-      () => _mode = switch (s.theme) {
+    setState(() {
+      _settings = s;
+      _mode = switch (s.theme) {
         'light' => ThemeMode.light,
         'dark' => ThemeMode.dark,
         _ => ThemeMode.system,
-      },
-    );
+      };
+    });
   }
 
   Future<void> _signIn(String address, String user, String password) async {
@@ -147,7 +150,7 @@ class _MailAppState extends State<MailApp> {
         _navigator.currentState?.popUntil((r) => r.isFirst);
         setState(() => _signedIn = false);
       },
-      child: child!,
+      child: CurrentSettings(settings: _settings, child: child!),
     ),
     home: _firstScreen(),
   );

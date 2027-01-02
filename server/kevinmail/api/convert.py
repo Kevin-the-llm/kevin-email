@@ -85,6 +85,7 @@ def summary(s: ThreadSummary) -> dict:
         out["recipients"] = [address(a) for a in s.recipients]
     if s.snoozed_until is not None:
         out["snoozed_until"] = when(s.snoozed_until)
+    out["muted"] = s.muted
     return out
 
 
@@ -145,7 +146,7 @@ def message(m: Message, km: KevinMark,
 def thread(t: Thread, marks: dict[str, KevinMark], kevin_summary: dict | None,
            authserv_ids: frozenset[str] = DEFAULT_AUTHSERV,
            show_images: dict[str, bool] | None = None, can_make_task: bool = False,
-           snoozed_until: dt.datetime | None = None,
+           snoozed_until: dt.datetime | None = None, muted: bool = False,
            from_blocked: frozenset[str] = frozenset()) -> dict:
     """show_images says, by message id, which messages load their remote
     pictures without asking. from_blocked has the ids of messages from a
@@ -164,6 +165,7 @@ def thread(t: Thread, marks: dict[str, KevinMark], kevin_summary: dict | None,
         out["summary"] = kevin_summary
     if snoozed_until is not None:
         out["snoozed_until"] = when(snoozed_until)
+    out["muted"] = muted
     return out
 
 
@@ -214,7 +216,9 @@ def settings(s: Settings) -> dict:
             "phishing_level": s.phishing_level,
             "briefing": s.briefing,
             "briefing_time": s.briefing_time, "theme": s.theme,
-            "nudges": s.nudges, "undo_send_s": s.undo_send_s}
+            "nudges": s.nudges, "undo_send_s": s.undo_send_s,
+            "swipe_left": s.swipe_left, "swipe_right": s.swipe_right,
+            "keyboard_shortcuts": s.keyboard_shortcuts}
 
 
 def outbox_mail(mail: OutboxMail, now: dt.datetime) -> dict:

@@ -1640,6 +1640,9 @@ components:
           type: string
           format: date-time
           description: Only while the thread is snoozed. It comes back then.
+        muted:
+          type: boolean
+          description: New answers skip the inbox. Servers that can't mute leave it out.
 
     ThreadPage:
       type: object
@@ -1734,6 +1737,7 @@ components:
           type: boolean
           description: Whether this home server has Kevin Tasks. Older servers leave it out.
         snoozed_until: {type: string, format: date-time, description: Only while it is snoozed.}
+        muted: {type: boolean, description: New answers skip the inbox. Servers that can't mute leave it out.}
         summary:
           $ref: "#/components/schemas/KevinSummary"
         # summary: the last summary made for this thread, if still current.
@@ -1754,14 +1758,16 @@ components:
       properties:
         action:
           type: string
-          enum: [archive, trash, star, unstar, read, unread, move, add_label, remove_label, restore, snooze]
+          enum: [archive, trash, star, unstar, read, unread, move, add_label, remove_label, restore, snooze, mute, unmute]
           description: >
             restore takes the thread's messages out of Trash, to the inbox. The
             other actions leave trashed messages alone while the thread has
             messages outside Trash. add_label makes the label if it is new.
             snooze archives the thread, and brings it back to the top of the
-            inbox, unread, at until. archive, trash, move and restore end a
-            snooze.
+            inbox, unread, at until. archive, trash, move, restore and mute end
+            a snooze. mute archives the thread, and its new answers skip the
+            inbox, unless one is only to the person or brings them into the
+            conversation. unmute ends that, and leaves the thread where it is.
         label: {type: string, description: "For move, add_label and remove_label. A Folder id."}
         until: {type: string, format: date-time, description: "For snooze. At most a year ahead."}
 
@@ -2130,6 +2136,22 @@ components:
             For how many seconds a sent message can be taken back. Always
             sent by the server; older servers leave it out. An app that leaves
             it out keeps the saved value.
+        swipe_left: {$ref: "#/components/schemas/Swipe"}
+        swipe_right: {$ref: "#/components/schemas/Swipe"}
+        keyboard_shortcuts:
+          type: boolean
+          description: >
+            Whether keys like e and j work on a wide screen. Always sent by the
+            server; older servers leave it out. An app that leaves it out keeps
+            the saved value.
+
+    Swipe:
+      type: string
+      enum: [archive, delete, read_unread, move, snooze, none]
+      description: >
+        What a swipe over an email in a list does. Always sent by the server;
+        older servers leave it out. An app that leaves it out keeps the saved
+        value.
 
     Event:
       type: object
