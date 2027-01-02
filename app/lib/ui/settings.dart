@@ -8,6 +8,7 @@ import '../platform/google_sign_in.dart';
 import 'debug_log.dart';
 import 'look.dart';
 import 'sign_in.dart';
+import 'swipes.dart';
 import 'widgets.dart';
 
 /// How the person signs out, on this device or on the whole phone.
@@ -49,8 +50,19 @@ class SettingsScreen extends StatelessWidget {
 }
 
 class SettingsView extends StatefulWidget {
-  const SettingsView({super.key, required this.api, this.onSettings, this.onBack, this.onlyNeedsYou, this.onSignOut});
+  const SettingsView({
+    super.key,
+    required this.api,
+    this.onSettings,
+    this.onBack,
+    this.onlyNeedsYou,
+    this.onSignOut,
+    this.hasShortcuts = false,
+  });
   final MailApi api;
+
+  /// This layout has keyboard shortcuts.
+  final bool hasShortcuts;
   final ValueNotifier<bool>? onlyNeedsYou;
   final ValueChanged<Settings>? onSettings;
   final VoidCallback? onBack;
@@ -175,6 +187,9 @@ class _SettingsViewState extends State<SettingsView> {
     String? theme,
     bool? nudges,
     int? undoSendSeconds,
+    Swipe? swipeLeft,
+    Swipe? swipeRight,
+    bool? keyboardShortcuts,
   }) {
     final s = _s!;
     return Settings(
@@ -186,6 +201,9 @@ class _SettingsViewState extends State<SettingsView> {
       theme: theme ?? s.theme,
       nudges: nudges ?? s.nudges,
       undoSendSeconds: undoSendSeconds ?? s.undoSendSeconds,
+      swipeLeft: swipeLeft ?? s.swipeLeft,
+      swipeRight: swipeRight ?? s.swipeRight,
+      keyboardShortcuts: keyboardShortcuts ?? s.keyboardShortcuts,
     );
   }
 
@@ -397,6 +415,24 @@ class _SettingsViewState extends State<SettingsView> {
                       const SectionTitle('Sending'),
                       _group([_undoSendRow(s.undoSendSeconds!)]),
                     ],
+                    if (s.swipeLeft != null && s.swipeRight != null) ...[
+                      const SectionTitle('Mail swipe actions'),
+                      _group([
+                        _swipeRow('Right swipe', s.swipeRight!, (choice) => _save(_with(swipeRight: choice))),
+                        _swipeRow('Left swipe', s.swipeLeft!, (choice) => _save(_with(swipeLeft: choice))),
+                      ]),
+                    ],
+                    if (widget.hasShortcuts && s.keyboardShortcuts != null) ...[
+                      const SectionTitle('Keyboard'),
+                      _group([
+                        _switch(
+                          'Keyboard shortcuts',
+                          "The same keys as in Gmail. Press ? to see them.",
+                          s.keyboardShortcuts!,
+                          (isOn) => _save(_with(keyboardShortcuts: isOn)),
+                        ),
+                      ]),
+                    ],
                     const SectionTitle('Security and app'),
                     _group([
                       _connectionRow(),
@@ -548,6 +584,18 @@ class _SettingsViewState extends State<SettingsView> {
         for (final choice in undoSendChoices) DropdownMenuItem(value: choice, child: Text('$choice seconds')),
       ],
       onChanged: (choice) => _save(_with(undoSendSeconds: choice)),
+    ),
+  );
+
+  Widget _swipeRow(String title, Swipe chosen, ValueChanged<Swipe> onChanged) => _row(
+    title: title,
+    trailing: DropdownButton<Swipe>(
+      value: chosen,
+      underline: const SizedBox.shrink(),
+      items: [
+        for (final swipe in Swipe.values) DropdownMenuItem(value: swipe, child: Text(swipeName(swipe))),
+      ],
+      onChanged: (choice) => onChanged(choice!),
     ),
   );
 

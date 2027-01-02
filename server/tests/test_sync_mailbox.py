@@ -77,12 +77,15 @@ class Harness(unittest.TestCase):
         self.acc = dc.replace(fake_account(), imap_host="127.0.0.1", imap_port=self.srv.port)
         if not self.GMAIL:
             self.acc = dc.replace(self.acc, kind="imap")
-        self.store = FakeStore()
+        self.store = self.make_store()
         self.store.add_account(self.acc, "app-password")
         self.bus = FakeEventBus()
         self.mb = ImapMailbox(self.store, provider_for=lambda k: self.prov, bus=self.bus)
         self.loop = AccountSync(self.acc.id, self.store, provider_for=lambda k: self.prov,
                                 metrics=Metrics(), guard=self.guard, renew=0, debounce=0)
+
+    def make_store(self):
+        return FakeStore()
 
     def tearDown(self):
         self.mb.close()
