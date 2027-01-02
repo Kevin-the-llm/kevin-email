@@ -14,7 +14,7 @@ sys.path[:0] = [os.path.dirname(HERE), HERE]
 
 from imapd_for_tests import ImapServer, fixture, fixtures  # noqa: E402
 from kevinmail.fakes import FakeEventBus, FakeProvider, FakeStore, fake_account  # noqa: E402
-from kevinmail.models import AccountStatus  # noqa: E402
+from kevinmail.models import AccountStatus, KevinMark, Verdict  # noqa: E402
 from kevinmail.providers.guard import LoginGuard  # noqa: E402
 from kevinmail.providers.imap import ImapProvider  # noqa: E402
 from kevinmail.sync import loop as L  # noqa: E402
@@ -198,6 +198,36 @@ class Changes(Harness):
         self.assertIn(message.message_id_header.encode(), kept.data)
         removed = [e for _, e in self.bus.events if e.type == "thread.removed"]
         self.assertEqual(len(removed), 1)
+
+    def move_to_trash(self, message):
+        """Delete a message as Gmail on the web does."""
+        self.srv.expunge(message)
+        self.srv.deliver(message.data, box="[Gmail]/Trash", labels=[], thrid=message.thrid)
+
+    def test_mail_deleted_elsewhere_goes_to_trash_with_its_mark(self):
+        clock = [1_000_000.0]
+        self.loop.now = lambda: clock[0]
+        deleted = self.srv.deliver(new_mail(1))
+        self.loop.step()
+        [message_id] = self.store._messages
+        self.store.set_mark(message_id, KevinMark(Verdict.SPAM))
+        self.bus.events.clear()
+        self.move_to_trash(deleted)
+        clock[0] += L.EXPUNGE_CHECK
+        self.loop.step()
+        self.assertEqual(self.store._where[message_id][0], "[Gmail]/Trash")
+        self.assertEqual(self.store.message("u_alex", message_id).labels, ["trash"])
+        self.assertEqual(self.store.mark(message_id).verdict, Verdict.SPAM)
+        self.assertEqual([e.type for _, e in self.bus.events], ["thread.updated"])
+
+    def test_old_trash_comes_in_quietly(self):
+        self.srv.deliver(new_mail(1), box="[Gmail]/Trash", labels=[])
+        self.srv.deliver(new_mail(2), box="[Gmail]/Trash", labels=[], flags={"\\Draft"})
+        self.loop.step()
+        labels = sorted(message.labels for message in self.store._messages.values())
+        self.assertEqual(labels, [["trash"], ["trash", "drafts"]])
+        self.assertEqual(self.hooked, [])
+        self.assertEqual([e for _, e in self.bus.events if e.thread_id], [])
 
     def test_a_message_that_moved_is_not_forgotten(self):
         self.srv.deliver(new_mail(1))

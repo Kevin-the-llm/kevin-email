@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """sync/mailbox.py and compose.py: a person's taps, sending and drafts."""
 import dataclasses as dc
+import datetime as dt
 import email
 import email.policy
 import os
@@ -16,7 +17,7 @@ sys.path[:0] = [os.path.dirname(HERE), HERE]
 from imapd_for_tests import ImapServer, fixture  # noqa: E402
 from kevinmail.fakes import FakeEventBus, FakeStore, fake_account  # noqa: E402
 from kevinmail.interfaces import LoginFailed, Mailbox, MaybeSent, NotFound  # noqa: E402
-from kevinmail.models import KEVIN_SPAM_LABEL, Address, Outgoing  # noqa: E402
+from kevinmail.models import KEVIN_SPAM_LABEL, Address, Message, Outgoing  # noqa: E402
 from kevinmail.providers import imap  # noqa: E402
 from kevinmail.providers.guard import LoginGuard  # noqa: E402
 from kevinmail.providers.imap import ImapProvider  # noqa: E402
@@ -28,6 +29,30 @@ from kevinmail.sync.mailbox import ImapMailbox  # noqa: E402
 from kevinmail.sync.telemetry import Metrics  # noqa: E402
 
 OWNER = "u_alex"
+MESSAGE = Message(
+    id="m1", thread_id="t1", account_id="a1", message_id_header="<m1@example.com>",
+    from_=Address("dana@example.com"), to=[], cc=[],
+    date=dt.datetime(2026, 12, 5, tzinfo=dt.timezone.utc), subject="Lunch", body_text="Noon?")
+
+
+class PartlyInTrash(unittest.TestCase):
+    """Which messages of a thread an action touches."""
+
+    def message(self, *labels):
+        return dc.replace(MESSAGE, labels=list(labels))
+
+    def test_trashed_messages_are_left_alone(self):
+        live, gone = self.message("inbox"), self.message("trash")
+        old_draft = self.message("trash", "drafts")
+        messages = [gone, live, old_draft]
+        self.assertEqual(mailbox._touched_by("archive", messages), [live])
+        self.assertEqual(mailbox._touched_by("trash", messages), [live])
+        self.assertEqual(mailbox._touched_by("restore", messages), [gone])
+
+    def test_undo_finds_a_thread_that_is_all_in_trash(self):
+        gone, old_draft = self.message("trash"), self.message("trash", "drafts")
+        self.assertEqual(mailbox._touched_by("move", [gone, old_draft]), [gone])
+        self.assertEqual(mailbox._touched_by("trash", [gone]), [])
 
 
 class RecordingProvider(ImapProvider):
@@ -124,6 +149,32 @@ class GmailActions(Harness):
         self.assertEqual(len(self.srv.boxes["[Gmail]/Trash"].msgs), 1)
         self.assertEqual(s.labels, ["trash"])
         self.assertEqual(self.bus.events[-1][1].type, "thread.removed")
+
+    def test_undo_takes_mail_out_of_trash(self):
+        self.mb.apply(OWNER, self.tid, "trash")
+        s = self.mb.apply(OWNER, self.tid, "move", "INBOX")
+        self.assertEqual(s.labels, ["inbox"])
+        self.assertEqual(self.srv.boxes["[Gmail]/Trash"].msgs, [])
+        self.assertEqual(len(self.srv.boxes["INBOX"].msgs), 1)
+
+    def test_archived_mail_goes_back_to_the_archive(self):
+        self.mb.apply(OWNER, self.tid, "trash")
+        s = self.mb.apply(OWNER, self.tid, "archive")
+        self.assertEqual(s.labels, [])
+        self.assertEqual(len(self.srv.boxes["[Gmail]/All Mail"].msgs), 1)
+
+    def test_restore_leaves_old_drafts_in_trash(self):
+        draft_id = self.mb.save_draft(OWNER, Outgoing(self.acc.id, [], "s", "first"))
+        self.mb.delete_draft(OWNER, draft_id)
+        self.assertFalse(self.mb.owns_draft(OWNER, draft_id))
+        draft_thread = self.store.message(OWNER, draft_id).thread_id
+        self.mb.apply(OWNER, draft_thread, "restore")
+        self.assertEqual(self.store.message(OWNER, draft_id).labels, ["trash", "drafts"])
+
+    def test_a_new_label_is_listed_at_once(self):
+        self.mb.apply(OWNER, self.tid, "add_label", "Trips")
+        names = [folder.name for folder in self.store.folders(OWNER, self.acc.id)]
+        self.assertIn("Trips", names)
 
     def test_one_login_for_many_taps(self):
         for action in ("read", "unread", "star", "unstar", "archive"):

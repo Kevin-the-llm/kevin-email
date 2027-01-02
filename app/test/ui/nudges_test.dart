@@ -26,7 +26,7 @@ class _WithNudge extends FakeMailApi {
   Message? answer;
 
   @override
-  Future<Thread> thread(String threadId) async {
+  Future<Thread> thread(String threadId, {bool trash = false}) async {
     if (threadId != 't_fence') return super.thread(threadId);
     final question = _message('m_sent', from: FakeMailApi.me_, to: FakeMailApi.sam, labels: const ['sent']);
     return Thread(

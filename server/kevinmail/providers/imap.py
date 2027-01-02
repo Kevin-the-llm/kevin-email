@@ -75,8 +75,8 @@ NAME_ROLES = {"sent": "sent", "sent items": "sent", "sent messages": "sent",
               "trash": "trash", "deleted items": "trash", "deleted messages": "trash",
               "junk": "spam", "spam": "spam", "junk e-mail": "spam",
               "archive": "archive", "archives": "archive", "all mail": "archive"}
-# The roles a non-Gmail account syncs (Gmail syncs All Mail only).
-SYNC_ROLES = ("inbox", "sent", "drafts", "archive", "kevin_spam")
+# The roles a non-Gmail account syncs, Trash last (Gmail syncs All Mail and Trash).
+SYNC_ROLES = ("inbox", "sent", "drafts", "archive", "kevin_spam", "trash")
 
 
 # ---- modified UTF-7 (RFC 3501 5.1.3), for folder and label names ----------
@@ -432,13 +432,16 @@ class ImapSession:
         return None
 
     def sync_folders(self) -> list[Folder]:
-        """What the sync loop reads: All Mail for Gmail, else the main roles."""
+        """What the sync loop reads: All Mail and Trash for Gmail, else the main
+        roles. Trash comes last, so a first sync brings the mail that counts."""
         folders = self._folders if self._folders is not None else self.list_folders()
         if self.gmail:
             # All Mail; an account that hides it from IMAP falls back to INBOX.
-            return [f for f in folders if f.role == "archive"][:1] or \
+            all_mail = [f for f in folders if f.role == "archive"][:1] or \
                 [f for f in folders if f.role == "inbox"][:1]
-        return [f for f in folders if f.role in SYNC_ROLES]
+            return all_mail + [f for f in folders if f.role == "trash"][:1]
+        synced = [f for f in folders if f.role in SYNC_ROLES]
+        return sorted(synced, key=lambda f: f.role == "trash")
 
     def fetch_since(self, folder: Folder, state: SyncState | None,
                     limit: int | None = None) -> Iterator[RawMessage]:

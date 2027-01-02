@@ -237,7 +237,7 @@ class FakeMailApi implements MailApi {
   bool _inView(ThreadSummary t, MailView view) {
     final spam = t.labels.contains('Kevin/Spam');
     final trash = t.labels.contains('TRASH');
-    if (trash) return false;
+    if (trash) return view == MailView.trash;
     return switch (view) {
       MailView.forYou => t.labels.contains('INBOX'),
       MailView.inbox => t.labels.contains('INBOX'),
@@ -248,6 +248,7 @@ class FakeMailApi implements MailApi {
       MailView.sent => t.labels.contains('SENT'),
       MailView.drafts => t.labels.contains('DRAFT'),
       MailView.kevinSpam => spam,
+      MailView.trash => false,
     };
   }
 
@@ -288,7 +289,7 @@ class FakeMailApi implements MailApi {
   ];
 
   @override
-  Future<Thread> thread(String threadId) async {
+  Future<Thread> thread(String threadId, {bool trash = false}) async {
     _check();
     final s = _threads[threadId];
     if (s == null) throw StateError('no thread $threadId');
@@ -421,8 +422,9 @@ class FakeMailApi implements MailApi {
     }
     final labels = [...t.labels];
     final next = switch (action) {
-      'archive' => _copy(t, labels: labels..remove('INBOX')),
+      'archive' => _copy(t, labels: labels..removeWhere(const {'INBOX', 'TRASH'}.contains)),
       'trash' => _copy(t, labels: [...labels.where((l) => l != 'INBOX'), 'TRASH']),
+      'restore' => _copy(t, labels: [...labels.where((l) => l != 'TRASH'), 'INBOX']),
       'star' => _copy(t, starred: true),
       'unstar' => _copy(t, starred: false),
       'read' => _copy(t, unread: false),

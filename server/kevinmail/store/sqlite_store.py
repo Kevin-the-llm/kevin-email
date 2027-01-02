@@ -53,7 +53,7 @@ _OUT_OF_OUTBOX = (OutboxState.SENT, OutboxState.CANCELLED)
 _NOT_IN_CONVERSATION = schema.DEAD | schema.DRAFTS
 
 VIEWS = ("for_you", "inbox", "archived", "all", "unread", "starred", "sent", "drafts",
-         "kevin_spam", "folder")
+         "kevin_spam", "trash", "folder")
 MIN_SQLITE = (3, 43, 0)      # FTS5 contentless_delete
 
 _SEVERITY = {Verdict.PHISHING: 2, Verdict.SPAM: 1}
@@ -625,14 +625,16 @@ class SqliteStore:
             self._refresh_thread(db, row["thread_id"])
 
     def _refresh_thread(self, db, thread_id: str) -> None:
-        """Recompute a thread's row (counts, flags, roles, sealed summary)."""
+        """Recompute a thread's row (counts, flags, roles, sealed summary). Trashed
+        messages only show in it when nothing else is left."""
         rows = db.execute("SELECT * FROM messages WHERE thread_id=? ORDER BY date, rowid",
                           (thread_id,)).fetchall()
         if not rows:
             db.execute("DELETE FROM threads WHERE id=?", (thread_id,))
             db.execute("DELETE FROM triage WHERE thread_id=?", (thread_id,))
             return
-        last = rows[-1]
+        shown = [row for row in rows if not row["roles"] & schema.TRASH] or rows
+        last = shown[-1]
         owner_id = last["owner_id"]
         alive = []
         for row in rows:
@@ -643,12 +645,12 @@ class SqliteStore:
         rank = _UNTRIAGED_RANK
         if triage:
             rank = _PRIORITY_RANK.get(triage["priority"], _UNTRIAGED_RANK)
-        summary = self._thread_summary_data(rows)
+        summary = self._thread_summary_data(shown)
         sealed_summary = self._seal(summary, "threads:%s:%s:summary" % (owner_id, thread_id))
         db.execute("INSERT OR REPLACE INTO threads VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)", (
-            thread_id, owner_id, last["account_id"], last["date"], len(rows), len(alive),
+            thread_id, owner_id, last["account_id"], last["date"], len(shown), len(alive),
             _all_roles(rows), _all_roles(alive),
-            _any_unread(rows), _any_starred(rows), _any_attachment(rows),
+            _any_unread(shown), _any_starred(shown), _any_attachment(shown),
             _any_unread(alive), _any_starred(alive),
             rank, sealed_summary))
 
@@ -835,6 +837,8 @@ class SqliteStore:
             return "t.roles_alive & %d" % schema.DRAFTS, []
         if view == "kevin_spam":
             return "t.roles & %d" % schema.KEVIN_SPAM, []
+        if view == "trash":
+            return self._trash_condition()
         if not folder_id:
             raise ValueError("view=folder needs a folder")
         account_ids = [account_id]
@@ -843,9 +847,19 @@ class SqliteStore:
         folder_keys = [self._folder_key(each, folder_id) for each in account_ids] or [""]
         placeholders = ",".join("?" * len(folder_keys))
         condition = ("EXISTS (SELECT 1 FROM messages m WHERE m.thread_id=t.id AND "
-                     "(m.fkey IN (%s) OR m.rowid IN (SELECT mrow FROM msg_labels "
-                     "WHERE lkey=?)))" % placeholders)
+                     "(m.fkey IN (%s) OR (m.roles & %d = 0 AND m.rowid IN "
+                     "(SELECT mrow FROM msg_labels WHERE lkey=?))))"
+                     % (placeholders, schema.TRASH | schema.SPAM))
         return condition, [*folder_keys, self._label_key(owner_id, folder_id)]
+
+    @staticmethod
+    def _trash_condition():
+        """Every saved change of a draft leaves its old version in Trash.
+        Those are not mail that the person deleted."""
+        condition = ("t.roles & %d AND EXISTS (SELECT 1 FROM messages m WHERE m.thread_id=t.id "
+                     "AND m.roles & %d AND m.roles & %d = 0)"
+                     % (schema.TRASH, schema.TRASH, schema.DRAFTS))
+        return condition, []
 
     @staticmethod
     def _archived_condition():

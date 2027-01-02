@@ -538,7 +538,7 @@ class Api(http.server.BaseHTTPRequestHandler):
 
     def h_thread(self, threadId):
         store = self.parts.store
-        t = store.thread(self.owner.id, threadId)
+        t = self._shown_thread(threadId, trash=self._q("trash") == "true")
         marks = {m.id: store.mark(m.id) for m in t.messages}
         show_images = {}
         for m in t.messages:
@@ -546,6 +546,24 @@ class Api(http.server.BaseHTTPRequestHandler):
         self._json(200, convert.thread(t, marks, self._cached_summary(threadId, len(t.messages)),
                                        self.parts.authserv_ids, show_images,
                                        can_make_task=self.parts.kevin_tasks is not None))
+
+    def _shown_thread(self, thread_id: str, trash: bool = False):
+        """The thread without what was deleted from it, or only that part.
+        A thread without the wanted part comes whole."""
+        thread = self.parts.store.thread(self.owner.id, thread_id)
+        wanted = []
+        for message in thread.messages:
+            words = [label.casefold() for label in message.labels]
+            is_old_draft = "trash" in words and "drafts" in words
+            if ("trash" in words) == trash and not is_old_draft:
+                wanted.append(message)
+        if not wanted:
+            return thread
+        labels = set()
+        for message in wanted:
+            labels.update(message.labels)
+        return dc.replace(thread, subject=wanted[-1].subject, labels=sorted(labels),
+                                   messages=wanted)
 
     def h_thread_of_message(self, messageId):
         message = self.parts.store.message(self.owner.id, messageId)      # 404 if not theirs
@@ -1004,7 +1022,7 @@ class Api(http.server.BaseHTTPRequestHandler):
     def _thread_from_body(self):
         body = validate.obj(self._read_json())
         tid = validate.string(body, "thread_id", max_len=200)
-        return self.parts.store.thread(self.owner.id, tid)
+        return self._shown_thread(tid)
 
     def h_kevin_summary(self):
         t = self._thread_from_body()

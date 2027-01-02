@@ -40,6 +40,14 @@ void main() {
     expect(s.headers['Authorization'], 'Bearer t1');
   });
 
+  test('Trash: what was deleted from a thread, and an older server', () async {
+    http.on('/v1/threads/t1', (_) => HomeResponse(200, example('Thread')));
+    await api.thread('t1', trash: true);
+    expect(mail().single.url.queryParameters, {'trash': 'true'});
+    http.on('/v1/threads', (_) => FakeHomeHttp.json(400, {'error': 'view must be one of'}));
+    await expectLater(api.threads(MailView.trash), throwsA(isA<NotBuiltYet>()));
+  });
+
   test("Google's client id: from home, none set up, and an older server", () async {
     http.on('/v1/google/sign-in', (_) => FakeHomeHttp.json(200, {'client_id': 'home-client'}));
     expect(await api.googleClientId(), 'home-client');

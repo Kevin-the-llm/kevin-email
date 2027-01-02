@@ -558,6 +558,25 @@ class ViewsTest(Base):
         self.assertIn(spam.thread_id, ids("for_you"))
         self.assertEqual(ids("kevin_spam"), [])
 
+    def test_trash(self):
+        self.add(make("lunch", "a", "w1@example.com", date=self.day(1)))
+        answer = self.add(make("lunch", "b", "w2@example.com", date=self.day(2),
+                               irt="w1@example.com"))
+        gone = self.add(make("sale", "c", "w3@example.com", date=self.day(3)), labels=["Cabin"])
+        draft = self.add(make("later", "d", "w4@example.com", date=self.day(4)))
+        self.store.set_flags("a_j", answer.id, labels=["trash"])
+        self.store.set_flags("a_j", gone.id, labels=["trash", "Cabin"])
+        self.store.set_flags("a_j", draft.id, labels=["trash", "drafts"])
+
+        def threads(view, **kw):
+            return {t.id: t for t in self.store.threads(ALEX, view, **kw).items}
+
+        self.assertEqual(set(threads("trash")), {answer.thread_id, gone.thread_id})
+        self.assertEqual(threads("folder", folder_id="Cabin"), {})
+        # The list shows a thread without what was deleted from it.
+        lunch = threads("all")[answer.thread_id]
+        self.assertEqual((lunch.message_count, lunch.snippet, lunch.labels), (1, "a", []))
+
     def test_sent_and_drafts_say_who_the_mail_goes_to(self):
         self.add(make("dinner", "a", "r1@example.com", date=self.day(1)))
         self.add(make("dinner", "b", "r2@example.com", date=self.day(2), irt="r1@example.com",

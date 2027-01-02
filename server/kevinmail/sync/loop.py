@@ -43,7 +43,7 @@ LOCKED_RECHECK = 60     # how often a refused account looks for a new password
 SAVE_EVERY = 50         # save sync progress this often
 BACKFILL = 5000         # first sync of a folder: the newest this many messages
 SCREEN_BACKFILL_DAYS = 3  # old mail found on the first sync is not sent to Kevin
-SYNC_ROLES = ("inbox", "sent", "drafts", "archive", "kevin_spam")
+SYNC_ROLES = ("inbox", "sent", "drafts", "archive", "kevin_spam", "trash")
 CHANGES_PER_PASS = 500  # flag and label changes brought in per sync pass
 EXPUNGE_CHECK = 10 * 60  # how often each folder is checked for deleted mail
 
@@ -169,7 +169,12 @@ class AccountSync:
         self.store.save_folders(self.account_id, folders)
         for f in folders:
             self.parser.roles[(self.account_id, f.id)] = f.role
-        total = sum(self.sync_folder(f) for f in self._synced_folders(folders))
+        synced = self._synced_folders(folders)
+        total = sum(self.sync_folder(f) for f in synced)
+        # Only after every folder was read: mail that moved (to Trash, say) is
+        # then known at its new place, and keeps Kevin's mark.
+        for folder in synced:
+            self._check_expunged(folder)
         account = self._account()
         if account is not None:
             self._status(account, AccountStatus.CONNECTED,
@@ -184,7 +189,10 @@ class AccountSync:
 
     def _bring_older_mail(self) -> float:
         """Store some older mail when it is time. -> how long to IDLE then."""
-        folders = self._synced_folders(self.session.list_folders())
+        folders = []
+        for folder in self._synced_folders(self.session.list_folders()):
+            if folder.role != "trash":
+                folders.append(folder)
         seconds = self.older_mail.bring_some(self.session, folders)
         if seconds is None:
             return self.renew
@@ -239,7 +247,10 @@ class AccountSync:
             fetched_uids.add(raw.uid)
             count += 1
             self.metrics.inc("kevinmail_sync_messages_total", {"account": self.account_id})
-            if new:
+            if folder.role == "trash":
+                if not new:                          # moved here from a list
+                    self._tell_apps("thread.updated", owner, msg)
+            elif new:
                 self._arrived(owner, msg, backfill=folder.id in self._backfilling)
             if count % SAVE_EVERY == 0:
                 self.store.save_sync_state(SyncState(self.account_id, folder.id, uv, last_uid))
@@ -249,10 +260,13 @@ class AccountSync:
         self._backfilling.discard(folder.id)           # caught up
         if knew_changes:
             self.refresh_changed(folder, fetched_uids)
+        return count
+
+    def _check_expunged(self, folder: Folder) -> None:
+        """Look for deleted mail, if the last look was long enough ago."""
         if self.now() - self._expunge_checked.get(folder.id, 0) >= EXPUNGE_CHECK:
             self.remove_expunged(folder)
             self._expunge_checked[folder.id] = self.now()
-        return count
 
     def _zero_login_counters(self) -> None:
         """Show every login result at 0 from the start (the alerts use increase())."""
@@ -358,6 +372,11 @@ class AccountSync:
                                    thread_id=thread_id, message_id=message_id))
         return True
 
+    def _tell_apps(self, kind: str, owner_id: str, msg: Message) -> None:
+        if self.bus:
+            self.bus.publish(Event(kind, owner_id, account_id=self.account_id,
+                                   thread_id=msg.thread_id, message_id=msg.id))
+
     def _arrived(self, owner_id: str, msg: Message, backfill: bool) -> None:
         # The Date header is the sender's word: a message "from 2099" must not
         # pin the freshness gauge. New mail counts as arriving now.
@@ -366,10 +385,8 @@ class AccountSync:
         key = {"account": self.account_id}
         if ts > self.metrics.get("kevinmail_last_message_seconds", key):
             self.metrics.set("kevinmail_last_message_seconds", key, ts)
-        if self.bus:
-            kind = "thread.updated" if (msg.in_reply_to or msg.references) else "thread.new"
-            self.bus.publish(Event(kind, owner_id, account_id=self.account_id,
-                                   thread_id=msg.thread_id, message_id=msg.id))
+        kind = "thread.updated" if (msg.in_reply_to or msg.references) else "thread.new"
+        self._tell_apps(kind, owner_id, msg)
         if not self.hook or "sent" in msg.labels or "drafts" in msg.labels:
             return
         if backfill and (now - msg.date.timestamp()) > SCREEN_BACKFILL_DAYS * 86400:

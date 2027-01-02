@@ -43,6 +43,7 @@ const _viewNames = {
   MailView.sent: 'sent',
   MailView.drafts: 'drafts',
   MailView.kevinSpam: 'kevin_spam',
+  MailView.trash: 'trash',
 };
 
 String _date(DateTime d) =>
@@ -185,6 +186,10 @@ class HttpMailApi implements MailApi {
       // No next page while away: it would need home.
       final page = ThreadPage.fromJson(_obj(kept));
       return ThreadPage(threads: page.threads);
+    } on MailRefused {
+      // A server from before this view doesn't know its name.
+      if (view == MailView.trash) throw const NotBuiltYet();
+      rethrow;
     }
   }
 
@@ -211,7 +216,10 @@ class HttpMailApi implements MailApi {
   }
 
   @override
-  Future<Thread> thread(String threadId) async {
+  Future<Thread> thread(String threadId, {bool trash = false}) async {
+    if (trash) {
+      return Thread.fromJson(_obj(await _call('GET', '/v1/threads/${_id(threadId)}', query: {'trash': 'true'})));
+    }
     try {
       final body = await _call('GET', '/v1/threads/${_id(threadId)}');
       await cache?.putThread(threadId, body);

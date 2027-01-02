@@ -24,7 +24,6 @@ class WebLayout extends StatefulWidget {
   final ValueNotifier<bool>? onlyNeedsYou;
   final SignOut? onSignOut;
 
-
   @override
   State<WebLayout> createState() => _WebLayoutState();
 }
@@ -35,6 +34,7 @@ class _WebLayoutState extends State<WebLayout> {
   _Right _right = _Right.empty;
   ThreadSummary? _summary;
   String? _threadId;
+  bool _inTrash = false;
   ComposeSeed _seed = const ComposeSeed();
   Me? _me;
   Connection? _conn;
@@ -91,10 +91,11 @@ class _WebLayoutState extends State<WebLayout> {
         return;
       }
     }
-    _open(t.id, t);
+    _open(t.id, t, _view == MailView.trash);
   }
 
-  void _open(String threadId, [ThreadSummary? s]) => _leave(() {
+  void _open(String threadId, [ThreadSummary? s, bool inTrash = false]) => _leave(() {
+    _inTrash = inTrash;
     _threadKey = GlobalKey<ThreadViewState>();
     _threadId = threadId;
     _summary = s;
@@ -206,16 +207,21 @@ class _WebLayoutState extends State<WebLayout> {
                 ),
               ),
             ),
-            for (final v in MailView.values)
-              item(
-                viewName(v),
-                _view == v && !_searching,
-                () => setState(() {
-                  _view = v;
-                  _searching = false;
-                }),
+            Expanded(
+              child: ListView(
+                children: [
+                  for (final v in MailView.values)
+                    item(
+                      viewName(v),
+                      _view == v && !_searching,
+                      () => setState(() {
+                        _view = v;
+                        _searching = false;
+                      }),
+                    ),
+                ],
               ),
-            const Spacer(),
+            ),
             item(
               'Settings',
               _right == _Right.settings,
@@ -328,6 +334,7 @@ class _WebLayoutState extends State<WebLayout> {
           api: widget.api,
           threadId: _threadId!,
           summary: _summary,
+          inTrash: _inTrash,
           wide: true,
           onDone: _closeThread,
           onCompose: _compose,
