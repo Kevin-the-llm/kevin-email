@@ -42,6 +42,7 @@ from ..models import (
     Account, AccountStatus, Address, Briefing, Event, KevinMark, KEVIN_SPAM_LABEL, Outgoing,
     Owner, ProviderKind, ThreadSummary, Verdict,
 )
+from ..mutes import Mutes
 from ..outbox import NOT_IN_DRAFTS, Outbox, TooLate
 from ..snooze import ENDS_SNOOZE, Snoozer
 from ..providers.google import GoogleKey, GoogleSignIn
@@ -549,7 +550,8 @@ class Api(http.server.BaseHTTPRequestHandler):
         self._json(200, convert.thread(t, marks, self._cached_summary(threadId, len(t.messages)),
                                        self.parts.authserv_ids, show_images,
                                        can_make_task=self.parts.kevin_tasks is not None,
-                                       snoozed_until=store.snoozed_until(self.owner.id, threadId)))
+                                       snoozed_until=store.snoozed_until(self.owner.id, threadId),
+                                       muted=store.is_muted(self.owner.id, threadId)))
 
     def _shown_thread(self, thread_id: str, trash: bool = False):
         """The thread without what was deleted from it, or only that part.
@@ -661,6 +663,10 @@ class Api(http.server.BaseHTTPRequestHandler):
         try:
             if action == "snooze":
                 s = self._snooze(threadId, body)
+            elif action == "mute":
+                s = Mutes(self.parts.store, self.parts.mailbox).mute(self.owner.id, threadId)
+            elif action == "unmute":
+                s = Mutes(self.parts.store, self.parts.mailbox).unmute(self.owner.id, threadId)
             else:
                 s = self.parts.mailbox.apply(self.owner.id, threadId, action, label)
         except i.ProviderError as e:

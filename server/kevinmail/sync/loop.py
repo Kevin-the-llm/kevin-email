@@ -30,6 +30,7 @@ from typing import Callable
 from ..interfaces import EventBus, LoginFailed, MailProvider, NewMessageHook, Store
 from ..logjson import hid, log
 from ..models import Account, AccountStatus, Event, Folder, Message, SyncState
+from ..mutes import Mutes
 from ..providers import provider_for as default_provider_for
 from ..providers.guard import GUARD, LoginGuard
 from .older import OlderMail
@@ -70,11 +71,12 @@ class AccountSync:
                  bus: EventBus | None = None, metrics=SINK, guard: LoginGuard = GUARD,
                  renew: int = RENEW, debounce: float = DEBOUNCE, backfill: int = BACKFILL,
                  now: Callable[[], float] = time.time,
-                 has_room: Callable[[], bool] = lambda: True):
+                 has_room: Callable[[], bool] = lambda: True, mutes: Mutes | None = None):
         self.account_id = account_id
         self.store, self.provider_for = store, provider_for
         self.parser = parser or MailParser()
         self.hook, self.bus, self.metrics, self.guard = hook, bus, metrics, guard
+        self.mutes = mutes
         self.renew, self.debounce, self.backfill, self.now = renew, debounce, backfill, now
         self.older_mail = OlderMail(account_id, store, self.parser, has_room=has_room, now=now)
         self._stop = threading.Event()
@@ -385,6 +387,9 @@ class AccountSync:
         key = {"account": self.account_id}
         if ts > self.metrics.get("kevinmail_last_message_seconds", key):
             self.metrics.set("kevinmail_last_message_seconds", key, ts)
+        if self.mutes is not None:
+            # Before the apps hear of it: they ring for what is in the inbox.
+            self.mutes.keep_out(owner_id, msg)
         kind = "thread.updated" if (msg.in_reply_to or msg.references) else "thread.new"
         self._tell_apps(kind, owner_id, msg)
         if not self.hook or "sent" in msg.labels or "drafts" in msg.labels:

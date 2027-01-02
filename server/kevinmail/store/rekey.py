@@ -53,6 +53,7 @@ def rekey(old: SqliteStore, new_path: str, new_keys: Keyring,
         _copy_calendar_queue(old, new, owner_moves)
         _copy_outbox(old, new, owner_moves)
         _copy_snoozes(old, new, owner_moves)
+        _copy_mutes(old, new, owner_moves)
     except BaseException:
         new.close()
         os.remove(new_path)
@@ -168,6 +169,11 @@ def _copy_snoozes(old: SqliteStore, new: SqliteStore, owner_moves: dict) -> None
         new.snooze_thread(owner_id, thread_id, _moment(row["until"]))
         if row["woke_at"] is not None:
             new.wake_thread(owner_id, thread_id, _moment(row["woke_at"]))
+
+
+def _copy_mutes(old: SqliteStore, new: SqliteStore, owner_moves: dict) -> None:
+    for row in old._rows("SELECT * FROM mutes"):
+        new.mute_thread(owner_moves.get(row["owner_id"], row["owner_id"]), row["thread_id"])
 
 
 def _moment(seconds: int) -> dt.datetime:

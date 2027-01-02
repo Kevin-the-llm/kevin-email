@@ -20,7 +20,7 @@ from .models import KEVIN_SPAM_LABEL, Event, Message, ThreadSummary
 
 LONGEST_WAIT_S = 60
 # After one of these the person decided where the thread belongs.
-ENDS_SNOOZE = ("archive", "trash", "move", "restore")
+ENDS_SNOOZE = ("archive", "trash", "move", "restore", "mute")
 _GONE = {"trash", "spam", KEVIN_SPAM_LABEL.casefold()}
 
 

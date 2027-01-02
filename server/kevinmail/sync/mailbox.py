@@ -58,7 +58,8 @@ def summary_of(store: Store, owner_id: str, thread_id: str) -> ThreadSummary:
         unread=any(not m.seen for m in ms), starred=any(m.starred for m in ms),
         has_attachment=any(m.attachments for m in ms), message_count=len(ms),
         labels=sorted({lab for m in ms for lab in m.labels}),
-        kevin=_mark(store, last.id), snoozed_until=store.snoozed_until(owner_id, thread_id))
+        kevin=_mark(store, last.id), snoozed_until=store.snoozed_until(owner_id, thread_id),
+        muted=store.is_muted(owner_id, thread_id))
 
 
 def _mark(store: Store, message_id: str) -> KevinMark:
