@@ -406,6 +406,7 @@ class InboxListState extends State<InboxList> {
         await changeLabels(widget.api, thread.id, changes);
         return true;
       },
+      undo: (thread) => changeLabels(widget.api, thread.id, reverseOf(changes, thread.labels)),
     );
     widget.onLabelsChanged?.call();
   }

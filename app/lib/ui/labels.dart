@@ -70,6 +70,17 @@ Future<void> changeLabels(MailApi api, String threadId, Map<String, bool> change
   }
 }
 
+/// What takes [changes] back on a thread that had the labels [before]. A label
+/// that it had already stays on.
+Map<String, bool> reverseOf(Map<String, bool> changes, List<String> before) {
+  final reverse = <String, bool>{};
+  for (final change in changes.entries) {
+    final hadLabel = before.contains(change.key);
+    if (hadLabel != change.value) reverse[change.key] = hadLabel;
+  }
+  return reverse;
+}
+
 class _LabelsDialog extends StatefulWidget {
   const _LabelsDialog({required this.names, required this.labelsOfThreads});
   final List<String> names;

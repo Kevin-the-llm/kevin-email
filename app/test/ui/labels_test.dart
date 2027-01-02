@@ -59,6 +59,10 @@ void main() {
     expect(await labelsOf(api, 't_water'), containsAll(['Trips', 'House']));
     expect(find.descendant(of: find.byType(LabelChips), matching: find.text('Trips')), findsOneWidget);
     expect(find.descendant(of: find.byType(LabelChips), matching: find.text('House')), findsOneWidget);
+
+    await tapText(tester, 'Undo');
+    expect(await labelsOf(api, 't_water'), isNot(anyOf(contains('Trips'), contains('House'))));
+    expect(find.byType(LabelChips), findsNothing);
   });
 
   testWidgets('several emails: a label that some have goes on all, then off', (tester) async {
@@ -80,7 +84,14 @@ void main() {
     await tester.pumpAndSettle();
     await tapText(tester, 'Done');
     expect(await labelsOf(api, 't_dental'), contains('Receipts'));
+    await tapText(tester, 'Undo'); // the one that had it before keeps it
+    expect(await labelsOf(api, 't_dental'), isNot(contains('Receipts')));
+    expect(await labelsOf(api, 't_water'), contains('Receipts'));
 
+    await openLabels();
+    await tester.tap(boxOf('Receipts').last);
+    await tester.pumpAndSettle();
+    await tapText(tester, 'Done');
     await openLabels();
     await tester.tap(boxOf('Receipts').last);
     await tester.pumpAndSettle();

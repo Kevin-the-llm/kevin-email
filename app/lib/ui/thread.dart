@@ -157,12 +157,34 @@ class ThreadViewState extends State<ThreadView> {
   Future<void> _changeLabels() async {
     final api = widget.api;
     final threadId = widget.threadId;
-    final changes = await askLabels(context, names: _labels!, labelsOfThreads: [_thread!.labels]);
+    final before = _thread!.labels;
+    final changes = await askLabels(context, names: _labels!, labelsOfThreads: [before]);
     if (changes == null || !mounted) return;
-    await guarded(context, () => changeLabels(api, threadId, changes));
+    final done = await guarded(context, () async {
+      await changeLabels(api, threadId, changes);
+      return true;
+    });
     if (!mounted) return;
+    _showChangedLabels(threadId);
+    if (done == null) return;
+    say(
+      context,
+      'Labels changed',
+      action: 'Undo',
+      onAction: safeUndo(
+        context,
+        () => changeLabels(api, threadId, reverseOf(changes, before)),
+        then: () {
+          if (mounted) _showChangedLabels(threadId);
+        },
+      ),
+    );
+  }
+
+  Future<void> _showChangedLabels(String threadId) async {
     widget.onLabelsChanged?.call();
-    final changed = await guarded(context, () => api.thread(threadId));
+    if (threadId != widget.threadId) return;
+    final changed = await guarded(context, () => widget.api.thread(threadId));
     if (changed == null || !mounted || threadId != widget.threadId) return;
     setState(() => _thread = changed);
     _loadLabels(changed.accountId);
