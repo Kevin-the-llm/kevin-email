@@ -161,9 +161,11 @@ def _quoted_text(body_text: str, quote_html: str) -> str:
     """The quoted part of a draft's text. The plain text marks each quoted line
     with "> ", so it is used where the quote can be found in it."""
     shown, _ = visible_text(quote_html)
-    start = body_text.rfind(shown.split("\n")[0]) if shown else -1
-    is_on_its_own_line = start == 0 or (start > 0 and body_text[start - 1] == "\n")
-    return body_text[start:] if is_on_its_own_line else shown
+    if not shown:
+        return ""
+    # The first such line: a forwarded forward has the same heading again inside.
+    heading = re.search("^" + re.escape(shown.split("\n")[0]), body_text, re.MULTILINE)
+    return body_text[heading.start():] if heading else shown
 
 
 def text_format(f: TextFormat) -> dict:

@@ -172,6 +172,15 @@ class SavingAgain(Composing):
         names = [part.get_filename() for part in mail.iter_attachments()]
         self.assertEqual(names, ["map.pdf"])
 
+    def test_a_forwarded_forward_stays_whole(self):
+        inner = "Look at this.\n\n" + FORWARD_HEADING + "\n\nBring chili."
+        original = EmailMessage(policy=email.policy.SMTP)
+        original["From"] = "dana@example.com"
+        original.set_content(inner)
+        forwarded = self.keep(original.as_bytes(), "INBOX")
+        _, draft = self.opened(self.build("FYI", FORWARD_HEADING, inner, forward_of=forwarded))
+        self.assertEqual(draft["quoted_text"], FORWARD_HEADING + "\n\n" + inner)
+
     def test_without_its_quote_a_draft_has_no_pictures_left(self):
         draft_id, _ = self.opened(self.reply())
         mail = self.sent(self.build("Will do", forward_of=draft_id))
