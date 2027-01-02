@@ -71,6 +71,8 @@ _STYLE_PROPS = re.compile(
     r"|border(-(top|right|bottom|left))?(-(width|style|color))?|border-radius"
     r"|width|max-width|min-width|height|vertical-align|white-space|list-style-type)$")
 _STYLE_BAD = re.compile(r"url\s*\(|expression|javascript:|@import|\\|behavior|-moz-binding", re.I)
+# What Gmail, and compose.py, put around a quoted message.
+QUOTE_CLASS = "gmail_quote"
 # A picture the mail carries in its own HTML. Raster types only, as the
 # image proxy: an SVG can carry script.
 _INLINE_PICTURE = re.compile(r"data:image/(png|jpeg|gif|webp);base64,[A-Za-z0-9+/]+={0,2}")
@@ -259,6 +261,10 @@ class _Sanitizer(HTMLParser):
 
     def _open(self, tag: str, a: dict) -> str:
         keep: list[tuple[str, str]] = []
+        # The one class that stays: the app folds quoted text by it, and a
+        # draft's quote is found by it (rich_text.split_quote).
+        if tag in ("div", "blockquote") and QUOTE_CLASS in a.get("class", "").split():
+            keep.append(("class", QUOTE_CLASS))
         for k, v in a.items():
             if k == "style":
                 v = _clean_style(v)
@@ -342,7 +348,8 @@ def sanitize(html_text: str, cid_to_attachment: dict[str, str] | None = None):
 # Bump when sanitize() keeps more of a mail than before, so stored mail is
 # cleaned again from its original (SqliteStore.reclean_html). 2: pictures.
 # 3: readable text inside a tiny-font or white-text element, and "background".
-CLEANER_VERSION = 3
+# 4: the gmail_quote class.
+CLEANER_VERSION = 4
 
 
 def clean_html(rfc822: bytes) -> tuple[str | None, list[Link], int]:

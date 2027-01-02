@@ -46,7 +46,7 @@ from ..outbox import NOT_IN_DRAFTS, Outbox, TooLate
 from ..snooze import ENDS_SNOOZE, Snoozer
 from ..providers.google import GoogleKey, GoogleSignIn
 from ..providers.google_contacts import GoogleContacts, merge_contacts
-from . import convert, images, needs_you, validate
+from . import convert, images, needs_you, sender, validate
 from .auth import AuthUnavailable, owner_id_for
 from .hosts import PrivateHost, UnknownHost, check_mail_host
 from .connection import DEFAULT_VPN_NETS, describe, parse_nets
@@ -143,6 +143,7 @@ ROUTES: list[tuple[str, str, str]] = [
     ("GET", "/v1/accounts", "list_accounts"),
     ("POST", "/v1/accounts", "add_account"),
     ("DELETE", "/v1/accounts/{accountId}", "remove_account"),
+    ("PUT", "/v1/accounts/{accountId}/sender", "set_sender"),
     ("GET", "/v1/google/sign-in", "google_sign_in"),
     ("POST", "/v1/google/sign-in", "add_google_account"),
     ("GET", "/v1/google/contacts", "google_contacts_shared"),
@@ -393,7 +394,10 @@ class Api(http.server.BaseHTTPRequestHandler):
     def h_me(self):
         accounts = self.parts.store.accounts(self.owner.id)
         self._json(200, {"user": {"id": self.owner.id, "name": self.owner.name},
-                         "accounts": [convert.account(a) for a in accounts]})
+                         "accounts": [self._account_json(a) for a in accounts]})
+
+    def _account_json(self, account: Account) -> dict:
+        return convert.account(account, sender.name_for(self.parts.store, account, self.owner))
 
     def h_connection(self):
         self._json(200, describe(self.headers.get("X-SSL-Curve"),
@@ -401,7 +405,7 @@ class Api(http.server.BaseHTTPRequestHandler):
 
     def h_list_accounts(self):
         accounts = self.parts.store.accounts(self.owner.id)
-        self._json(200, {"accounts": [convert.account(a) for a in accounts]})
+        self._json(200, {"accounts": [self._account_json(a) for a in accounts]})
 
     def h_add_account(self):
         b = validate.account_create(self._read_json())
@@ -443,7 +447,7 @@ class Api(http.server.BaseHTTPRequestHandler):
         self.parts.on_account_added(account)
         self._publish("account.status", account_id=account.id,
                       account_status=AccountStatus.SYNCING)
-        self._json(201, convert.account(account))
+        self._json(201, self._account_json(account))
 
     def h_google_sign_in(self):
         google = self.parts.google
@@ -489,7 +493,7 @@ class Api(http.server.BaseHTTPRequestHandler):
         self.parts.on_account_switched(switched)
         self._publish("account.status", account_id=account.id,
                       account_status=AccountStatus.SYNCING)
-        self._json(200, convert.account(switched))
+        self._json(200, self._account_json(switched))
 
     def h_remove_account(self, accountId):
         account = self.parts.store.account(self.owner.id, accountId)
@@ -499,6 +503,13 @@ class Api(http.server.BaseHTTPRequestHandler):
         log("account_removed", account=accountId)
         self._publish("resync")
         self._json(204, None)
+
+    def h_set_sender(self, accountId):
+        changes = validate.sender(self._read_json())
+        account = dc.replace(self.parts.store.account(self.owner.id, accountId), **changes)
+        self.parts.store.update_account(account)
+        log("sender_saved", account=accountId, has_signature=bool(account.signature))
+        self._json(200, self._account_json(account))
 
     def h_folders(self, accountId):
         folders = self.parts.store.folders(self.owner.id, accountId)
@@ -822,6 +833,7 @@ class Api(http.server.BaseHTTPRequestHandler):
             raise Reply(502, CALENDAR_DOWN) from None
         outgoing = validate.outgoing({**reply, "account_id": message.account_id,
                                       "in_reply_to": message.id})
+        sender.remember_name(self.parts.store, self._own_account(message.account_id), self.owner)
         self._json(200, self._send(outgoing, None))
 
     def h_upload(self):
@@ -840,14 +852,15 @@ class Api(http.server.BaseHTTPRequestHandler):
 
     def _checked_outgoing(self, body, is_draft: bool = False) -> Outgoing:
         o = validate.outgoing(body, is_draft)
-        self._own_account(o.account_id)
+        sender.remember_name(self.parts.store, self._own_account(o.account_id), self.owner)
         for uid in o.uploads:
             if self.parts.uploads.get(self.owner.id, uid) is None:
                 raise validate.Bad("an attachment upload has expired; attach it again")
         if o.draft_id is not None and not self._owns_draft(o.draft_id):
             raise validate.Bad("draft_id is not one of your drafts")
-        for name in ("in_reply_to", "forward_of"):
-            mid = getattr(o, name)
+        named = {"in_reply_to": o.in_reply_to, "forward_of": o.forward_of,
+                 "quote": o.quote.message_id if o.quote else None}
+        for name, mid in named.items():
             if mid is not None:
                 try:
                     self.parts.store.message(self.owner.id, mid)
@@ -1286,6 +1299,10 @@ def _outgoing_json(o: Outgoing) -> dict:
     for name in ("in_reply_to", "forward_of", "draft_id"):
         if getattr(o, name) is not None:
             out[name] = getattr(o, name)
+    if o.formats is not None:
+        out["formats"] = [convert.text_format(f) for f in o.formats]
+    if o.quote is not None:
+        out["quote"] = {"message_id": o.quote.message_id, "start": o.quote.start}
     return out
 
 

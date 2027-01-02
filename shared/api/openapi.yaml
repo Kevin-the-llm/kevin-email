@@ -112,6 +112,27 @@ paths:
         "503": {$ref: "#/components/responses/LoginCheckDown"}
         "404": {$ref: "#/components/responses/NotFound"}
 
+  /v1/accounts/{accountId}/sender:
+    parameters:
+      - {$ref: "#/components/parameters/AccountId"}
+    put:
+      summary: Set the name and the signature for the mail that the account sends.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/Sender"}
+      responses:
+        "200":
+          description: The account with its new name and signature.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Account"}
+        "400": {$ref: "#/components/responses/Bad"}
+        "401": {$ref: "#/components/responses/SignIn"}
+        "503": {$ref: "#/components/responses/LoginCheckDown"}
+        "404": {$ref: "#/components/responses/NotFound"}
+
   /v1/google/sign-in:
     get:
       summary: Whether a Gmail account can be added with Google's own sign-in.
@@ -1392,6 +1413,22 @@ components:
           type: string
           nullable: true
           description: Key exchange the service negotiated with the provider's IMAP server.
+        sender_name:
+          type: string
+          description: >
+            The name on mail that it sends. Until the person sets one: the name
+            on mail they sent before, or else the name of their Kevin login.
+            Older servers leave it out.
+        signature:
+          type: string
+          description: Plain text that the app puts under a new email. Older servers leave it out.
+
+    Sender:
+      type: object
+      required: [sender_name, signature]
+      properties:
+        sender_name: {type: string, maxLength: 100, description: One line. Empty for only the address.}
+        signature: {type: string, maxLength: 2000, description: Empty for none.}
 
     AccountCreate:
       type: object
@@ -1630,6 +1667,35 @@ components:
         labels: {type: array, items: {type: string}}
         kevin: {$ref: "#/components/schemas/KevinMark"}
         sender_verified: {type: boolean, description: DMARC passed for the From domain.}
+        draft:
+          description: >
+            Only on a draft with an HTML part: what to go on writing with.
+            Older servers leave it out.
+          allOf: [{$ref: "#/components/schemas/DraftText"}]
+
+    TextFormat:
+      type: object
+      description: >
+        A styled part of a text. start and end count characters (code points),
+        and the character at end is not in it.
+      required: [start, end, style]
+      properties:
+        start: {type: integer, minimum: 0}
+        end: {type: integer, minimum: 0}
+        style: {type: string, enum: [bold, italic, underline, strikethrough]}
+
+    DraftText:
+      type: object
+      required: [body_text, formats]
+      properties:
+        body_text: {type: string, description: "What the person wrote, without the quoted message."}
+        formats: {type: array, items: {$ref: "#/components/schemas/TextFormat"}}
+        quoted_text:
+          type: string
+          description: >
+            The message quoted under it, as text. Left out when there is none.
+            To keep it, send it on in body_text, with a quote that names the
+            draft.
 
     Thread:
       type: object
@@ -1692,7 +1758,29 @@ components:
         cc: {type: array, items: {$ref: "#/components/schemas/Address"}}
         bcc: {type: array, items: {$ref: "#/components/schemas/Address"}}
         subject: {type: string}
-        body_text: {type: string}
+        body_text:
+          type: string
+          description: >
+            The whole message as text. Lines that start with "\u2022 ", or with
+            "1. ", "2. " and so on, become a list in the HTML part.
+        formats:
+          type: array
+          maxItems: 1000
+          description: >
+            The styled parts of body_text. With this, even when empty, the mail
+            gets an HTML part. Left out by apps that send plain text only.
+          items: {$ref: "#/components/schemas/TextFormat"}
+        quote:
+          description: >
+            The message that body_text quotes at its end. Its own layout and
+            pictures go in the HTML part. Under start, body_text has a heading
+            ("On ... wrote:", or the forwarded message's headers), an empty line
+            and the message. A server that doesn't know this sends body_text.
+          type: object
+          required: [message_id, start]
+          properties:
+            message_id: {type: string, description: "The message answered or forwarded, or the draft that has the quote."}
+            start: {type: integer, minimum: 0, description: "Where the heading starts, in characters."}
         in_reply_to: {type: string, description: Message id being answered. Sets In-Reply-To and References.}
         forward_of: {type: string, description: Message id being forwarded. Its attachments come along.}
         uploads: {type: array, items: {type: string}, description: Upload ids.}

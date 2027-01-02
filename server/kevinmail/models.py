@@ -84,6 +84,8 @@ class Account:
     status: AccountStatus = AccountStatus.SYNCING
     last_sync: dt.datetime | None = None
     provider_tls_group: str | None = None
+    sender_name: str | None = None        # on mail it sends. None: not chosen or found yet
+    signature: str = ""                   # plain text, put in by the app
 
 
 @dc.dataclass(frozen=True)
@@ -296,6 +298,24 @@ class CalendarPart:
     ics: str
 
 
+TEXT_STYLES = ("bold", "italic", "underline", "strikethrough")
+
+
+@dc.dataclass(frozen=True)
+class TextFormat:
+    """A styled part of a text. Counts characters, and end is not in it."""
+    start: int
+    end: int
+    style: str              # one of TEXT_STYLES
+
+
+@dc.dataclass(frozen=True)
+class Quote:
+    """The message whose original goes under what the person wrote."""
+    message_id: str
+    start: int              # where the quoted part of body_text starts
+
+
 @dc.dataclass
 class Outgoing:
     account_id: str
@@ -309,6 +329,21 @@ class Outgoing:
     uploads: list[str] = dc.field(default_factory=list)
     draft_id: str | None = None
     calendar: CalendarPart | None = None
+    formats: list[TextFormat] | None = None     # None: from an app that sends plain text only
+    quote: Quote | None = None
+
+    @property
+    def own_text(self) -> str:
+        """What the person wrote, without the message quoted under it."""
+        if self.quote is None:
+            return self.body_text
+        return self.body_text[:self.quote.start].rstrip()
+
+    @property
+    def quoted_text(self) -> str:
+        if self.quote is None:
+            return ""
+        return self.body_text[self.quote.start:]
 
 
 class OutboxState(str, enum.Enum):

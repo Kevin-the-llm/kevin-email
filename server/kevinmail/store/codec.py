@@ -85,7 +85,8 @@ def account(data: dict) -> Account:
         imap_host=data["imap_host"], imap_port=data["imap_port"],
         smtp_host=data["smtp_host"], smtp_port=data["smtp_port"],
         status=AccountStatus(data["status"]), last_sync=_date(data.get("last_sync")),
-        provider_tls_group=data.get("provider_tls_group"))
+        provider_tls_group=data.get("provider_tls_group"),
+        sender_name=data.get("sender_name"), signature=data.get("signature", ""))
 
 
 def outbox_mail(row, details: dict) -> OutboxMail:

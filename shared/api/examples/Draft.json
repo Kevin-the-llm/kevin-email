@@ -4,7 +4,9 @@
     "account_id": "a_gmail",
     "to": [{"name": "Dana Whitfield", "email": "dana@example.com"}],
     "subject": "Re: Cabin weekend, who's bringing what",
-    "body_text": "Hi Dana,\n\nHappy to! Chili and firewood are on me.\n\nAlex",
+    "body_text": "Hi Dana,\n\nHappy to! Chili and firewood are on me.\n\nAlex\n\nOn Dec 5, 2026 at 9:30 AM Dana Whitfield <dana@example.com> wrote:\n\n> Could you take Saturday dinner?",
+    "formats": [{"start": 20, "end": 38, "style": "bold"}],
+    "quote": {"message_id": "m_t_cabin_6", "start": 57},
     "in_reply_to": "m_t_cabin_6"
   },
   "saved_at": "2026-12-05T15:50:00Z"

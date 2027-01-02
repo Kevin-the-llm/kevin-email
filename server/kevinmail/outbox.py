@@ -78,7 +78,7 @@ class Outbox:
             id=mail_id, owner_id=owner_id, account_id=outgoing.account_id,
             send_at=send_at or self._after_undo(owner_id), is_scheduled=send_at is not None,
             to=outgoing.to, subject=outgoing.subject, draft_id=outgoing.draft_id,
-            snippet=" ".join(outgoing.body_text.split())[:SNIPPET_LENGTH])
+            snippet=" ".join(outgoing.own_text.split())[:SNIPPET_LENGTH])
         if not self.store.add_to_outbox(mail, rfc822):
             return self.store.outbox_mail(owner_id, mail_id)
         log("outbox_added", mail=hid(mail.id), scheduled=mail.is_scheduled)
