@@ -135,6 +135,16 @@ MIGRATIONS = [
     CREATE TABLE follow_ups (message_id TEXT PRIMARY KEY, owner_id TEXT NOT NULL,
                              data BLOB NOT NULL);
     """,
+    # 7 -> 8: mail the home server sends later (outbox.py). content is the
+    # message, and is emptied once it went out.
+    """
+    CREATE TABLE outbox (id TEXT PRIMARY KEY, owner_id TEXT NOT NULL,
+                         account_id TEXT NOT NULL, send_at INTEGER NOT NULL,
+                         state TEXT NOT NULL, tries INTEGER NOT NULL,
+                         is_scheduled INTEGER NOT NULL, details BLOB NOT NULL,
+                         content BLOB NOT NULL);
+    CREATE INDEX outbox_state ON outbox (state, send_at);
+    """,
 ]
 
 VERSION = len(MIGRATIONS)

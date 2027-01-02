@@ -1,0 +1,27 @@
+{
+  "mail": [
+    {
+      "id": "o_1",
+      "account_id": "a_gmail",
+      "state": "waiting",
+      "send_at": "2026-12-06T14:00:00Z",
+      "seconds_left": 80000,
+      "scheduled": true,
+      "to": [{"email": "dana@example.com", "name": "Dana"}],
+      "subject": "Cabin weekend",
+      "snippet": "I can bring dinner on Saturday."
+    },
+    {
+      "id": "o_2",
+      "account_id": "a_gmail",
+      "state": "failed",
+      "send_at": "2026-12-05T15:10:00Z",
+      "seconds_left": 0,
+      "scheduled": false,
+      "to": [{"email": "sam@example.com"}],
+      "subject": "Fence",
+      "snippet": "Any news on the fence?",
+      "problem": "The mail server would not take any of the addresses."
+    }
+  ]
+}

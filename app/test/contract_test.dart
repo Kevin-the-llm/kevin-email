@@ -54,6 +54,13 @@ void main() {
     expect(nudge.sentAt, DateTime.utc(2026, 11, 30, 15));
   });
 
+  test('OutboxList', () {
+    final mail = example('OutboxList')['mail'] as List;
+    final [scheduled, failed] = [for (final item in mail) OutboxMail.fromJson(item as Map<String, dynamic>)];
+    expect((scheduled.isScheduled, scheduled.needsAttention), (true, false));
+    expect((failed.state, failed.needsAttention), (OutboxState.failed, true));
+  });
+
   test('an unknown verdict reads as none', () {
     expect(KevinMark.fromJson({'verdict': 'scam_v2'}).verdict, Verdict.none);
   });
@@ -111,7 +118,7 @@ void main() {
       'Connection.json', 'KevinSummary.json', 'Me.json', 'Briefing.json',
       'SearchPage.json', 'Draft.json', 'Fix.json', 'DebugReport.json',
       'KevinMemory.json', 'MessageInvitation.json', 'ContactList.json', 'NudgeList.json',
-      'EmailTask.json', 'BookingList.json',
+      'EmailTask.json', 'BookingList.json', 'OutboxList.json',
     });
   });
 }

@@ -183,6 +183,7 @@ class Message:
     date: dt.datetime
     subject: str
     body_text: str
+    bcc: list[Address] = dc.field(default_factory=list)   # own mail only
     body_html: str | None = None          # already sanitized
     reply_to: Address | None = None
     in_reply_to: str | None = None
@@ -309,6 +310,37 @@ class Outgoing:
     calendar: CalendarPart | None = None
 
 
+class OutboxState(str, enum.Enum):
+    WAITING = "waiting"         # for its time, or for the next try
+    SENDING = "sending"
+    CANCELLING = "cancelling"   # on its way back to Drafts
+    FAILED = "failed"           # nothing was sent, and nobody tries again
+    UNCLEAR = "unclear"         # it may have been sent
+    SENT = "sent"
+    CANCELLED = "cancelled"
+
+
+@dc.dataclass(frozen=True)
+class OutboxMail:
+    """A message that the home server sends later. The message itself is
+    kept beside it (Store.outbox_content)."""
+    id: str
+    owner_id: str
+    account_id: str
+    send_at: dt.datetime
+    to: list[Address]
+    subject: str
+    snippet: str
+    state: OutboxState = OutboxState.WAITING
+    is_scheduled: bool = False      # the person chose the time
+    draft_id: str | None = None     # the draft it was written in, to remove
+    tries: int = 0
+    problem: str = ""               # why it is not sent yet, for the person
+
+
+# How long a sent message can be taken back, in seconds. As in Gmail.
+UNDO_SEND_CHOICES = (5, 10, 20, 30)
+
 # How readily Kevin calls mail spam, and how readily phishing. The two are
 # chosen apart: spam marks tidy the Inbox, phishing marks turn links off.
 SPAM_LEVELS = ("off", "relaxed", "normal", "strict")
@@ -324,6 +356,7 @@ class Settings:
     briefing_time: str = "08:00"
     theme: str = "system"
     nudges: bool = True
+    undo_send_s: int = 5
 
 
 @dc.dataclass(frozen=True)
@@ -346,7 +379,7 @@ class Event:
 
     at is when it happened, set when it is made, so an event replayed after
     a reconnect (Last-Event-ID) keeps its real time."""
-    type: str          # thread.new|thread.updated|thread.removed|mark.updated|account.status|briefing.ready|resync
+    type: str          # thread.new|thread.updated|thread.removed|mark.updated|account.status|briefing.ready|outbox.changed|resync
     owner_id: str
     account_id: str | None = None
     thread_id: str | None = None

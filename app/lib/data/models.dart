@@ -266,6 +266,7 @@ class Message {
     required this.starred,
     required this.labels,
     required this.kevin,
+    this.bcc = const [],
     this.bodyHtml,
     this.remoteImages = 0,
     this.showImages = false,
@@ -274,6 +275,9 @@ class Message {
   final String id, threadId, accountId, subject, bodyText;
   final Address from;
   final List<Address> to, cc;
+
+  /// Only on the person's own drafts and sent mail.
+  final List<Address> bcc;
   final DateTime date;
   /// Sanitized HTML. Render it only with scripts off: on the web, a sandboxed
   /// iframe without allow-scripts, with the CSP
@@ -299,6 +303,7 @@ class Message {
         from: Address.fromJson(j['from'] as Map<String, dynamic>),
         to: _list(j['to'], Address.fromJson),
         cc: _list(j['cc'], Address.fromJson),
+        bcc: _list(j['bcc'], Address.fromJson),
         date: _date(j['date']),
         subject: j['subject'] as String,
         bodyText: j['body_text'] as String,
@@ -434,6 +439,9 @@ class Thread {
 /// How readily Kevin calls mail spam, and how readily phishing.
 const filterLevels = ['off', 'relaxed', 'normal', 'strict'];
 
+/// For how many seconds a sent message can be taken back, as in Gmail.
+const undoSendChoices = [5, 10, 20, 30];
+
 class Settings {
   const Settings({
     required this.backgroundReading,
@@ -443,11 +451,15 @@ class Settings {
     required this.briefingTime,
     required this.theme,
     this.nudges,
+    this.undoSendSeconds,
   });
   final bool backgroundReading, briefing;
 
   /// Point out sent mail that nobody answered. Null from a server that can't.
   final bool? nudges;
+
+  /// How long a sent message can be taken back. Null from a server that can't.
+  final int? undoSendSeconds;
   final String spamLevel, phishingLevel; // off | relaxed | normal | strict
   final String briefingTime; // "08:00"
   final String theme; // system | light | dark
@@ -460,6 +472,7 @@ class Settings {
         briefingTime: j['briefing_time'] as String,
         theme: j['theme'] as String,
         nudges: j['nudges'] as bool?,
+        undoSendSeconds: j['undo_send_s'] as int?,
       );
 
   /// A server older than spam levels sends only the on/off switch.
@@ -487,6 +500,7 @@ class Settings {
         'briefing_time': briefingTime,
         'theme': theme,
         'nudges': ?nudges,
+        'undo_send_s': ?undoSendSeconds,
       };
 }
 
@@ -678,6 +692,55 @@ class Outgoing {
         if (uploads.isNotEmpty) 'uploads': uploads,
         if (draftId != null) 'draft_id': draftId,
       };
+}
+
+/// How a message that is still to be sent is doing.
+enum OutboxState { waiting, sending, cancelling, failed, unclear, sent, cancelled }
+
+/// A message the home server sends in a moment, or at a chosen time.
+class OutboxMail {
+  const OutboxMail({
+    required this.id,
+    required this.accountId,
+    required this.state,
+    required this.sendAt,
+    required this.secondsLeft,
+    required this.isScheduled,
+    required this.to,
+    required this.subject,
+    required this.snippet,
+    this.problem = '',
+  });
+  final String id, accountId, subject, snippet;
+  final OutboxState state;
+  final DateTime sendAt;
+
+  /// For how many seconds, from when home said so, Undo still works.
+  final int secondsLeft;
+
+  /// The person chose the time.
+  final bool isScheduled;
+  final List<Address> to;
+
+  /// Why it is not sent yet, in words for the person.
+  final String problem;
+
+  /// The person should know: it did not go out as it should have.
+  bool get needsAttention => state == OutboxState.failed || state == OutboxState.unclear || problem.isNotEmpty;
+
+  factory OutboxMail.fromJson(Map<String, dynamic> j) => OutboxMail(
+        id: j['id'] as String,
+        accountId: j['account_id'] as String,
+        // A state from a newer server is one this app has nothing to say about.
+        state: OutboxState.values.asNameMap()[j['state']] ?? OutboxState.sending,
+        sendAt: _date(j['send_at']),
+        secondsLeft: j['seconds_left'] as int,
+        isScheduled: j['scheduled'] as bool,
+        to: _list(j['to'], Address.fromJson),
+        subject: j['subject'] as String,
+        snippet: j['snippet'] as String,
+        problem: (j['problem'] as String?) ?? '',
+      );
 }
 
 class Draft {

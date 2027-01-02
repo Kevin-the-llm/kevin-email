@@ -11,6 +11,7 @@ import 'compose.dart';
 import 'links.dart';
 import 'look.dart';
 import 'nudge_card.dart';
+import 'outbox_card.dart';
 import 'report.dart';
 import 'widgets.dart';
 
@@ -44,7 +45,7 @@ class InboxList extends StatefulWidget {
   final MailView view;
   final ValueChanged<ThreadSummary> onOpen;
 
-  /// Opens Compose with the follow-up of a nudge.
+  /// Opens Compose, for the follow-up of a nudge or mail that was not sent.
   final ValueChanged<ComposeSeed> onCompose;
   final String? selectedId;
 
@@ -62,6 +63,9 @@ class InboxListState extends State<InboxList> {
   String? _nextCursor;
   Briefing? _briefing;
   List<Nudge> _nudges = const [];
+
+  /// Mail that could not be sent.
+  List<OutboxMail> _unsent = const [];
   bool _failed = false;
   StreamSubscription<MailEvent>? _sub;
 
@@ -92,6 +96,7 @@ class InboxListState extends State<InboxList> {
     final view = widget.view;
     try {
       final page = await readAsFarAs(_threads?.length ?? 0, widget.api, view);
+      final unsent = await _readUnsent();
       Briefing? b;
       var nudges = const <Nudge>[];
       if (view == MailView.forYou) {
@@ -108,6 +113,7 @@ class InboxListState extends State<InboxList> {
         _nextCursor = page.nextCursor;
         _briefing = b;
         _nudges = nudges;
+        _unsent = unsent;
         _failed = false;
       });
     } on SignInAgain {
@@ -126,6 +132,31 @@ class InboxListState extends State<InboxList> {
     } catch (_) {
       return _nudges;
     }
+  }
+
+  /// The mail itself still shows when the outbox can't be read.
+  Future<List<OutboxMail>> _readUnsent() async {
+    try {
+      final waiting = await widget.api.outbox();
+      return waiting.where((mail) => mail.needsAttention).toList();
+    } on SignInAgain {
+      rethrow;
+    } catch (_) {
+      return _unsent;
+    }
+  }
+
+  Future<void> _editUnsent(OutboxMail mail) async {
+    final seed = await guarded(context, () => takeBack(widget.api, mail.id));
+    if (!mounted) return;
+    reload();
+    if (seed != null) widget.onCompose(seed);
+  }
+
+  Future<void> _sendUnsent(OutboxMail mail) async {
+    setState(() => _unsent = [..._unsent]..remove(mail));
+    await guarded(context, () => widget.api.sendNow(mail.id));
+    if (mounted) reload();
   }
 
   Future<void> _writeFollowUp(Nudge nudge) async {
@@ -272,6 +303,17 @@ class InboxListState extends State<InboxList> {
         ),
       );
       return ListView(children: children);
+    }
+
+    for (final mail in _unsent) {
+      children.add(
+        OutboxCard(
+          key: ValueKey('unsent-${mail.id}'),
+          mail: mail,
+          onEdit: () => _editUnsent(mail),
+          onSendNow: () => _sendUnsent(mail),
+        ),
+      );
     }
 
     final b = _briefing;

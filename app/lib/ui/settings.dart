@@ -174,6 +174,7 @@ class _SettingsViewState extends State<SettingsView> {
     String? briefingTime,
     String? theme,
     bool? nudges,
+    int? undoSendSeconds,
   }) {
     final s = _s!;
     return Settings(
@@ -184,6 +185,7 @@ class _SettingsViewState extends State<SettingsView> {
       briefingTime: briefingTime ?? s.briefingTime,
       theme: theme ?? s.theme,
       nudges: nudges ?? s.nudges,
+      undoSendSeconds: undoSendSeconds ?? s.undoSendSeconds,
     );
   }
 
@@ -391,6 +393,10 @@ class _SettingsViewState extends State<SettingsView> {
                         ),
                       ),
                     ]),
+                    if (s.undoSendSeconds != null) ...[
+                      const SectionTitle('Sending'),
+                      _group([_undoSendRow(s.undoSendSeconds!)]),
+                    ],
                     const SectionTitle('Security and app'),
                     _group([
                       _connectionRow(),
@@ -531,6 +537,19 @@ class _SettingsViewState extends State<SettingsView> {
       ),
     );
   }
+
+  Widget _undoSendRow(int seconds) => _row(
+    title: 'Undo send',
+    subtitle: 'For how long you can take back an email you sent.',
+    trailing: DropdownButton<int>(
+      value: seconds,
+      underline: const SizedBox.shrink(),
+      items: [
+        for (final choice in undoSendChoices) DropdownMenuItem(value: choice, child: Text('$choice seconds')),
+      ],
+      onChanged: (choice) => _save(_with(undoSendSeconds: choice)),
+    ),
+  );
 
   /// Kept on this phone, not at home: each phone can ring differently.
   Widget _notifyRow(ValueNotifier<bool> onlyNeedsYou) => ValueListenableBuilder<bool>(

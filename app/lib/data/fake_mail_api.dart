@@ -91,6 +91,7 @@ class FakeMailApi implements MailApi {
     briefingTime: '08:00',
     theme: 'system',
     nudges: true,
+    undoSendSeconds: 5,
   );
 
   static const me_ = Address(name: 'Alex', email: 'alex@example.com');
@@ -355,6 +356,7 @@ class FakeMailApi implements MailApi {
         from: me_,
         to: draft.outgoing.to,
         cc: draft.outgoing.cc,
+        bcc: draft.outgoing.bcc,
         date: draft.savedAt,
         subject: draft.outgoing.subject,
         bodyText: draft.outgoing.bodyText,
@@ -708,6 +710,65 @@ class FakeMailApi implements MailApi {
       _threads['t_$id'] = _mine('t_$id', outgoing, 'SENT', DateTime.now().toUtc());
     }
     return id;
+  }
+
+  /// What waits in the outbox. Tests add mail that could not be sent.
+  final outboxMail = <OutboxMail>[];
+
+  /// What [takeBack] and [sendNow] were given, as "back/id" and "now/id". Tests read it.
+  final outboxCalls = <String>[];
+
+  /// The demo shows a message in Sent at once, and takes it out on Undo.
+  final _takeable = <String, Outgoing>{};
+
+  /// Plays a server from before the outbox, which sends at once.
+  bool hasOutbox = true;
+
+  @override
+  Future<OutboxMail?> sendSoon(Outgoing outgoing) async {
+    final messageId = await send(outgoing);
+    if (!hasOutbox) return null;
+    _takeable['o_$messageId'] = outgoing;
+    final seconds = _settings.undoSendSeconds ?? 5;
+    return OutboxMail(
+      id: 'o_$messageId',
+      accountId: outgoing.accountId,
+      state: OutboxState.waiting,
+      sendAt: DateTime.now().toUtc().add(Duration(seconds: seconds)),
+      secondsLeft: seconds,
+      isScheduled: false,
+      to: outgoing.to,
+      subject: outgoing.subject,
+      snippet: outgoing.bodyText,
+    );
+  }
+
+  @override
+  Future<List<OutboxMail>> outbox() async {
+    _check();
+    return [...outboxMail];
+  }
+
+  @override
+  Future<TakenBack> takeBack(String outboxId) async {
+    _check();
+    outboxCalls.add('back/$outboxId');
+    final failed = outboxMail.where((mail) => mail.id == outboxId).firstOrNull;
+    outboxMail.remove(failed);
+    final outgoing =
+        _takeable.remove(outboxId) ??
+        Outgoing(accountId: failed!.accountId, to: failed.to, subject: failed.subject, bodyText: failed.snippet);
+    sent.remove(outgoing);
+    _threads.remove('t_${outboxId.substring('o_'.length)}');
+    final draft = await saveDraft(outgoing);
+    return TakenBack(draftId: draft.id, threadId: 't_${draft.id}');
+  }
+
+  @override
+  Future<void> sendNow(String outboxId) async {
+    _check();
+    outboxCalls.add('now/$outboxId');
+    outboxMail.removeWhere((mail) => mail.id == outboxId);
   }
 
   @override

@@ -341,6 +341,7 @@ class _WebLayoutState extends State<WebLayout> {
               key: _composeKey,
               api: widget.api,
               seed: _seed,
+              onReopen: _compose,
               onClose: () => _leave(() => _right = _Right.empty),
               onSent: () {
                 setState(() => _right = _Right.empty);

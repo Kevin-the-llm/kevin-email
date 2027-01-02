@@ -10,9 +10,11 @@ import re
 
 from ..bookings.booking import Booking
 from ..models import (
-    Account, Address, Briefing, Event, Folder, KevinMark, KEVIN_SPAM_LABEL, Message, Nudge, Settings,
+    Account, Address, Briefing, Event, Folder, KevinMark, KEVIN_SPAM_LABEL, Message, Nudge,
+    OutboxMail, Settings,
     Thread, ThreadSummary, Triage, Verdict,
 )
+from ..outbox import seconds_to_take_back
 
 
 def when(d: dt.datetime | None) -> str | None:
@@ -120,7 +122,8 @@ def message(m: Message, km: KevinMark,
     html = None if km.verdict == Verdict.PHISHING else m.body_html
     out = {"id": m.id, "thread_id": m.thread_id, "account_id": m.account_id,
            "from": address(m.from_), "to": [address(a) for a in m.to],
-           "cc": [address(a) for a in m.cc], "date": when(m.date),
+           "cc": [address(a) for a in m.cc], "bcc": [address(a) for a in m.bcc],
+           "date": when(m.date),
            "subject": m.subject, "body_text": m.body_text, "body_html": html,
            "remote_images": m.remote_images, "show_images": show_images,
            "links": [{"text": k.text, "href": k.href, "host": k.host,
@@ -202,7 +205,18 @@ def settings(s: Settings) -> dict:
             "phishing_level": s.phishing_level,
             "briefing": s.briefing,
             "briefing_time": s.briefing_time, "theme": s.theme,
-            "nudges": s.nudges}
+            "nudges": s.nudges, "undo_send_s": s.undo_send_s}
+
+
+def outbox_mail(mail: OutboxMail, now: dt.datetime) -> dict:
+    """OutboxMail as in openapi.yaml."""
+    out = {"id": mail.id, "account_id": mail.account_id, "state": _v(mail.state),
+           "send_at": when(mail.send_at), "scheduled": mail.is_scheduled,
+           "to": [address(a) for a in mail.to], "subject": mail.subject,
+           "snippet": mail.snippet, "seconds_left": seconds_to_take_back(mail, now)}
+    if mail.problem:
+        out["problem"] = mail.problem
+    return out
 
 
 def nudge(n: Nudge) -> dict:

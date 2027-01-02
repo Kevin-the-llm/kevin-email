@@ -10,7 +10,7 @@ import datetime as dt
 import re
 
 from ..models import (
-    PHISHING_LEVELS, SPAM_LEVELS, Address, CalendarPart, Outgoing, ProviderKind, Settings,
+    PHISHING_LEVELS, SPAM_LEVELS, UNDO_SEND_CHOICES, Address, CalendarPart, Outgoing, ProviderKind, Settings,
 )
 
 
@@ -167,17 +167,43 @@ def outgoing(body, is_draft: bool = False) -> Outgoing:
     subject = string(b, "subject", max_len=1000)
     if "\n" in subject or "\r" in subject:
         raise Bad("subject must be one line")
+    to, cc, bcc = addresses(b, "to"), addresses(b, "cc"), addresses(b, "bcc")
+    if not is_draft and not (to or cc or bcc):
+        raise Bad("to, cc or bcc needs at least one address")
     return Outgoing(
         account_id=string(b, "account_id", max_len=100),
-        to=addresses(b, "to", required=not is_draft),
+        to=to,
         subject=subject,
         body_text=string(b, "body_text", max_len=MAX_BODY_TEXT),
-        cc=addresses(b, "cc"), bcc=addresses(b, "bcc"),
+        cc=cc, bcc=bcc,
         in_reply_to=string(b, "in_reply_to", required=False, max_len=200),
         forward_of=string(b, "forward_of", required=False, max_len=200),
         uploads=list(uploads),
         draft_id=string(b, "draft_id", required=False, max_len=200),
         calendar=calendar_part(b))
+
+
+# Gmail keeps scheduled mail this long too, give or take. A typo in the year
+# is more likely than a plan.
+MAX_DAYS_AHEAD = 366
+
+
+def send_at(body: dict, now: dt.datetime) -> dt.datetime | None:
+    """When to send it, or None when the body names no time."""
+    text = string(body, "send_at", required=False, max_len=40)
+    if text is None:
+        return None
+    try:
+        moment = dt.datetime.fromisoformat(text)
+    except ValueError:
+        raise Bad("send_at must be a time like 2026-12-05T08:00:00Z") from None
+    if moment.tzinfo is None:
+        raise Bad("send_at needs a time zone, such as Z")
+    if moment <= now:
+        raise Bad("That time has already passed.")
+    if moment > now + dt.timedelta(days=MAX_DAYS_AHEAD):
+        raise Bad("That is more than a year away.")
+    return moment
 
 
 CALENDAR_METHODS = ("REQUEST", "CANCEL", "REPLY")
@@ -219,7 +245,8 @@ def settings(body, current: Settings) -> Settings:
                     phishing_level=phishing_level(b, current),
                     briefing=boolean(b, "briefing"), briefing_time=t,
                     theme=string(b, "theme", allowed=("system", "light", "dark")),
-                    nudges=nudges(b, current))
+                    nudges=nudges(b, current),
+                    undo_send_s=undo_send_s(b, current))
 
 
 def nudges(b: dict, current: Settings) -> bool:
@@ -227,6 +254,17 @@ def nudges(b: dict, current: Settings) -> bool:
     if "nudges" in b:
         return boolean(b, "nudges")
     return current.nudges
+
+
+def undo_send_s(b: dict, current: Settings) -> int:
+    """How long a sent message can be taken back. An app older than this
+    setting keeps the saved one."""
+    if "undo_send_s" not in b:
+        return current.undo_send_s
+    seconds = integer(b, "undo_send_s", current.undo_send_s, 0, 60)
+    if seconds not in UNDO_SEND_CHOICES:
+        raise Bad("undo_send_s must be 5, 10, 20 or 30")
+    return seconds
 
 
 def spam_level(b: dict, current: Settings) -> str:

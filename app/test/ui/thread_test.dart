@@ -101,7 +101,7 @@ void main() {
     expect(api.sent.single.inReplyTo, 'm_t_cabin_6');
     expect(api.sent.single.to.map((a) => a.email), ['dana@example.com']);
     expect(api.sent.single.bodyText, contains("Can't wait!"));
-    expect(find.text('Sent'), findsOneWidget);
+    expect(find.text('Sending…'), findsOneWidget);
   });
 
   testWidgets('archive closes the thread with undo', (tester) async {

@@ -85,7 +85,7 @@ const defaultMessageDuration = Duration(seconds: 4);
 const actionMessageDuration = Duration(seconds: 10);
 
 /// Shows a short message at the bottom of the screen that closes by itself.
-void say(BuildContext context, String text, {String? action, VoidCallback? onAction}) {
+void say(BuildContext context, String text, {String? action, VoidCallback? onAction, Duration? duration}) {
   final m = ScaffoldMessenger.maybeOf(context);
   if (m == null) return;
   m
@@ -94,7 +94,7 @@ void say(BuildContext context, String text, {String? action, VoidCallback? onAct
       SnackBar(
         content: Text(text),
         action: action == null ? null : SnackBarAction(label: action, onPressed: onAction ?? () {}),
-        duration: action == null ? defaultMessageDuration : actionMessageDuration,
+        duration: duration ?? (action == null ? defaultMessageDuration : actionMessageDuration),
         // Flutter keeps a message with a button up until it is tapped, unless told not to.
         persist: false,
       ),

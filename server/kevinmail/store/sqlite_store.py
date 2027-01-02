@@ -39,7 +39,7 @@ from cryptography.exceptions import InvalidTag
 
 from ..interfaces import NotFound
 from ..models import (
-    Account, Address, Folder, FollowUp, KevinMark, Message, Page, Priority, QuickAction,
+    Account, Address, Folder, FollowUp, KevinMark, Message, OutboxMail, OutboxState, Page, Priority, QuickAction,
     RawMessage, Settings, SyncState, Thread, ThreadSummary, Triage, Verdict,
 )
 from ..quick_actions import may_have_button, quick_action_for
@@ -47,6 +47,8 @@ from . import codec, schema, textindex
 from .crypto import Keyring, StoreKeyError
 
 SECONDS_SENDS_KEPT = 30 * 24 * 60 * 60
+# Mail that left the outbox. Its row stays a while, so a repeated call is known.
+_OUT_OF_OUTBOX = (OutboxState.SENT, OutboxState.CANCELLED)
 # A draft or a deleted reply answers nobody.
 _NOT_IN_CONVERSATION = schema.DEAD | schema.DRAFTS
 
@@ -303,6 +305,7 @@ class SqliteStore:
             db.execute("DELETE FROM threads WHERE account_id=?", (account_id,))
             db.execute("DELETE FROM folders WHERE account_id=?", (account_id,))
             db.execute("DELETE FROM sync_state WHERE account_id=?", (account_id,))
+            db.execute("DELETE FROM outbox WHERE account_id=?", (account_id,))
             db.execute("DELETE FROM accounts WHERE id=?", (account_id,))
 
     def sync_state(self, account_id: str, folder_id: str) -> SyncState | None:
@@ -1234,6 +1237,82 @@ class SqliteStore:
         """Nothing was sent, so the same key may try again."""
         with self._transaction() as db:
             db.execute("DELETE FROM sends WHERE owner_id=? AND key=?", (owner_id, key))
+
+    def add_to_outbox(self, mail: OutboxMail, rfc822: bytes) -> bool:
+        """Keep a message to send later. False when its id is there already."""
+        too_old = int(time.time()) - SECONDS_SENDS_KEPT
+        content = self._seal(zlib.compress(rfc822), self._outbox_where(mail, "content"))
+        with self._transaction() as db:
+            db.execute("DELETE FROM outbox WHERE state IN (?,?) AND send_at < ?",
+                       (*(state.value for state in _OUT_OF_OUTBOX), too_old))
+            if db.execute("SELECT 1 FROM outbox WHERE id=?", (mail.id,)).fetchone():
+                return False
+            db.execute("INSERT INTO outbox VALUES (?,?,?,?,?,?,?,?,?)", (
+                mail.id, mail.owner_id, mail.account_id, int(mail.send_at.timestamp()),
+                mail.state.value, mail.tries, int(mail.is_scheduled),
+                self._sealed_outbox_details(mail), content))
+        return True
+
+    def change_outbox(self, mail: OutboxMail, was: OutboxState) -> bool:
+        """Save mail over the one with its id, if that one is still in state
+        was. False: something else changed it first, and nothing is saved."""
+        is_out = mail.state in _OUT_OF_OUTBOX
+        if is_out:
+            mail = dc.replace(mail, to=[], subject="", snippet="", problem="")
+        with self._transaction() as db:
+            changed = db.execute(
+                "UPDATE outbox SET state=?, send_at=?, tries=?, details=? "
+                "WHERE id=? AND owner_id=? AND state=?",
+                (mail.state.value, int(mail.send_at.timestamp()), mail.tries,
+                 self._sealed_outbox_details(mail), mail.id, mail.owner_id, was.value)).rowcount
+            if changed and is_out:
+                db.execute("UPDATE outbox SET content=x'' WHERE id=?", (mail.id,))
+        return bool(changed)
+
+    def outbox_mail(self, owner_id: str, mail_id: str) -> OutboxMail:
+        """One message in the outbox, or that was in it lately."""
+        return self._outbox_mail_from(self._outbox_row(owner_id, mail_id))
+
+    def outbox_content(self, owner_id: str, mail_id: str) -> bytes:
+        """The message as it was written, with its Bcc header."""
+        row = self._outbox_row(owner_id, mail_id)
+        if not row["content"]:
+            raise NotFound(mail_id)
+        where = self._outbox_where(self._outbox_mail_from(row), "content")
+        return zlib.decompress(self.keys.open(row["content"], where))
+
+    def outbox(self, owner_id: str) -> list[OutboxMail]:
+        """What this person still has in the outbox, the next to go first."""
+        rows = self._rows("SELECT * FROM outbox WHERE owner_id=? AND state NOT IN (?,?) "
+                          "ORDER BY send_at, rowid",
+                          (owner_id, *(state.value for state in _OUT_OF_OUTBOX)))
+        return [self._outbox_mail_from(row) for row in rows]
+
+    def outbox_in_state(self, state: OutboxState) -> list[OutboxMail]:
+        """Everyone's mail in this state, the next to go first."""
+        rows = self._rows("SELECT * FROM outbox WHERE state=? ORDER BY send_at, rowid",
+                          (state.value,))
+        return [self._outbox_mail_from(row) for row in rows]
+
+    def _outbox_row(self, owner_id: str, mail_id: str):
+        row = self._row("SELECT * FROM outbox WHERE id=? AND owner_id=?", (mail_id, owner_id))
+        if row is None:
+            raise NotFound(mail_id)
+        return row
+
+    def _outbox_mail_from(self, row) -> OutboxMail:
+        where = "outbox:%s:%s:details" % (row["owner_id"], row["id"])
+        return codec.outbox_mail(row, self._open(row["details"], where))
+
+    def _sealed_outbox_details(self, mail: OutboxMail) -> bytes:
+        details = {"to": [dc.asdict(recipient) for recipient in mail.to],
+                   "subject": mail.subject, "snippet": mail.snippet,
+                   "draft_id": mail.draft_id, "problem": mail.problem}
+        return self._seal(details, self._outbox_where(mail, "details"))
+
+    @staticmethod
+    def _outbox_where(mail: OutboxMail, column: str) -> str:
+        return "outbox:%s:%s:%s" % (mail.owner_id, mail.id, column)
 
     def unanswered(self, owner_id: str, sent_after: dt.datetime,
                    sent_before: dt.datetime) -> list[Message]:
