@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.25.0](https://github.com/Kevin-the-llm/kevin-email/compare/v0.24.0...v0.25.0) (2027-01-02)
+
+
+### Features
+
+* add Trash, report spam, and selecting several emails ([#132](https://github.com/Kevin-the-llm/kevin-email/issues/132)) ([01c4146](https://github.com/Kevin-the-llm/kevin-email/commit/01c4146b2300b6eabdf33f2cbd41777e5764d31c))
+* schedule an email to go out later ([#134](https://github.com/Kevin-the-llm/kevin-email/issues/134)) ([831589d](https://github.com/Kevin-the-llm/kevin-email/commit/831589d2a7cca394c7234048a8a7d48f06a52970))
+* show Gmail labels and change them ([#133](https://github.com/Kevin-the-llm/kevin-email/issues/133)) ([f3a3439](https://github.com/Kevin-the-llm/kevin-email/commit/f3a34394c6f47b0970c6083a69258eec63c8327f))
+
 ## [0.24.0](https://github.com/Kevin-the-llm/kevin-email/compare/v0.23.0...v0.24.0) (2027-01-02)
 
 
