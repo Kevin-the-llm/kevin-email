@@ -172,6 +172,11 @@ class SavingAgain(Composing):
         names = [part.get_filename() for part in mail.iter_attachments()]
         self.assertEqual(names, ["map.pdf"])
 
+    def test_without_its_quote_a_draft_has_no_pictures_left(self):
+        draft_id, _ = self.opened(self.reply())
+        mail = self.sent(self.build("Will do", forward_of=draft_id))
+        self.assertEqual(list(mail.iter_attachments()), [])
+
     def test_numbered_lines_stay_in_the_text(self):
         draft_id, draft = self.opened(self.build("1. drive\n2. cook"))
         self.assertEqual(draft["body_text"], "1. drive\n2. cook")

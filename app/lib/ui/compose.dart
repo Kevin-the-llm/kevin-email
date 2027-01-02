@@ -7,6 +7,7 @@ import '../data/mail_api.dart';
 import '../data/models.dart';
 import '../platform/file_picker.dart';
 import 'attachments.dart';
+import 'formatted_text.dart';
 import 'later.dart';
 import 'look.dart';
 import 'outgoing_files.dart';
@@ -26,9 +27,11 @@ class ComposeSeed {
     this.bcc = const [],
     this.subject = '',
     this.body = '',
+    this.formats = const [],
     this.inReplyTo,
     this.forwardOf,
-    this.forwardedText = '',
+    this.quotedText = '',
+    this.quoteOf,
     this.attachments = const [],
     this.threadId,
     this.draftId,
@@ -43,9 +46,16 @@ class ComposeSeed {
   final String? forwardOf;
   final List<Attachment> attachments;
 
-  /// The forwarded message, kept apart from [body] so Kevin's writing help
-  /// never changes what someone else wrote.
-  final String forwardedText;
+  /// The message answered or forwarded, under its heading. Kept apart from
+  /// [body] so Kevin's writing help never changes what someone else wrote.
+  final String quotedText;
+
+  /// The message whose layout the server puts under this. Null when there is
+  /// only [quotedText], as in a draft from an older server.
+  final String? quoteOf;
+
+  /// The styled parts of [body].
+  final List<TextFormat> formats;
 
   /// The saved draft this goes on with. Saving replaces it, sending removes it.
   final String? draftId;
@@ -63,6 +73,8 @@ class ComposeSeed {
   final bool isShared;
 
   bool get isReply => inReplyTo != null;
+
+  bool get isForward => quotedText.startsWith(_forwardedMarker);
 
   /// Answers [message], which is part of [thread], in the way [kind] says.
   factory ComposeSeed.answer(Thread thread, Message message, AnswerKind kind, {String body = ''}) {
@@ -86,6 +98,8 @@ class ComposeSeed {
       inReplyTo: message.id,
       threadId: thread.id,
       greet: true,
+      quotedText: _answeredText(message),
+      quoteOf: message.id,
     );
   }
 
@@ -93,7 +107,8 @@ class ComposeSeed {
     accountId: thread.accountId,
     subject: _hasPrefix(message.subject, const ['fwd:', 'fw:']) ? message.subject : 'Fwd: ${message.subject}',
     forwardOf: message.id,
-    forwardedText: _forwardedText(message),
+    quotedText: _forwardedText(message),
+    quoteOf: message.id,
     attachments: message.attachments,
     threadId: thread.id,
   );
@@ -112,10 +127,24 @@ class ComposeSeed {
       'To: ${message.to.map(_nameAndEmail).join(', ')}',
       if (message.cc.isNotEmpty) 'Cc: ${message.cc.map(_nameAndEmail).join(', ')}',
       '',
-      message.bodyText,
+      _bodyToQuote(message),
     ];
     return lines.join('\n');
   }
+
+  /// The original as Gmail puts it under a reply.
+  static String _answeredText(Message message) {
+    final heading = 'On ${fullDate(message.date)} ${_nameAndEmail(message.from)} wrote:';
+    final quotedLines = _bodyToQuote(message).split('\n').map((line) => '> $line');
+    return '$heading\n\n${quotedLines.join('\n')}';
+  }
+
+  /// The server takes a million characters. The layout is never cut.
+  static const _mostQuotedCharacters = 400000;
+
+  static String _bodyToQuote(Message message) => message.bodyText.length <= _mostQuotedCharacters
+      ? message.bodyText
+      : message.bodyText.substring(0, _mostQuotedCharacters);
 
   static String _nameAndEmail(Address address) =>
       address.name.isEmpty ? address.email : '${address.name} <${address.email}>';
@@ -127,15 +156,17 @@ class ComposeSeed {
     if (draft == null) return null;
     // A draft that was saved again leaves its old copy in Trash.
     final answered = t.messages.where((m) => !_isDraft(m) && !_isTrash(m)).lastOrNull;
-    final bodyEnd = _forwardedStart(draft.bodyText) ?? draft.bodyText.length;
+    final words = draft.draft ?? _plainDraft(draft.bodyText);
     return ComposeSeed(
       accountId: draft.accountId,
       to: draft.to,
       cc: draft.cc,
       bcc: draft.bcc,
       subject: draft.subject,
-      body: _withoutGap(draft.bodyText, bodyEnd),
-      forwardedText: draft.bodyText.substring(bodyEnd),
+      body: words.bodyText,
+      formats: words.formats,
+      quotedText: words.quotedText,
+      quoteOf: draft.draft == null || words.quotedText.isEmpty ? null : draft.id,
       // Each save makes a new message, so the files come from the last one.
       forwardOf: draft.attachments.isEmpty ? null : draft.id,
       attachments: draft.attachments,
@@ -143,6 +174,13 @@ class ComposeSeed {
       threadId: answered == null ? null : t.id,
       draftId: draft.id,
     );
+  }
+
+  /// A draft that is plain text. One from an older version of the app can have
+  /// a forwarded message in it.
+  static DraftText _plainDraft(String text) {
+    final bodyEnd = _forwardedStart(text) ?? text.length;
+    return DraftText(bodyText: _withoutGap(text, bodyEnd), quotedText: text.substring(bodyEnd));
   }
 
   /// Where the forwarded message starts. Null when there is none, also when
@@ -271,7 +309,7 @@ class ComposeEditor extends StatefulWidget {
 }
 
 class ComposeEditorState extends State<ComposeEditor> {
-  final _body = TextEditingController();
+  final _body = FormattedTextController();
   final _subject = TextEditingController();
   final _prompt = TextEditingController();
   late final _to = RecipientField('To', widget.seed.to);
@@ -287,7 +325,14 @@ class ComposeEditorState extends State<ComposeEditor> {
   Set<String> _myEmails = const {};
   List<Account> _accounts = const [];
   String _myName = '';
-  String? _accountId, _draftId, _forwardOf;
+  String? _accountId, _draftId, _forwardOf, _quoteOf;
+
+  /// The signature at the end of the text. The person may have changed it since.
+  String _signature = '';
+
+  /// What goes out under the person's own words. Empty once they removed it.
+  late String _quotedText = widget.seed.quotedText;
+  bool _isQuoteShown = false;
   List<Fix>? _fixes;
   bool _kevinWorking = false, _sending = false, _deleting = false, _helpOpen = false, _dirty = false;
 
@@ -304,10 +349,11 @@ class ComposeEditorState extends State<ComposeEditor> {
   void initState() {
     super.initState();
     _forwardOf = widget.seed.forwardOf;
+    _quoteOf = widget.seed.quoteOf;
     _accountId = widget.seed.accountId;
     _draftId = widget.seed.draftId;
     _subject.text = widget.seed.subject;
-    _body.text = widget.seed.body;
+    _body.write(widget.seed.body, widget.seed.formats);
     for (final c in [_body, _subject, for (final field in _recipientFields) field.input]) {
       c.addListener(() => _dirty = true);
     }
@@ -316,6 +362,15 @@ class ComposeEditorState extends State<ComposeEditor> {
     _helpOpen = !widget.compact;
     _loadMe();
     _uploadFiles();
+  }
+
+  /// On the web the box stays open when a newer message comes, and answers that one.
+  @override
+  void didUpdateWidget(ComposeEditor oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.seed.quoteOf == oldWidget.seed.quoteOf) return;
+    _quoteOf = widget.seed.quoteOf;
+    _quotedText = widget.seed.quotedText;
   }
 
   @override
@@ -365,12 +420,48 @@ class ComposeEditorState extends State<ComposeEditor> {
       // A draft keeps the recipients it was saved with, the person included.
       if (widget.seed.draftId == null) _dropMe();
       // Typing that started before me() came back is kept and still counts as a change.
-      if (!_dirty) {
-        if (widget.seed.greet && widget.seed.body.isNotEmpty) _body.text = _greeted(widget.seed.body);
-        _dirty = false;
-      }
+      final wasDirty = _dirty;
+      if (!_dirty && widget.seed.greet && widget.seed.body.isNotEmpty) _body.write(_greeted(widget.seed.body));
+      // A saved draft has its signature already.
+      if (widget.seed.draftId == null) _useSignatureOf(_account);
+      _dirty = wasDirty;
     });
   }
+
+  Account? get _account => _accounts.where((account) => account.id == _accountId).firstOrNull;
+
+  /// An older server sends plain text only.
+  bool get _canFormat => _account?.signature != null;
+
+  /// What stands between the person's words and their signature.
+  String get _signatureEnd => _signature.isEmpty ? '' : '\n\n$_signature';
+
+  /// How much of the text comes before the signature.
+  int get _wordsEnd => _body.text.length - (_body.text.endsWith(_signatureEnd) ? _signatureEnd.length : 0);
+
+  /// What the person wrote, without their signature.
+  String get _words => _body.text.substring(0, _wordsEnd);
+
+  /// Puts the account's signature at the end, in place of the last one. What is
+  /// typed stays, and so does the cursor.
+  void _useSignatureOf(Account? account) {
+    _body.replace(_wordsEnd, _body.text.length, '');
+    _signature = account?.signature ?? '';
+    final cursor = _words.isEmpty ? const TextSelection.collapsed(offset: 0) : _body.selection;
+    _body.replace(_body.text.length, _body.text.length, _signatureEnd);
+    _body.selection = cursor;
+  }
+
+  /// Puts [words] in place of the person's own, above their signature.
+  void _replaceWords(String words) {
+    _body.write(words + _signatureEnd);
+    _body.selection = TextSelection.collapsed(offset: words.length);
+  }
+
+  void _changeAccount(String? accountId) => setState(() {
+    _accountId = accountId;
+    if (widget.seed.draftId == null) _useSignatureOf(_account);
+  });
 
   /// Takes the person out of the recipients, unless they wrote only to themselves.
   void _dropMe() {
@@ -392,36 +483,38 @@ class ComposeEditorState extends State<ComposeEditor> {
 
   String _greeted(String text) {
     final first = _to.chosen.firstOrNull?.name.split(' ').first ?? '';
-    return '${first.isEmpty ? 'Hi' : 'Hi $first'},\n\n$text\n\n$_myName'.trimRight();
+    // A signature says who it is from.
+    final name = (_account?.signature ?? '').isEmpty ? _myName : '';
+    return '${first.isEmpty ? 'Hi' : 'Hi $first'},\n\n$text\n\n$name'.trimRight();
   }
 
   /// A suggested reply tapped in the web layout lands here.
   void setBody(String text) {
     setState(() {
-      _body.text = text.isEmpty ? _body.text : _greeted(text);
+      if (text.isNotEmpty) _replaceWords(_greeted(text));
       _fixes = null;
     });
   }
 
-  Outgoing _outgoing() => Outgoing(
-    accountId: _accountId ?? '',
-    to: _to.chosen,
-    cc: _cc.chosen,
-    bcc: _bcc.chosen,
-    subject: _subject.text,
-    bodyText: _fullText(),
-    inReplyTo: widget.seed.inReplyTo,
-    forwardOf: _forwardOf,
-    uploads: _files.uploadIds,
-    draftId: _draftId,
-  );
-
-  /// What the person wrote, then the message they forward, if any.
-  String _fullText() {
-    final forwarded = widget.seed.forwardedText;
-    if (forwarded.isEmpty) return _body.text;
-    if (_body.text.trim().isEmpty) return forwarded;
-    return '${_body.text.trimRight()}\n\n$forwarded';
+  Outgoing _outgoing() {
+    final hasQuote = _quotedText.isNotEmpty;
+    final own = hasQuote ? _body.text.trimRight() : _body.text;
+    final ownAndGap = hasQuote && own.isNotEmpty ? '$own\n\n' : own;
+    return Outgoing(
+      accountId: _accountId ?? '',
+      to: _to.chosen,
+      cc: _cc.chosen,
+      bcc: _bcc.chosen,
+      subject: _subject.text,
+      bodyText: '$ownAndGap$_quotedText',
+      formats: _body.formats(length: own.length),
+      // The server counts characters, and an emoji is one.
+      quote: hasQuote && _quoteOf != null ? Quote(messageId: _quoteOf!, start: ownAndGap.runes.length) : null,
+      inReplyTo: widget.seed.inReplyTo,
+      forwardOf: _forwardOf,
+      uploads: _files.uploadIds,
+      draftId: _draftId,
+    );
   }
 
   /// Saves the draft if anything changed. When that fails it asks what to
@@ -432,7 +525,7 @@ class ComposeEditorState extends State<ComposeEditor> {
     // A draft that is saved already is saved again, also when it is empty now.
     final empty =
         _draftId == null &&
-        _body.text.trim().isEmpty &&
+        _words.trim().isEmpty &&
         _subject.text.trim() == widget.seed.subject.trim() &&
         _files.all.isEmpty;
     if (!_dirty || empty) return true;
@@ -454,8 +547,9 @@ class ComposeEditorState extends State<ComposeEditor> {
     if (!mounted || signedOut) return true;
     if (saved == null) return _askToDiscard();
     _draftId = saved.id;
-    // Saving replaced the draft that held the files.
+    // Saving replaced the draft that held the files and the quote.
     if (widget.seed.draftId != null && _forwardOf != null) _forwardOf = saved.id;
+    if (widget.seed.draftId != null && _quoteOf != null) _quoteOf = saved.id;
     _dirty = false;
     _end(_savedWords());
     return true;
@@ -620,7 +714,7 @@ class ComposeEditorState extends State<ComposeEditor> {
     } else {
       _files.removeAll();
       setState(() {
-        _body.clear();
+        _replaceWords('');
         _fixes = null;
         _dirty = false;
       });
@@ -656,7 +750,8 @@ class ComposeEditorState extends State<ComposeEditor> {
   }
 
   Future<void> _kevin(String instruction) async {
-    final before = _body.text;
+    final before = _words;
+    final (textBefore, formatsBefore) = (_body.text, _body.formats());
     if (instruction != 'write' && before.trim().isEmpty) {
       say(context, 'Write something first, then Kevin can help.');
       return;
@@ -678,7 +773,7 @@ class ComposeEditorState extends State<ComposeEditor> {
     setState(() => _kevinWorking = false);
     if (out == null) return;
     setState(() {
-      _body.text = out;
+      _replaceWords(out);
       _kevinWrote = out;
     });
     if (instruction == 'write') _prompt.clear();
@@ -687,13 +782,13 @@ class ComposeEditorState extends State<ComposeEditor> {
       'Kevin wrote into your draft',
       action: 'Undo',
       onAction: () {
-        if (mounted) setState(() => _body.text = before);
+        if (mounted) setState(() => _body.write(textBefore, formatsBefore));
       },
     );
   }
 
   Future<void> _proofread() async {
-    final text = _body.text;
+    final text = _words;
     if (text.trim().isEmpty) {
       say(context, 'Write something first, then Kevin can proofread it.');
       return;
@@ -714,10 +809,9 @@ class ComposeEditorState extends State<ComposeEditor> {
   void _accept(Iterable<Fix> which) {
     final fixes = _fixes ?? const <Fix>[];
     final chosen = which.toSet();
-    var text = _body.text;
     // Apply from the end so earlier offsets stay right.
     for (final f in fixes.reversed.where(chosen.contains)) {
-      text = text.replaceRange(f.start, f.end, f.replacement);
+      _body.replace(f.start, f.end, f.replacement);
     }
     final shift = <Fix>[];
     for (final f in fixes.where((f) => !chosen.contains(f))) {
@@ -728,10 +822,7 @@ class ComposeEditorState extends State<ComposeEditor> {
         Fix(start: f.start + delta, end: f.end + delta, original: f.original, replacement: f.replacement, why: f.why),
       );
     }
-    setState(() {
-      _body.text = text;
-      _fixes = shift.isEmpty ? null : shift;
-    });
+    setState(() => _fixes = shift.isEmpty ? null : shift);
   }
 
   @override
@@ -789,11 +880,13 @@ class ComposeEditorState extends State<ComposeEditor> {
                 _headers(),
                 Padding(padding: const EdgeInsets.fromLTRB(16, 12, 16, 12), child: _editor(minLines: 8)),
                 ..._fileRows(),
-                _forwarded(),
+                _quoted(),
               ],
             ),
           ),
         ),
+        if (_canFormat && _fixes == null)
+          Padding(padding: const EdgeInsets.symmetric(horizontal: 8), child: FormatBar(_body)),
         // Proofreading replaces the Help me write panel until it is done.
         if (_fixes != null)
           Padding(padding: const EdgeInsets.fromLTRB(12, 0, 12, 12), child: _fixBar())
@@ -829,6 +922,8 @@ class ComposeEditorState extends State<ComposeEditor> {
             ),
             child: _editor(minLines: 3),
           ),
+          if (_canFormat && _fixes == null) FormatBar(_body),
+          ..._quotedAnswer(),
           ..._fileRows(),
           if (_fixes != null) Padding(padding: const EdgeInsets.only(top: 10), child: _fixBar()),
           if (_helpOpen) Padding(padding: const EdgeInsets.only(top: 10), child: _helpPanel(inline: true)),
@@ -892,9 +987,8 @@ class ComposeEditorState extends State<ComposeEditor> {
     return 'Reply to ${names.join(' and ')}';
   }
 
-  /// The forwarded message and its files, as they will be sent.
-  Widget _forwarded() {
-    final colors = context.mail;
+  /// The message that goes along and its files, as they will be sent.
+  Widget _quoted() {
     final seed = widget.seed;
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
@@ -903,12 +997,31 @@ class ComposeEditorState extends State<ComposeEditor> {
         children: [
           for (final attachment in seed.attachments)
             AttachmentRow(api: null, messageId: seed.forwardOf ?? '', attachment: attachment),
-          if (seed.forwardedText.isNotEmpty)
-            SelectableText(seed.forwardedText, style: TextStyle(fontSize: 14, height: 1.5, color: colors.soft)),
+          if (seed.isForward) _quotedWords() else ..._quotedAnswer(),
         ],
       ),
     );
   }
+
+  Widget _quotedWords() =>
+      SelectableText(_quotedText, style: TextStyle(fontSize: 14, height: 1.5, color: context.mail.soft));
+
+  /// The message answered, folded behind three dots as in Gmail.
+  List<Widget> _quotedAnswer() {
+    if (_quotedText.isEmpty) return const [];
+    return [
+      QuoteToggle(isShown: _isQuoteShown, onTap: () => setState(() => _isQuoteShown = !_isQuoteShown)),
+      if (_isQuoteShown) ...[
+        _quotedWords(),
+        TextButton(onPressed: _removeQuote, child: const Text('Remove quoted text')),
+      ],
+    ];
+  }
+
+  void _removeQuote() => setState(() {
+    _quotedText = '';
+    _dirty = true;
+  });
 
   /// Cc and Bcc show once they are asked for, or hold someone.
   List<Widget> _recipientRows() => [
@@ -943,7 +1056,7 @@ class ComposeEditorState extends State<ComposeEditor> {
 
   Widget _headers() {
     final p = context.mail;
-    final account = _accounts.where((a) => a.id == _accountId).firstOrNull;
+    final account = _account;
     return Column(
       children: [
         ComposeLine(
@@ -954,7 +1067,7 @@ class ComposeEditorState extends State<ComposeEditor> {
                   isExpanded: true,
                   underline: const SizedBox.shrink(),
                   items: [for (final a in _accounts) DropdownMenuItem(value: a.id, child: Text(a.displayName))],
-                  onChanged: (v) => setState(() => _accountId = v),
+                  onChanged: _changeAccount,
                 )
               : Row(
                   children: [
@@ -992,17 +1105,20 @@ class ComposeEditorState extends State<ComposeEditor> {
     if (fixes == null) {
       return Stack(
         children: [
-          TextField(
+          FormatShortcuts(
             controller: _body,
-            minLines: minLines,
-            maxLines: null,
-            readOnly: _kevinWorking,
-            style: style,
-            decoration: InputDecoration(
-              hintText: 'Write your message',
-              isCollapsed: true,
-              border: InputBorder.none,
-              hintStyle: TextStyle(color: p.soft),
+            child: TextField(
+              controller: _body,
+              minLines: minLines,
+              maxLines: null,
+              readOnly: _kevinWorking,
+              style: style,
+              decoration: InputDecoration(
+                hintText: 'Write your message',
+                isCollapsed: true,
+                border: InputBorder.none,
+                hintStyle: TextStyle(color: p.soft),
+              ),
             ),
           ),
           if (_kevinWorking)

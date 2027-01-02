@@ -17,7 +17,7 @@ from ..interfaces import ProviderError, Store
 from ..models import Account, Address, CalendarPart, Outgoing
 from . import rich_text
 from .parser import headers
-from .quote import quoted_html
+from .quote import pictures_in, quoted_html
 
 # (owner_id, upload_id) -> (filename, content_type, bytes). The API owns uploads.
 UploadReader = Callable[[str, str], tuple[str, str, bytes]]
@@ -85,9 +85,13 @@ def build(account: Account, owner_id: str, out: Outgoing, store: Store,
         shown_in_quote = _add_html(msg, owner_id, out, store)
     if out.forward_of:
         original = store.message(owner_id, out.forward_of)
-        is_quoted = out.quote is not None and out.quote.message_id == out.forward_of
+        if "drafts" in original.labels:
+            # The pictures of a quote that the person took out don't come along.
+            shown_in_quote |= pictures_in(original)
+        elif out.quote is None or out.quote.message_id != out.forward_of:
+            shown_in_quote = set()
         for att in original.attachments:
-            if is_quoted and att.id in shown_in_quote:
+            if att.id in shown_in_quote:
                 continue
             name, ctype, data = store.attachment(owner_id, out.forward_of, att.id)
             _attach(msg, name, ctype, data)

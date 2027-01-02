@@ -590,3 +590,24 @@ class PillField extends StatelessWidget {
 
 /// Up to [max] of [s], so a long thing never breaks a row.
 String clip(String s, [int max = 80]) => s.length <= max ? s : '${s.substring(0, math.max(0, max - 1))}…';
+
+/// Gmail's three dots, which show and hide the message quoted under another.
+class QuoteToggle extends StatelessWidget {
+  const QuoteToggle({super.key, required this.isShown, required this.onTap});
+  final bool isShown;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.mail;
+    return Align(
+      alignment: Alignment.centerLeft,
+      child: IconButton(
+        tooltip: isShown ? 'Hide quoted text' : 'Show quoted text',
+        icon: const Icon(Icons.more_horiz),
+        style: IconButton.styleFrom(foregroundColor: colors.chipInk, backgroundColor: colors.chip),
+        onPressed: onTap,
+      ),
+    );
+  }
+}

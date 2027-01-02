@@ -139,12 +139,12 @@ void main() {
   });
 
   testWidgets('a saved forward goes on with its files, from the newest save', (tester) async {
-    final forwarded = answer(message(), AnswerKind.forward).forwardedText;
+    final forwarded = answer(message(), AnswerKind.forward).quotedText;
     final draft = message(from: FakeMailApi.me_, label: 'drafts', body: 'FYI\n\n$forwarded', attachments: const [bill]);
     final seed = ComposeSeed.draft(
       Thread(id: 't1', accountId: 'a_gmail', subject: 'Trip', labels: const [], messages: [draft]),
     )!;
-    expect((seed.body, seed.forwardedText, seed.forwardOf), ('FYI', forwarded, 'm1'));
+    expect((seed.body, seed.quotedText, seed.forwardOf), ('FYI', forwarded, 'm1'));
 
     final api = NewIdOnSave();
     await pumpCompose(tester, seed, fake: api);
@@ -165,7 +165,7 @@ void main() {
     final seed = ComposeSeed.draft(
       Thread(id: 't1', accountId: 'a_gmail', subject: 'Trip', labels: const [], messages: [draft]),
     )!;
-    expect((seed.body, seed.forwardedText), (quoted, ''));
+    expect((seed.body, seed.quotedText), (quoted, ''));
   });
 
   testWidgets('phone: Reply all and Forward are under the last message', (tester) async {
@@ -200,7 +200,7 @@ void main() {
     expect(find.text('Reply to Dana and Sam'), findsOneWidget);
     await tapVisible(tester, find.text('Send').last);
     expect(emails(api.sent.single.to), ['dana@example.com', 'sam@example.com']);
-    expect(api.sent.single.bodyText, 'Count me in');
+    expect(api.sent.single.bodyText, startsWith('Count me in\n\nOn Dec '));
   });
 
   testWidgets('web: Forward opens Compose and saves the inline reply', (tester) async {
@@ -209,7 +209,7 @@ void main() {
     await tester.ensureVisible(inlineField);
     await tester.enterText(inlineField, 'Count me in');
     await tapVisible(tester, find.text('Forward'));
-    expect(api.drafts.values.single.outgoing.bodyText, 'Count me in');
+    expect(api.drafts.values.single.outgoing.bodyText, startsWith('Count me in\n\nOn Dec '));
     expect(find.textContaining('Forwarded message'), findsOneWidget);
   });
 }

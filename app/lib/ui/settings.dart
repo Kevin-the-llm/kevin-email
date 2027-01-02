@@ -7,6 +7,7 @@ import '../data/models.dart';
 import '../platform/google_sign_in.dart';
 import 'debug_log.dart';
 import 'look.dart';
+import 'sender_settings.dart';
 import 'sign_in.dart';
 import 'widgets.dart';
 
@@ -395,7 +396,11 @@ class _SettingsViewState extends State<SettingsView> {
                     ]),
                     if (s.undoSendSeconds != null) ...[
                       const SectionTitle('Sending'),
-                      _group([_undoSendRow(s.undoSendSeconds!)]),
+                      _group([
+                        _undoSendRow(s.undoSendSeconds!),
+                        for (final account in _me!.accounts)
+                          if (account.signature != null) _senderRow(account),
+                      ]),
                     ],
                     const SectionTitle('Security and app'),
                     _group([
@@ -550,6 +555,20 @@ class _SettingsViewState extends State<SettingsView> {
       onChanged: (choice) => _save(_with(undoSendSeconds: choice)),
     ),
   );
+
+  Widget _senderRow(Account account) => _row(
+    title: 'Name and signature',
+    subtitle: [account.senderName ?? '', account.email].where((part) => part.isNotEmpty).join(', '),
+    trailing: Icon(Icons.chevron_right, color: context.mail.soft),
+    onTap: () => _editSender(account),
+  );
+
+  Future<void> _editSender(Account account) async {
+    final saved = await Navigator.of(
+      context,
+    ).push<Account>(MaterialPageRoute(builder: (_) => SenderScreen(api: widget.api, account: account)));
+    if (saved != null && mounted) _load();
+  }
 
   /// Kept on this phone, not at home: each phone can ring differently.
   Widget _notifyRow(ValueNotifier<bool> onlyNeedsYou) => ValueListenableBuilder<bool>(

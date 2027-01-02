@@ -40,6 +40,11 @@ def quoted_html(owner_id: str, out: Outgoing, store: Store) -> QuotedHtml:
     return quoted
 
 
+def pictures_in(message: Message) -> set[str]:
+    """The ids of the attachments that a message's HTML shows as pictures."""
+    return set(_INLINE_SOURCE.findall(message.body_html or ""))
+
+
 def _markup(out: Outgoing, source: Message, store: Store) -> str:
     heading, _, quoted_text = out.quoted_text.partition("\n\n")
     if "drafts" in source.labels:
