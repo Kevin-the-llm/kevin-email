@@ -38,7 +38,7 @@ class TakenBack {
   final String draftId, threadId;
 }
 
-enum MailView { forYou, inbox, archived, all, unread, starred, sent, drafts, kevinSpam, trash }
+enum MailView { forYou, inbox, archived, all, unread, starred, sent, drafts, scheduled, kevinSpam, trash }
 
 abstract class MailApi {
   Future<ThreadPage> threads(MailView view, {String? account, String? cursor});
@@ -150,6 +150,12 @@ abstract class MailApi {
   /// Sends [outgoing] after the seconds in which the person can take it back.
   /// Null from an older server, which has sent it at once.
   Future<OutboxMail?> sendSoon(Outgoing outgoing);
+
+  /// Sends [outgoing] at [time]. Throws [MailRefused] on an older server.
+  Future<OutboxMail> sendLater(Outgoing outgoing, DateTime time);
+
+  /// Gives a message that waits another time.
+  Future<OutboxMail> reschedule(String outboxId, DateTime time);
 
   /// What still has to be sent, the next to go first. Empty from an older server.
   Future<List<OutboxMail>> outbox();

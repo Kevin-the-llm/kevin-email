@@ -219,6 +219,20 @@ void main() {
       expect(await api.outbox(), isEmpty);
     });
 
+    test('a chosen time goes along in UTC, and never falls back to sending at once', () async {
+      final time = DateTime.utc(2026, 12, 6, 14);
+      http.on('/v1/outbox', (_) => FakeHomeHttp.json(201, waiting));
+      await api.sendLater(out, time.toLocal());
+      expect((http.sent.last.json as Map)['send_at'], '2026-12-06T14:00:00.000Z');
+      http.on('/v1/outbox/o_1', (_) => FakeHomeHttp.json(200, waiting));
+      await api.reschedule('o_1', time);
+      expect(http.sent.last.json, {'send_at': '2026-12-06T14:00:00.000Z'});
+
+      http.answers['/v1/outbox'] = [(_) => FakeHomeHttp.json(404, {'error': 'not found'})];
+      await expectLater(api.sendLater(out, time), throwsA(isA<MailRefused>()));
+      expect(http.sent.last.url.path, '/v1/outbox');
+    });
+
     test('taking back, and too late for it', () async {
       http.on('/v1/outbox/o_1', (_) => FakeHomeHttp.json(200, {'draft_id': 'm1', 'thread_id': 't1'}));
       http.on('/v1/outbox/o_1', (_) => FakeHomeHttp.json(409, {'error': 'sent', 'code': 'already_sent'}));

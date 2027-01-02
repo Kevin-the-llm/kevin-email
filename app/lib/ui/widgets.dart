@@ -19,14 +19,17 @@ String shortDate(DateTime when) {
   final day = DateTime(t.year, t.month, t.day);
   if (day == today) return clockTime(t);
   if (day == today.subtract(const Duration(days: 1))) return 'Yesterday';
-  final md = '${_months[t.month - 1]} ${t.day}';
+  final md = monthAndDay(t);
   return t.year == now.year ? md : '$md, ${t.year}';
 }
+
+/// "Dec 3", for a local time.
+String monthAndDay(DateTime time) => '${_months[time.month - 1]} ${time.day}';
 
 /// The day and time in full, for the headers of a forwarded message.
 String fullDate(DateTime when) {
   final local = when.toLocal();
-  return '${_months[local.month - 1]} ${local.day}, ${local.year} at ${clockTime(local)}';
+  return '${monthAndDay(local)}, ${local.year} at ${clockTime(local)}';
 }
 
 String clockTime(DateTime when) {

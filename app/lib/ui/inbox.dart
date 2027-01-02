@@ -27,6 +27,7 @@ String viewName(MailView v) => switch (v) {
   MailView.starred => 'Starred',
   MailView.sent => 'Sent',
   MailView.drafts => 'Drafts',
+  MailView.scheduled => 'Scheduled',
   MailView.kevinSpam => 'Kevin/Spam',
   MailView.trash => 'Trash',
 };

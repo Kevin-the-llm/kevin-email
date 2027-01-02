@@ -8,6 +8,7 @@ import 'compose.dart';
 import 'inbox.dart';
 import 'labels.dart';
 import 'look.dart';
+import 'scheduled.dart';
 import 'search.dart';
 import 'settings.dart';
 import 'spam.dart';
@@ -303,6 +304,9 @@ class _WebLayoutState extends State<WebLayout> {
         onBack: () => setState(() => _searching = false),
         onOpen: _open,
       );
+    }
+    if (_view == MailView.scheduled && _label == null) {
+      return ScheduledView(api: widget.api, onCompose: _compose);
     }
     if (_view == MailView.kevinSpam && _label == null) {
       return SpamView(api: widget.api, selectedId: _threadId, onOpen: (t) => _open(t.id, t));
