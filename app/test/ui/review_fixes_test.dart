@@ -269,7 +269,7 @@ void main() {
     await tester.enterText(find.widgetWithText(TextField, 'Write your message'), 'Count me in');
     await tester.tap(find.byTooltip('Archive'));
     await tester.pumpAndSettle();
-    expect(api.drafts.values.single.outgoing.bodyText, 'Count me in');
+    expect(api.drafts.values.single.outgoing.bodyText, startsWith('Count me in\n\nOn Dec '));
   });
 
   testWidgets('Ask failing for another reason does not spin forever', (tester) async {
@@ -284,7 +284,7 @@ void main() {
     await tester.enterText(find.widgetWithText(TextField, 'Write your message'), 'Count me in');
     await tester.tap(find.text('Maple Street Dental'));
     await tester.pumpAndSettle();
-    expect(api.drafts.values.single.outgoing.bodyText, 'Count me in');
+    expect(api.drafts.values.single.outgoing.bodyText, startsWith('Count me in\n\nOn Dec '));
   });
 
   group('usableFixes', () {

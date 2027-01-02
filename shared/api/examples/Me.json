@@ -8,7 +8,9 @@
       "display_name": "Alex's Gmail",
       "status": "connected",
       "last_sync": "2026-12-05T15:40:00Z",
-      "provider_tls_group": "X25519MLKEM768"
+      "provider_tls_group": "X25519MLKEM768",
+      "sender_name": "Alex Rivera",
+      "signature": "Alex Rivera\n555-0100"
     }
   ]
 }

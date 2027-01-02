@@ -140,6 +140,36 @@ class AccountsTest(ApiCase, unittest.TestCase):
         qa = dict(good, email="qa@example.com", imap_host="qa-mail", smtp_host="qa-mail")
         self.assertEqual(self.call("POST", "/v1/accounts", qa)[0], 201, "allow-listed QA host")
 
+    def sender_name(self):
+        _, body, _, _ = self.call("GET", "/v1/me")
+        return body["accounts"][0]["sender_name"]
+
+    def test_the_name_is_the_one_on_earlier_mail(self):
+        self.assertEqual(self.sender_name(), "Alex", "the login's name, before any sent mail")
+        sent = message("m_sent", "t_sent", sender="alex@example.com", labels=("sent",))
+        sent.from_ = Address("Alex@example.com", "Alex Rivera")
+        self.store.upsert_message(RawMessage("a_gmail", "SENT", 90, b""), sent)
+        self.assertEqual(self.sender_name(), "Alex Rivera")
+
+    def test_sending_keeps_the_name_with_the_account(self):
+        mail = {"account_id": "a_gmail", "to": [{"email": "dana@example.com"}], "subject": "Hi",
+                "body_text": "Hi"}
+        self.assertEqual(self.call("POST", "/v1/drafts", mail)[0], 201)
+        self.assertEqual(self.store.account("u_alex", "a_gmail").sender_name, "Alex")
+
+    def test_change_name_and_signature(self):
+        path = "/v1/accounts/a_gmail/sender"
+        wanted = {"sender_name": " Alex R. ", "signature": "Alex\n555-0100\n"}
+        code, body, _, _ = self.call("PUT", path, wanted)
+        check(self, "/v1/accounts/{accountId}/sender", "PUT", 200, body)
+        self.assertEqual((code, body["sender_name"], body["signature"]),
+                         (200, "Alex R.", "Alex\n555-0100"))
+        self.assertEqual(self.sender_name(), "Alex R.")
+        self.assertEqual(self.call("PUT", path, dict(wanted, sender_name="A\nBcc: x"))[0], 400)
+        self.assertEqual(self.call("PUT", path, wanted, token=DANA)[0], 404)
+        self.assertEqual(self.call("PUT", path, dict(wanted, sender_name=""))[0], 200)
+        self.assertEqual(self.sender_name(), "", "an emptied name stays empty")
+
     def test_remove_only_your_own(self):
         code, body, _, _ = self.call("DELETE", "/v1/accounts/a_gmail", token=DANA)
         self.assertEqual(code, 404)
@@ -499,6 +529,21 @@ class SendTest(ApiCase, unittest.TestCase):
         self.assertIn(did, self.mailbox.drafts, "someone else can't send away your draft")
         self.assertEqual(self.call("DELETE", "/v1/drafts/" + did)[0], 204)
         self.assertEqual(self.call("PUT", "/v1/drafts/" + did, self.mail())[0], 404)
+
+    def test_a_formatted_draft_with_a_quote(self):
+        mail = self.mail(formats=[{"start": 0, "end": 2, "style": "bold"}],
+                         quote={"message_id": "m1", "start": 2})
+        code, body, _, _ = self.call("POST", "/v1/drafts", mail)
+        check(self, "/v1/drafts", "POST", 201, body)
+        self.assertEqual((code, body["outgoing"]["formats"], body["outgoing"]["quote"]),
+                         (201, mail["formats"], mail["quote"]))
+        refused = [{"formats": [{"start": 0, "end": 9999, "style": "bold"}]},
+                   {"formats": [{"start": 0, "end": 1, "style": "blink"}]},
+                   {"quote": {"message_id": "m1", "start": 9999}},
+                   {"quote": {"message_id": "m_dana", "start": 0}}]
+        for change in refused:
+            with self.subTest(change):
+                self.assertEqual(self.call("POST", "/v1/drafts", dict(mail, **change))[0], 400)
 
     def test_a_draft_needs_no_recipient_but_a_sent_mail_does(self):
         unaddressed = self.mail(to=[])

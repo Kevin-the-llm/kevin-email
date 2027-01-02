@@ -10,7 +10,8 @@ import datetime as dt
 import re
 
 from ..models import (
-    PHISHING_LEVELS, SPAM_LEVELS, UNDO_SEND_CHOICES, Address, CalendarPart, Outgoing, ProviderKind, Settings,
+    PHISHING_LEVELS, SPAM_LEVELS, TEXT_STYLES, UNDO_SEND_CHOICES, Address, CalendarPart, Outgoing,
+    ProviderKind, Quote, Settings, TextFormat,
 )
 
 
@@ -170,17 +171,57 @@ def outgoing(body, is_draft: bool = False) -> Outgoing:
     to, cc, bcc = addresses(b, "to"), addresses(b, "cc"), addresses(b, "bcc")
     if not is_draft and not (to or cc or bcc):
         raise Bad("to, cc or bcc needs at least one address")
+    body_text = string(b, "body_text", max_len=MAX_BODY_TEXT)
     return Outgoing(
         account_id=string(b, "account_id", max_len=100),
         to=to,
         subject=subject,
-        body_text=string(b, "body_text", max_len=MAX_BODY_TEXT),
+        body_text=body_text,
         cc=cc, bcc=bcc,
         in_reply_to=string(b, "in_reply_to", required=False, max_len=200),
         forward_of=string(b, "forward_of", required=False, max_len=200),
         uploads=list(uploads),
         draft_id=string(b, "draft_id", required=False, max_len=200),
-        calendar=calendar_part(b))
+        calendar=calendar_part(b),
+        formats=text_formats(b, len(body_text)),
+        quote=quote(b, len(body_text)))
+
+
+MAX_FORMATS = 1000
+
+
+def text_formats(body: dict, text_length: int) -> list[TextFormat] | None:
+    """The styled parts of body_text. None from an app that has no formatting."""
+    items = body.get("formats")
+    if items is None:
+        return None
+    if not isinstance(items, list) or len(items) > MAX_FORMATS:
+        raise Bad("formats must be a list of up to %d parts" % MAX_FORMATS)
+    formats = []
+    for item in items:
+        part = obj(item)
+        start = integer(part, "start", 0, 0, text_length)
+        end = integer(part, "end", start, start, text_length)
+        formats.append(TextFormat(start, end, string(part, "style", allowed=TEXT_STYLES)))
+    return formats
+
+
+def quote(body: dict, text_length: int) -> Quote | None:
+    """The message that is quoted, and where that starts in body_text."""
+    if body.get("quote") is None:
+        return None
+    part = obj(body["quote"])
+    return Quote(message_id=string(part, "message_id", max_len=200),
+                 start=integer(part, "start", 0, 0, text_length))
+
+
+def sender(body) -> dict:
+    """The name and signature for the mail an account sends."""
+    b = obj(body)
+    name = string(b, "sender_name", max_len=100).strip()
+    if not name.isprintable():
+        raise Bad("sender_name must be one line")
+    return {"sender_name": name, "signature": string(b, "signature", max_len=2000).strip()}
 
 
 # Gmail keeps scheduled mail this long too, give or take. A typo in the year

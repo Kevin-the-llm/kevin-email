@@ -12,6 +12,7 @@ import 'links.dart';
 import 'look.dart';
 import 'mail_html.dart';
 import 'mail_html_view.dart';
+import 'widgets.dart';
 
 /// How many pictures are fetched at the same time.
 const _picturesAtOnce = 4;
@@ -32,6 +33,7 @@ class _MessageBodyState extends State<MessageBody> {
   bool _remoteShown = false;
   bool _loading = false;
   bool _somePicturesFailed = false;
+  bool _isQuoteShown = false;
   late bool _alwaysFromSender = widget.message.showImages;
   String? _alwaysProblem;
 
@@ -113,7 +115,8 @@ class _MessageBodyState extends State<MessageBody> {
 
   @override
   Widget build(BuildContext context) {
-    final page = mailPage(htmlWithPictures(_html, _pictures));
+    final quotes = hasQuote(_html);
+    final page = mailPage(htmlWithPictures(_html, _pictures), foldsQuote: quotes && !_isQuoteShown);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -123,6 +126,8 @@ class _MessageBodyState extends State<MessageBody> {
           plainText: _message.bodyText,
           onLink: (address) => openMailLink(context, widget.api, _message, address),
         ),
+        if (quotes)
+          QuoteToggle(isShown: _isQuoteShown, onTap: () => setState(() => _isQuoteShown = !_isQuoteShown)),
       ],
     );
   }

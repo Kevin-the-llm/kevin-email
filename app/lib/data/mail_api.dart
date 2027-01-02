@@ -152,6 +152,9 @@ abstract class MailApi {
   Future<bool?> sharesGoogleContacts();
   Future<void> removeAccount(String accountId);
 
+  /// Sets the name and the signature for mail from an account.
+  Future<Account> saveSender(String accountId, {required String name, required String signature});
+
   /// Sends home a file to attach to a mail being written, and gives the id that
   /// [Outgoing.uploads] names it by. Home keeps it for 24 hours.
   Future<String> upload(String filename, Uint8List bytes);

@@ -8,6 +8,7 @@ import '../platform/google_sign_in.dart';
 import 'blocked_senders.dart';
 import 'debug_log.dart';
 import 'look.dart';
+import 'sender_settings.dart';
 import 'sign_in.dart';
 import 'swipes.dart';
 import 'widgets.dart';
@@ -427,7 +428,11 @@ class _SettingsViewState extends State<SettingsView> {
                     ]),
                     if (s.undoSendSeconds != null) ...[
                       const SectionTitle('Sending'),
-                      _group([_undoSendRow(s.undoSendSeconds!)]),
+                      _group([
+                        _undoSendRow(s.undoSendSeconds!),
+                        for (final account in _me!.accounts)
+                          if (account.signature != null) _senderRow(account),
+                      ]),
                     ],
                     if (s.swipeLeft != null && s.swipeRight != null) ...[
                       const SectionTitle('Mail swipe actions'),
@@ -600,6 +605,20 @@ class _SettingsViewState extends State<SettingsView> {
       onChanged: (choice) => _save(_with(undoSendSeconds: choice)),
     ),
   );
+
+  Widget _senderRow(Account account) => _row(
+    title: 'Name and signature',
+    subtitle: [account.senderName ?? '', account.email].where((part) => part.isNotEmpty).join(', '),
+    trailing: Icon(Icons.chevron_right, color: context.mail.soft),
+    onTap: () => _editSender(account),
+  );
+
+  Future<void> _editSender(Account account) async {
+    final saved = await Navigator.of(
+      context,
+    ).push<Account>(MaterialPageRoute(builder: (_) => SenderScreen(api: widget.api, account: account)));
+    if (saved != null && mounted) _load();
+  }
 
   Widget _swipeRow(String title, Swipe chosen, ValueChanged<Swipe> onChanged) => _row(
     title: title,

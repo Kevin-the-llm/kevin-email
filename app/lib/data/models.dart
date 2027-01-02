@@ -281,6 +281,7 @@ class Message {
     this.remoteImages = 0,
     this.showImages = false,
     this.senderVerified = false,
+    this.draft,
     this.senderBlocked = false,
   });
   final String id, threadId, accountId, subject, bodyText;
@@ -310,6 +311,9 @@ class Message {
   final List<String> labels;
   final KevinMark kevin;
 
+  /// Only on a draft that this app or another wrote with formatting.
+  final DraftText? draft;
+
   factory Message.fromJson(Map<String, dynamic> j) => Message(
         id: j['id'] as String,
         threadId: j['thread_id'] as String,
@@ -331,6 +335,7 @@ class Message {
         labels: _strings(j['labels']),
         kevin: KevinMark.fromJson(j['kevin'] as Map<String, dynamic>),
         senderVerified: (j['sender_verified'] as bool?) ?? false,
+        draft: j['draft'] == null ? null : DraftText.fromJson(j['draft'] as Map<String, dynamic>),
         senderBlocked: (j['sender_blocked'] as bool?) ?? false,
       );
 }
@@ -702,12 +707,18 @@ class Account {
     required this.status,
     this.lastSync,
     this.providerTlsGroup,
+    this.senderName,
+    this.signature,
   });
   final String id, email, displayName;
   final ProviderKind kind;
   final AccountStatus status;
   final DateTime? lastSync;
   final String? providerTlsGroup;
+
+  /// The name on mail from this account, and the text under a new email. Null
+  /// from a server that has neither, and no formatting.
+  final String? senderName, signature;
 
   factory Account.fromJson(Map<String, dynamic> j) => Account(
         id: j['id'] as String,
@@ -720,6 +731,8 @@ class Account {
             : AccountStatus.values.asNameMap()[j['status']] ?? AccountStatus.offline,
         lastSync: j['last_sync'] == null ? null : _date(j['last_sync']),
         providerTlsGroup: j['provider_tls_group'] as String?,
+        senderName: j['sender_name'] as String?,
+        signature: j['signature'] as String?,
       );
 }
 
@@ -771,6 +784,50 @@ class AccountCreate {
 }
 
 /// A message being written: what the API calls Outgoing.
+enum TextMark { bold, italic, underline, strikethrough }
+
+/// A styled part of a text. [start] and [end] count characters as the server
+/// does, so an emoji is one.
+class TextFormat {
+  const TextFormat({required this.start, required this.end, required this.mark});
+  final int start, end;
+  final TextMark mark;
+
+  factory TextFormat.fromJson(Map<String, dynamic> j) => TextFormat(
+        start: j['start'] as int,
+        end: j['end'] as int,
+        mark: TextMark.values.byName(j['style'] as String),
+      );
+  Map<String, dynamic> toJson() => {'start': start, 'end': end, 'style': mark.name};
+}
+
+/// What a saved draft goes on with.
+class DraftText {
+  const DraftText({required this.bodyText, this.formats = const [], this.quotedText = ''});
+  final String bodyText;
+  final List<TextFormat> formats;
+
+  /// The message quoted under it. Empty when there is none.
+  final String quotedText;
+
+  factory DraftText.fromJson(Map<String, dynamic> j) => DraftText(
+        bodyText: j['body_text'] as String,
+        formats: _list(j['formats'], TextFormat.fromJson),
+        quotedText: (j['quoted_text'] as String?) ?? '',
+      );
+}
+
+/// The message that the end of a body quotes, from character [start] on.
+class Quote {
+  const Quote({required this.messageId, required this.start});
+  final String messageId;
+  final int start;
+
+  factory Quote.fromJson(Map<String, dynamic> j) =>
+      Quote(messageId: j['message_id'] as String, start: j['start'] as int);
+  Map<String, dynamic> toJson() => {'message_id': messageId, 'start': start};
+}
+
 class Outgoing {
   const Outgoing({
     required this.accountId,
@@ -783,8 +840,14 @@ class Outgoing {
     this.forwardOf,
     this.uploads = const [],
     this.draftId,
+    this.formats,
+    this.quote,
   });
   final String accountId, subject, bodyText;
+
+  /// Null sends plain text only.
+  final List<TextFormat>? formats;
+  final Quote? quote;
   final List<Address> to, cc, bcc;
   final String? inReplyTo, forwardOf, draftId;
   final List<String> uploads;
@@ -800,6 +863,8 @@ class Outgoing {
         forwardOf: j['forward_of'] as String?,
         uploads: _strings(j['uploads']),
         draftId: j['draft_id'] as String?,
+        formats: j['formats'] == null ? null : _list(j['formats'], TextFormat.fromJson),
+        quote: j['quote'] == null ? null : Quote.fromJson(j['quote'] as Map<String, dynamic>),
       );
   Map<String, dynamic> toJson() => {
         'account_id': accountId,
@@ -812,6 +877,8 @@ class Outgoing {
         if (forwardOf != null) 'forward_of': forwardOf,
         if (uploads.isNotEmpty) 'uploads': uploads,
         if (draftId != null) 'draft_id': draftId,
+        if (formats != null) 'formats': [for (final format in formats!) format.toJson()],
+        'quote': ?quote?.toJson(),
       };
 }
 

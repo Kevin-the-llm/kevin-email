@@ -586,6 +586,12 @@ class HttpMailApi implements MailApi {
     await _call('DELETE', '/v1/accounts/${_id(accountId)}');
   }
 
+  @override
+  Future<Account> saveSender(String accountId, {required String name, required String signature}) async {
+    final sender = {'sender_name': name, 'signature': signature};
+    return Account.fromJson(_obj(await _call('PUT', '/v1/accounts/${_id(accountId)}/sender', body: sender)));
+  }
+
   // ----- Writing -----
 
   @override

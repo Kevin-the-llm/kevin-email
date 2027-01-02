@@ -107,6 +107,8 @@ class AccountSync:
         self.metrics.set("kevinmail_idle_heartbeat_seconds", {"account": self.account_id}, self.now())
 
     def _status(self, account: Account, status: AccountStatus, **changes) -> None:
+        # Read again: the person may have changed their name or signature since.
+        account = self._account() or account
         changed = account.status != status
         account = dc.replace(account, status=status, **changes)
         self.store.update_account(account)

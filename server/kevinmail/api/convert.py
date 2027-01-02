@@ -11,10 +11,12 @@ import re
 from ..bookings.booking import Booking
 from ..models import (
     Account, Address, BlockedSender, Briefing, Event, Folder, KevinMark, KEVIN_SPAM_LABEL, Message, Nudge,
-    OutboxMail, Settings, Subscription,
+    OutboxMail, Settings, Subscription, TextFormat,
     Thread, ThreadSummary, Triage, Verdict,
 )
 from ..outbox import seconds_to_take_back
+from ..safety.visible import visible_text
+from ..sync import rich_text
 
 
 def when(d: dt.datetime | None) -> str | None:
@@ -41,10 +43,12 @@ def same_mailbox_key(address: str) -> str:
     return address.lower()
 
 
-def account(a: Account) -> dict:
+def account(a: Account, sender_name: str | None = None) -> dict:
+    """sender_name is the one to show while none was chosen."""
     return {"id": a.id, "kind": _v(a.kind), "email": a.email,
             "display_name": a.display_name, "status": _v(a.status),
-            "last_sync": when(a.last_sync), "provider_tls_group": a.provider_tls_group}
+            "last_sync": when(a.last_sync), "provider_tls_group": a.provider_tls_group,
+            "sender_name": a.sender_name or sender_name or "", "signature": a.signature}
 
 
 def folder(f: Folder) -> dict:
@@ -140,7 +144,34 @@ def message(m: Message, km: KevinMark,
            "sender_blocked": sender_blocked}
     if m.reply_to is not None:
         out["reply_to"] = address(m.reply_to)
+    if "drafts" in m.labels and html is not None:
+        out["draft"] = draft_text(m)
     return out
+
+
+def draft_text(m: Message) -> dict:
+    """DraftText as in openapi.yaml: what Compose goes on with."""
+    own_html, quote_html = rich_text.split_quote(m.body_html)
+    text, formats = rich_text.from_html(own_html)
+    out = {"body_text": text, "formats": [text_format(f) for f in formats]}
+    if quote_html is not None:
+        out["quoted_text"] = _quoted_text(m.body_text, quote_html)
+    return out
+
+
+def _quoted_text(body_text: str, quote_html: str) -> str:
+    """The quoted part of a draft's text. The plain text marks each quoted line
+    with "> ", so it is used where the quote can be found in it."""
+    shown, _ = visible_text(quote_html)
+    if not shown:
+        return ""
+    # The first such line: a forwarded forward has the same heading again inside.
+    heading = re.search("^" + re.escape(shown.split("\n")[0]), body_text, re.MULTILINE)
+    return body_text[heading.start():] if heading else shown
+
+
+def text_format(f: TextFormat) -> dict:
+    return {"start": f.start, "end": f.end, "style": f.style}
 
 
 def thread(t: Thread, marks: dict[str, KevinMark], kevin_summary: dict | None,

@@ -2,7 +2,8 @@
 
 Replies get In-Reply-To and References from the message answered, so every
 mail client threads them. Forwards carry the original's attachments. Bcc goes
-to the envelope only, never into the headers of mail that goes out.
+to the envelope only, never into the headers of mail that goes out. Mail from
+an app with formatting has an HTML part beside the plain text.
 """
 from __future__ import annotations
 
@@ -14,7 +15,9 @@ from typing import Callable
 
 from ..interfaces import ProviderError, Store
 from ..models import Account, Address, CalendarPart, Outgoing
+from . import rich_text
 from .parser import headers
+from .quote import pictures_in, quoted_html
 
 # (owner_id, upload_id) -> (filename, content_type, bytes). The API owns uploads.
 UploadReader = Callable[[str, str], tuple[str, str, bytes]]
@@ -52,7 +55,7 @@ def build(account: Account, owner_id: str, out: Outgoing, store: Store,
           uploads: UploadReader | None = None, draft: bool = False) -> Composed:
     _check(out.to + out.cc + out.bcc)
     msg = EmailMessage(policy=email.policy.SMTP)
-    msg["From"] = account.email
+    msg["From"] = _fmt([Address(account.email, account.sender_name or "")])
     if out.to:
         msg["To"] = _fmt(out.to)
     if out.cc:
@@ -77,9 +80,19 @@ def build(account: Account, owner_id: str, out: Outgoing, store: Store,
     msg.set_content(out.body_text or "", charset="utf-8")
     if out.calendar:
         _add_calendar(msg, out.calendar)
+    shown_in_quote: set[str] = set()
+    if out.formats is not None or out.quote is not None:
+        shown_in_quote = _add_html(msg, owner_id, out, store)
     if out.forward_of:
         original = store.message(owner_id, out.forward_of)
+        if "drafts" in original.labels:
+            # The pictures of a quote that the person took out don't come along.
+            shown_in_quote |= pictures_in(original)
+        elif out.quote is None or out.quote.message_id != out.forward_of:
+            shown_in_quote = set()
         for att in original.attachments:
+            if att.id in shown_in_quote:
+                continue
             name, ctype, data = store.attachment(owner_id, out.forward_of, att.id)
             _attach(msg, name, ctype, data)
     if out.uploads:
@@ -89,6 +102,23 @@ def build(account: Account, owner_id: str, out: Outgoing, store: Store,
             _attach(msg, *uploads(owner_id, upload_id))
     rcpts = list(dict.fromkeys(a.email.strip() for a in out.to + out.cc + out.bcc))
     return Composed(msg.as_bytes(), rcpts, mid, in_reply_to, refs)
+
+
+def _add_html(msg: EmailMessage, owner_id: str, out: Outgoing, store: Store) -> set[str]:
+    """Add the HTML beside the plain text. Returns the ids of the attachments
+    that the quoted message shows as pictures, which are in it now."""
+    own_html = '<div dir="ltr">%s</div>' % rich_text.to_html(out.own_text, out.formats or [])
+    if out.quote is None:
+        msg.add_alternative(own_html, subtype="html")
+        return set()
+    quoted = quoted_html(owner_id, out, store)
+    msg.add_alternative(own_html + "<br>" + quoted.html, subtype="html")
+    html_part = msg.get_payload()[-1]
+    for content_id, (ctype, data) in quoted.pictures.items():
+        maintype, _, subtype = ctype.partition("/")
+        html_part.add_related(data, maintype=maintype, subtype=subtype, cid="<%s>" % content_id,
+                              disposition="inline")
+    return quoted.shown_attachments
 
 
 def ready_to_send(rfc822: bytes) -> Composed:

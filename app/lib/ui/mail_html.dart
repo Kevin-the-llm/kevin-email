@@ -249,11 +249,17 @@ String withLongWordsBreakable(String bodyHtml) {
 const mailPageViewport =
     'width=device-width, initial-scale=1, minimum-scale=1, maximum-scale=1, user-scalable=no';
 
+const _foldedQuote = 'blockquote.gmail_quote{display:none;}';
+
+/// Whether [bodyHtml] quotes an earlier message, as Gmail and this app do.
+bool hasQuote(String bodyHtml) => bodyHtml.contains('<blockquote class="gmail_quote"');
+
 /// The whole page for the mail view: [bodyHtml] inside a document with the
 /// mail CSP, a phone-width viewport, and styles that keep wide mail inside.
 /// The views shrink what is still too wide, such as a row that can't wrap.
 /// MailHtmlView.kt finds the bare `<body>` tag to do that, so keep it bare.
-String mailPage(String bodyHtml) {
+/// With [foldsQuote], what the mail quotes is left out.
+String mailPage(String bodyHtml, {bool foldsQuote = false}) {
   final fitted = withWidthsCapped(withoutViewportHeights(bodyHtml));
   final body = withLongWordsBreakable(fitted);
   return '<!DOCTYPE html><html><head><meta charset="utf-8">'
@@ -270,5 +276,6 @@ String mailPage(String bodyHtml) {
       'a{color:#17616B;overflow-wrap:anywhere;}'
       // On a phone, padding counts inside a box's width, not on top of it.
       '@media (max-width:600px){*{box-sizing:border-box !important;}}'
+      '${foldsQuote ? _foldedQuote : ''}'
       '</style></head><body>$body</body></html>';
 }

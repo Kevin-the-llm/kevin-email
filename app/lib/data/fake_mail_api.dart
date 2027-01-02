@@ -92,6 +92,8 @@ class FakeMailApi implements MailApi {
       status: AccountStatus.connected,
       lastSync: DateTime.utc(2026, 12, 5, 15, 40),
       providerTlsGroup: 'X25519MLKEM768',
+      senderName: 'Alex',
+      signature: '',
     ),
   ];
   /// The demo has no home server, so no memory either. Tests change this.
@@ -402,9 +404,22 @@ class FakeMailApi implements MailApi {
         starred: s.starred,
         labels: s.labels,
         kevin: s.kevin,
+        draft: _draftText(draft.outgoing),
       ),
     ],
   );
+
+  static DraftText? _draftText(Outgoing outgoing) {
+    if (outgoing.formats == null) return null;
+    final quoteStart = outgoing.quote?.start;
+    if (quoteStart == null) return DraftText(bodyText: outgoing.bodyText, formats: outgoing.formats!);
+    final characters = outgoing.bodyText.runes;
+    return DraftText(
+      bodyText: String.fromCharCodes(characters.take(quoteStart)).trimRight(),
+      formats: outgoing.formats!,
+      quotedText: String.fromCharCodes(characters.skip(quoteStart)),
+    );
+  }
 
   ThreadSummary _copy(
     ThreadSummary t, {
@@ -759,6 +774,24 @@ class FakeMailApi implements MailApi {
   Future<void> removeAccount(String accountId) async {
     _check();
     _accounts.removeWhere((a) => a.id == accountId);
+  }
+
+  @override
+  Future<Account> saveSender(String accountId, {required String name, required String signature}) async {
+    _check();
+    final index = _accounts.indexWhere((a) => a.id == accountId);
+    final old = _accounts[index];
+    return _accounts[index] = Account(
+      id: old.id,
+      kind: old.kind,
+      email: old.email,
+      displayName: old.displayName,
+      status: old.status,
+      lastSync: old.lastSync,
+      providerTlsGroup: old.providerTlsGroup,
+      senderName: name,
+      signature: signature,
+    );
   }
 
   @override

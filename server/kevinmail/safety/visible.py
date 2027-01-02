@@ -545,6 +545,10 @@ def visible_text(html):
 _URLISH = re.compile(r"<[^<>\n]{1,200}>|https?://\S+|mailto:\S+|\[image:[^\]]{0,500}\]", re.I)
 
 
+# "1. " before a list item, also in a quote. The HTML has <ol> there, and no number.
+_LIST_NUMBER = re.compile(r"^[>\s]*\d{1,3}\.\s")
+
+
 def _tokens(text):
     """Words only. Link targets and image placeholders are dropped first: the
     plain part spells them out, the visible HTML shows only the link text."""
@@ -561,7 +565,7 @@ def plain_seen_in(plain, visible):
     seen = " " + " ".join(_tokens(visible)) + " "
     kept, dropped = [], []
     for line in (plain or "").splitlines():
-        toks = _tokens(line)
+        toks = _tokens(_LIST_NUMBER.sub("", line))
         if not toks or (" " + " ".join(toks) + " ") in seen:
             kept.append(line)
         else:
