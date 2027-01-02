@@ -29,6 +29,24 @@ Future<void> putBack(MailApi api, String threadId, List<String> labels, {DateTim
   await api.act(threadId, 'archive');
 }
 
+/// Takes a mute back, and puts the thread back where it was ([putBack]).
+Future<void> undoMute(MailApi api, String threadId, List<String> labels, {DateTime? snoozedUntil}) async {
+  await api.act(threadId, 'unmute');
+  await putBack(api, threadId, labels, snoozedUntil: snoozedUntil);
+}
+
+/// Takes a move to [label] back. A label that the thread had before stays on.
+Future<void> undoMove(
+  MailApi api,
+  String threadId,
+  String label,
+  List<String> labels, {
+  DateTime? snoozedUntil,
+}) async {
+  if (!labels.contains(label)) await api.act(threadId, 'remove_label', label: label);
+  await putBack(api, threadId, labels, snoozedUntil: snoozedUntil);
+}
+
 /// The newest message that somebody else wrote, or null in the person's own mail.
 Message? newestReceived(Thread thread) {
   for (final message in thread.messages.reversed) {

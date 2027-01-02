@@ -14,6 +14,9 @@ enum BulkAction {
   markUnread,
   snooze,
   labels,
+  move,
+  mute,
+  unmute,
   reportSpam,
 }
 
@@ -34,6 +37,9 @@ class SelectionBar extends StatelessWidget {
   final ValueChanged<BulkAction> onAction;
   final VoidCallback onSelectAll, onClose;
 
+  /// These have no button of their own, because a phone has no room for it.
+  static const _inMenu = {BulkAction.move, BulkAction.mute, BulkAction.unmute, BulkAction.reportSpam};
+
   static (String, IconData) _look(BulkAction action) => switch (action) {
     BulkAction.archive => ('Archive', Icons.archive_outlined),
     BulkAction.moveToInbox || BulkAction.restore => ('Move to Inbox', Icons.move_to_inbox_outlined),
@@ -43,6 +49,9 @@ class SelectionBar extends StatelessWidget {
     BulkAction.markUnread => ('Mark unread', Icons.mark_email_unread_outlined),
     BulkAction.snooze => ('Snooze', Icons.schedule),
     BulkAction.labels => ('Labels', Icons.label_outline),
+    BulkAction.move => ('Move to', Icons.drive_file_move_outline),
+    BulkAction.mute => ('Mute', Icons.notifications_off_outlined),
+    BulkAction.unmute => ('Unmute', Icons.notifications_outlined),
     BulkAction.reportSpam => ('Report spam', Icons.report_outlined),
   };
 
@@ -70,7 +79,7 @@ class SelectionBar extends StatelessWidget {
               child: FittedBox(
                 fit: BoxFit.scaleDown,
                 alignment: Alignment.centerRight,
-                child: Row(children: [for (final action in actions) _button(action), _selectAll()]),
+                child: Row(children: _buttons()),
               ),
             ),
           ],
@@ -78,6 +87,25 @@ class SelectionBar extends StatelessWidget {
       ),
     );
   }
+
+  List<Widget> _buttons() {
+    final inMenu = actions.where(_inMenu.contains).toList();
+    return [
+      for (final action in actions)
+        if (!_inMenu.contains(action)) _button(action),
+      _selectAll(),
+      if (inMenu.isNotEmpty) _menu(inMenu),
+    ];
+  }
+
+  Widget _menu(List<BulkAction> inMenu) => PopupMenuButton<BulkAction>(
+    tooltip: 'More',
+    icon: const Icon(Icons.more_vert),
+    onSelected: onAction,
+    itemBuilder: (_) => [
+      for (final action in inMenu) PopupMenuItem(value: action, child: Text(_look(action).$1)),
+    ],
+  );
 
   Widget _button(BulkAction action) {
     final (name, icon) = _look(action);

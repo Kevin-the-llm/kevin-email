@@ -2,6 +2,7 @@
 // person's own tap on Send is the only thing that sends.
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../data/mail_api.dart';
 import '../data/models.dart';
@@ -272,6 +273,7 @@ class ComposeEditor extends StatefulWidget {
 
 class ComposeEditorState extends State<ComposeEditor> {
   final _body = TextEditingController();
+  final _bodyFocus = FocusNode();
   final _subject = TextEditingController();
   final _prompt = TextEditingController();
   late final _to = RecipientField('To', widget.seed.to);
@@ -324,6 +326,7 @@ class ComposeEditorState extends State<ComposeEditor> {
       c.dispose();
     }
     _files.dispose();
+    _bodyFocus.dispose();
     super.dispose();
   }
 
@@ -389,6 +392,9 @@ class ComposeEditorState extends State<ComposeEditor> {
       _dirty = true;
     });
   }
+
+  /// For the keyboard's Reply, which goes on with writing.
+  void focusBody() => _bodyFocus.requestFocus();
 
   String _greeted(String text) {
     final first = _to.chosen.firstOrNull?.name.split(' ').first ?? '';
@@ -735,7 +741,17 @@ class ComposeEditorState extends State<ComposeEditor> {
   }
 
   @override
-  Widget build(BuildContext context) => widget.compact ? _compact() : _full();
+  Widget build(BuildContext context) => CallbackShortcuts(
+    bindings: {
+      const SingleActivator(LogicalKeyboardKey.enter, control: true): _sendByKey,
+      const SingleActivator(LogicalKeyboardKey.enter, meta: true): _sendByKey,
+    },
+    child: widget.compact ? _compact() : _full(),
+  );
+
+  void _sendByKey() {
+    if (!_sending) _send();
+  }
 
   String get _title {
     if (widget.seed.draftId != null) return 'Draft';
@@ -994,6 +1010,7 @@ class ComposeEditorState extends State<ComposeEditor> {
         children: [
           TextField(
             controller: _body,
+            focusNode: _bodyFocus,
             minLines: minLines,
             maxLines: null,
             readOnly: _kevinWorking,
