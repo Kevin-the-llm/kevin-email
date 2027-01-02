@@ -360,7 +360,7 @@ void main() {
 /// The parcel thread, with a later safe message after the phishing one.
 class _PhishThenReply extends FakeMailApi {
   @override
-  Future<Thread> thread(String threadId) async {
+  Future<Thread> thread(String threadId, {bool trash = false}) async {
     final t = await super.thread(threadId);
     final bad = t.messages.single;
     final reply = Message(

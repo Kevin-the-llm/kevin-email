@@ -42,6 +42,8 @@ class StoreOnlyMailbox:
                 self.store.set_flags(m.account_id, m.id, labels=[x for x in labels if x != "INBOX"])
             elif action == "trash":
                 self.store.set_flags(m.account_id, m.id, labels=["TRASH"])
+            elif action == "restore":
+                self.store.set_flags(m.account_id, m.id, labels=["INBOX"])
             elif action == "move":
                 self.store.set_flags(m.account_id, m.id, labels=[label])
             elif action == "add_label" and label not in labels:
@@ -51,7 +53,7 @@ class StoreOnlyMailbox:
         summary = getattr(self.store, "_summary", None)    # FakeStore's
         if summary is not None:
             return summary(owner_id, thread_id)
-        for view in ("all", "kevin_spam", "sent", "drafts", "starred"):
+        for view in ("all", "kevin_spam", "trash", "sent", "drafts", "starred"):
             cursor = None
             while True:
                 page = self.store.threads(owner_id, view, cursor=cursor, limit=100)

@@ -106,7 +106,8 @@ class GmailSession(Base):
         self.assertEqual(roles["[Gmail]/All Mail"], "archive")
         self.assertEqual(roles["[Gmail]/Drafts"], "drafts")
         self.assertNotIn("[Gmail]", roles)                 # \Noselect
-        self.assertEqual([f.id for f in s.sync_folders()], ["[Gmail]/All Mail"])
+        self.assertEqual([f.id for f in s.sync_folders()],
+                         ["[Gmail]/All Mail", "[Gmail]/Trash"])
 
     def test_fetch_gmail_extras_oldest_first(self):
         mails = fixtures()
@@ -253,7 +254,7 @@ class GoogleMailSession(Base):
     def test_all_mail_found_by_flag(self):
         self.srv.deliver(fixture("plain.eml"))
         s = self.connect()
-        [f] = s.sync_folders()
+        [f, _trash] = s.sync_folders()
         self.assertEqual(f.id, "[Google Mail]/All Mail")
         self.assertEqual(f.name, "All Mail")
         self.assertEqual(s.folder_for("drafts").name, "Drafts")
@@ -276,10 +277,12 @@ class PlainSession(Base):
     def test_sync_folders_by_role(self):
         s = self.connect()
         self.assertEqual(sorted(f.role for f in s.sync_folders()),
-                         ["archive", "drafts", "inbox", "sent"])
+                         ["archive", "drafts", "inbox", "sent", "trash"])
         s.ensure_folder("Kevin/Spam")
         s.list_folders()
-        self.assertIn("kevin_spam", [f.role for f in s.sync_folders()])
+        roles = [f.role for f in s.sync_folders()]
+        self.assertIn("kevin_spam", roles)
+        self.assertEqual(roles[-1], "trash")
 
     def test_no_gmail_fields(self):
         self.srv.deliver(fixture("plain.eml"), flags={"\\Seen"})

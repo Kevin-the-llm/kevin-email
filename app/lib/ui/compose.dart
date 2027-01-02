@@ -160,7 +160,9 @@ class ComposeSeed {
   static bool _isTrash(Message m) => m.labels.any((label) => label.toLowerCase() == 'trash');
 
   /// The server's label is "drafts"; Gmail's own word is "DRAFT".
-  static bool _isDraft(Message m) => m.labels.any((label) => const {'drafts', 'draft'}.contains(label.toLowerCase()));
+  /// An old version of a draft is in Trash.
+  static bool _isDraft(Message m) =>
+      !_isTrash(m) && m.labels.any((label) => const {'drafts', 'draft'}.contains(label.toLowerCase()));
 }
 
 /// Takes a message back before it goes out, and gives what Compose goes on with.

@@ -233,6 +233,7 @@ class FakeStore:
             "sent": "sent" in labels,
             "drafts": "drafts" in labels,
             "kevin_spam": spam,
+            "trash": "trash" in labels,
             "folder": True,
         }[view]
 

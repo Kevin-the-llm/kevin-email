@@ -18,7 +18,7 @@ class _Away extends FakeMailApi {
   }
 
   @override
-  Future<Thread> thread(String threadId) async {
+  Future<Thread> thread(String threadId, {bool trash = false}) async {
     _check();
     return super.thread(threadId);
   }

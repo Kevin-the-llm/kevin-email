@@ -287,7 +287,24 @@ def phishing_level(b: dict, current: Settings) -> str:
 
 
 THREAD_ACTIONS = ("archive", "trash", "star", "unstar", "read", "unread",
-                  "move", "add_label", "remove_label")
+                  "move", "add_label", "remove_label", "restore")
+# Words with a meaning of their own in Gmail or here. As a label they would
+# file mail as spam, or make a folder that looks like Gmail's own.
+RESERVED_LABELS = ("inbox", "sent", "drafts", "trash", "spam", "starred", "important",
+                   "all mail", "kevin/spam")
+RESERVED_STARTS = ("\\", "[gmail]", "[google mail]")
+
+
+def label_name(label: str) -> str:
+    """A label that a person may put on mail, or take off."""
+    name = label.strip()
+    if not name or name.casefold() in RESERVED_LABELS or name.casefold().startswith(RESERVED_STARTS):
+        raise Bad("that name can't be used for a label")
+    if "*" in name or "%" in name:
+        raise Bad("a label can't have * or % in its name")
+    if "" in [part.strip() for part in name.split("/")]:
+        raise Bad("a label needs a name on both sides of a /")
+    return name
 
 
 def thread_action(body) -> tuple[str, str | None]:
@@ -295,6 +312,8 @@ def thread_action(body) -> tuple[str, str | None]:
     action = string(b, "action", allowed=THREAD_ACTIONS)
     label = string(b, "label", required=action in ("move", "add_label", "remove_label"),
                    max_len=500)
+    if action in ("add_label", "remove_label"):
+        label = label_name(label)
     return action, label
 
 
@@ -336,5 +355,5 @@ def debug_report(body) -> dict:
 
 
 VIEWS = ("for_you", "inbox", "archived", "all", "unread", "starred", "sent", "drafts",
-         "kevin_spam", "folder")
+         "kevin_spam", "trash", "folder")
 VERDICTS = ("not_spam", "safe", "spam", "phishing")

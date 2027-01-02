@@ -322,6 +322,31 @@ class ThreadsTest(ApiCase, unittest.TestCase):
         got = [e for e in self.bus._log if e.event.type == "thread.updated"]
         self.assertEqual(len(got), 1)
 
+    def test_reserved_names_are_no_labels(self):
+        for name in ("Trash", "kevin/spam", "\\Inbox", "[Gmail]/Spam", "a*", "a//b", " "):
+            with self.subTest(name=name):
+                code, body, _, _ = self.call("POST", "/v1/threads/t_cabin/actions",
+                                             {"action": "add_label", "label": name})
+                self.assertEqual(code, 400)
+        code, body, _, _ = self.call("POST", "/v1/threads/t_cabin/actions",
+                                     {"action": "add_label", "label": "Trips"})
+        self.assertEqual(code, 200)
+        self.assertIn("Trips", body["labels"])
+
+    def test_deleted_messages_are_left_out_of_a_thread(self):
+        def shown(query=""):
+            code, body, _, _ = self.call("GET", "/v1/threads/t_cabin" + query)
+            check(self, "/v1/threads/{threadId}", "GET", 200, body)
+            return [message["id"] for message in body["messages"]]
+
+        self.store.set_flags("a_gmail", "m2", labels=["trash"])
+        self.assertEqual(shown(), ["m1"])
+        self.assertEqual(shown("?trash=true"), ["m2"])
+        self.store.set_flags("a_gmail", "m1", labels=["trash"])
+        self.assertEqual(shown(), ["m1", "m2"])
+        code, _, _, _ = self.call("POST", "/v1/threads/t_cabin/actions", {"action": "restore"})
+        self.assertEqual(code, 200)
+
     def test_json_only(self):
         code, _, _, _ = self.call("POST", "/v1/threads/t_cabin/actions",
                                   raw=b"action=star", ctype="application/x-www-form-urlencoded")

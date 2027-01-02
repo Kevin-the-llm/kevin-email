@@ -38,11 +38,12 @@ class TakenBack {
   final String draftId, threadId;
 }
 
-enum MailView { forYou, inbox, archived, all, unread, starred, sent, drafts, kevinSpam }
+enum MailView { forYou, inbox, archived, all, unread, starred, sent, drafts, kevinSpam, trash }
 
 abstract class MailApi {
   Future<ThreadPage> threads(MailView view, {String? account, String? cursor});
-  Future<Thread> thread(String threadId);
+  /// Leaves out what was deleted from the thread. With [trash], gives only that.
+  Future<Thread> thread(String threadId, {bool trash = false});
 
   /// The newest sender's brand logo as PNG bytes, for the notification.
   /// Null when the sender has no verified logo or home can't say.
@@ -59,7 +60,8 @@ abstract class MailApi {
   /// Takes back a task that [makeTask] made.
   Future<void> deleteTask(String taskId);
 
-  /// archive, trash, star, unstar, read, unread, move, add_label, remove_label.
+  /// archive, trash, star, unstar, read, unread, move, add_label, remove_label,
+  /// restore (out of Trash, to the inbox).
   Future<ThreadSummary> act(String threadId, String action, {String? label});
 
   /// not_spam, safe, spam, phishing.

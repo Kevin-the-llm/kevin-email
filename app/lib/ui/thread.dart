@@ -13,14 +13,18 @@ import 'links.dart';
 import 'look.dart';
 import 'message_body.dart';
 import 'report.dart';
+import 'thread_moves.dart' as moves;
 import 'widgets.dart';
 
 /// The phone screen around a ThreadView.
 class ThreadScreen extends StatelessWidget {
-  const ThreadScreen({super.key, required this.api, required this.threadId, this.summary});
+  const ThreadScreen({super.key, required this.api, required this.threadId, this.summary, this.inTrash = false});
   final MailApi api;
   final String threadId;
   final ThreadSummary? summary;
+
+  /// See [ThreadView.inTrash].
+  final bool inTrash;
 
   @override
   Widget build(BuildContext context) => Scaffold(
@@ -29,6 +33,7 @@ class ThreadScreen extends StatelessWidget {
         api: api,
         threadId: threadId,
         summary: summary,
+        inTrash: inTrash,
         onDone: () => Navigator.of(context).maybePop(),
         onCompose: (seed) => Navigator.of(context).push(
           MaterialPageRoute<void>(
@@ -48,12 +53,16 @@ class ThreadView extends StatefulWidget {
     required this.onDone,
     required this.onCompose,
     this.summary,
+    this.inTrash = false,
     this.wide = false,
   });
 
   final MailApi api;
   final String threadId;
   final ThreadSummary? summary;
+
+  /// Shows what was deleted from the thread, to read or to take out of Trash.
+  final bool inTrash;
 
   /// After archive, delete or a move: close the thread.
   final VoidCallback onDone;
@@ -92,7 +101,7 @@ class ThreadViewState extends State<ThreadView> {
   @override
   void didUpdateWidget(ThreadView oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.threadId != widget.threadId) {
+    if (oldWidget.threadId != widget.threadId || oldWidget.inTrash != widget.inTrash) {
       setState(() {
         _thread = null;
         _failed = false;
@@ -110,7 +119,7 @@ class ThreadViewState extends State<ThreadView> {
   Future<void> _load() async {
     final id = widget.threadId;
     if (_failed) setState(() => _failed = false);
-    final t = await guarded(context, () => widget.api.thread(id));
+    final t = await guarded(context, () => widget.api.thread(id, trash: widget.inTrash));
     if (!mounted || id != widget.threadId) return;
     if (t == null) {
       setState(() => _failed = true);
@@ -120,6 +129,7 @@ class ThreadViewState extends State<ThreadView> {
       _thread = t;
       _sum = t.summary;
     });
+    if (widget.inTrash) return;
     if (widget.summary?.unread ?? !t.messages.last.seen) {
       guarded(context, () => widget.api.act(id, 'read'));
     }
@@ -180,25 +190,48 @@ class ThreadViewState extends State<ThreadView> {
     }
   }
 
-  /// Where Undo puts a deleted thread back: Kevin/Spam if it came from there.
-  String get _home => (_thread?.labels.contains('Kevin/Spam') ?? false) ? 'Kevin/Spam' : 'INBOX';
-
   /// Saves the inline reply (web) before this thread is left. Returns false
   /// when it could not be saved and the person wants to keep writing.
   Future<bool> saveDraft() async => await _inlineKey.currentState?.saveIfDirty() ?? true;
 
-  Future<void> _act(String action, String done, {String? label, String? undo, String? undoLabel}) async {
+  /// Does [action], says so, and closes the thread.
+  Future<void> _act(String action, String done, {String? label, Future<void> Function()? undo}) async {
     final r = await guarded(context, () => widget.api.act(widget.threadId, action, label: label));
     if (r == null || !mounted) return;
-    final api = widget.api;
-    final id = widget.threadId;
-    say(
-      context,
-      done,
-      action: undo == null ? null : 'Undo',
-      onAction: undo == null ? null : safeUndo(context, () => api.act(id, undo, label: undoLabel)),
-    );
+    _sayAndClose(done, undo);
+  }
+
+  void _sayAndClose(String done, Future<void> Function()? undo) {
+    say(context, done, action: undo == null ? null : 'Undo', onAction: undo == null ? null : safeUndo(context, undo));
     widget.onDone();
+  }
+
+  /// An Undo that puts this thread back where it is now.
+  Future<void> Function() _backToHere() {
+    final api = widget.api;
+    final threadId = widget.threadId;
+    final labels = _thread!.labels;
+    return () => moves.putBack(api, threadId, labels);
+  }
+
+  Future<void> _delete() => _act('trash', 'Deleted', undo: _backToHere());
+
+  Future<void> _report(String verdict, String done) async {
+    final api = widget.api;
+    final threadId = widget.threadId;
+    final labels = _thread!.labels;
+    final messageId = await guarded(context, () => moves.report(api, threadId, verdict));
+    if (messageId == null || !mounted) return;
+    _sayAndClose(done, () => moves.takeBackReport(api, threadId, messageId, labels));
+  }
+
+  Future<void> _notSpam() async {
+    final api = widget.api;
+    final message = moves.newestReceived(_thread!);
+    if (message == null) return;
+    final mark = await guarded(context, () => api.verdict(message.id, 'not_spam'));
+    if (mark == null || !mounted) return;
+    _sayAndClose('Moved to Inbox', () => api.verdict(message.id, 'spam'));
   }
 
   /// Makes a task that links back to this thread. One that is there already, like
@@ -212,12 +245,7 @@ class ThreadViewState extends State<ThreadView> {
     setState(() => _isMakingTask = false);
     if (task == null) return;
     if (task.isNew) {
-      say(
-        context,
-        'Added to Kevin Tasks',
-        action: 'Undo',
-        onAction: safeUndo(context, () => api.deleteTask(task.id)),
-      );
+      say(context, 'Added to Kevin Tasks', action: 'Undo', onAction: safeUndo(context, () => api.deleteTask(task.id)));
       return;
     }
     final threadId = widget.threadId;
@@ -274,7 +302,7 @@ class ThreadViewState extends State<ThreadView> {
           setState(() => _thread = null);
           _load();
         },
-        onDelete: () => _act('trash', 'Deleted', undo: 'move', undoLabel: _home),
+        onDelete: widget.inTrash ? null : _delete,
       );
     }
 
@@ -291,7 +319,7 @@ class ThreadViewState extends State<ThreadView> {
           ),
         ),
       ),
-      _summaryCard(),
+      if (widget.inTrash) _trashNote() else _summaryCard(),
       if (_bookings.calendarAddress != null && _bookings.bookings.isNotEmpty)
         Padding(
           padding: const EdgeInsets.only(top: 12),
@@ -327,7 +355,7 @@ class ThreadViewState extends State<ThreadView> {
               message: m,
               api: widget.api,
               collapsed: !_opened.contains(m.id),
-              onAnswer: (kind) => _answer(m, kind),
+              onAnswer: widget.inTrash ? null : (kind) => _answer(m, kind),
               onToggle: () => setState(() {
                 if (!_opened.remove(m.id)) _opened.add(m.id);
               }),
@@ -335,11 +363,15 @@ class ThreadViewState extends State<ThreadView> {
           ),
       Padding(
         padding: EdgeInsets.fromLTRB(_pad, 8, _pad, 0),
-        child: MessageCard(message: last, api: widget.api, onAnswer: (kind) => _answer(last, kind)),
+        child: MessageCard(
+          message: last,
+          api: widget.api,
+          onAnswer: widget.inTrash ? null : (kind) => _answer(last, kind),
+        ),
       ),
       _suggested(),
-      _answerButtons(last),
-      if (widget.wide)
+      if (!widget.inTrash) _answerButtons(last),
+      if (widget.wide && !widget.inTrash)
         Padding(
           padding: const EdgeInsets.only(top: 14),
           child: ComposeEditor(
@@ -359,7 +391,7 @@ class ThreadViewState extends State<ThreadView> {
         Expanded(
           child: widget.wide ? _wideScroll(children) : ListView(padding: EdgeInsets.zero, children: children),
         ),
-        if (!widget.wide) _bottomBar(last),
+        if (!widget.wide && !widget.inTrash) _bottomBar(last),
       ],
     );
   }
@@ -390,21 +422,21 @@ class ThreadViewState extends State<ThreadView> {
 
   double get _pad => widget.wide ? 0 : 12;
 
+  Widget _trashNote() => Padding(
+    padding: EdgeInsets.symmetric(horizontal: widget.wide ? 0 : 16),
+    child: Text(
+      'This is in Trash. Your mail provider deletes it for good after a while, Gmail after 30 days.',
+      style: TextStyle(fontSize: 13, color: context.mail.soft),
+    ),
+  );
+
   /// The same rule as the server's Archived view: out of the inbox, with a
   /// message someone sent you that isn't spam or trash. Sent and Drafts stay out.
   bool _isArchived(Thread t) {
-    if (_hasAnyLabel(t.labels, const {'inbox'})) return false;
+    if (moves.hasAnyLabel(t.labels, const {'inbox'})) return false;
     const ownOrDead = {'sent', 'drafts', 'draft', 'trash', 'spam', 'kevin/spam'};
     for (final message in t.messages) {
-      if (!_hasAnyLabel(message.labels, ownOrDead)) return true;
-    }
-    return false;
-  }
-
-  /// The server sends Gmail's labels as plain words ("inbox"); the fake uses "INBOX".
-  bool _hasAnyLabel(List<String> labels, Set<String> wanted) {
-    for (final label in labels) {
-      if (wanted.contains(label.toLowerCase())) return true;
+      if (!moves.hasAnyLabel(message.labels, ownOrDead)) return true;
     }
     return false;
   }
@@ -415,46 +447,19 @@ class ThreadViewState extends State<ThreadView> {
       return IconButton(
         tooltip: 'Move to Inbox',
         icon: const Icon(Icons.move_to_inbox_outlined),
-        onPressed: () => _act('move', 'Moved to Inbox', label: 'INBOX', undo: 'archive'),
+        onPressed: () => _act('move', 'Moved to Inbox', label: 'INBOX', undo: _backToHere()),
       );
     }
     return IconButton(
       tooltip: 'Archive',
       icon: const Icon(Icons.archive_outlined),
-      onPressed: () => _act('archive', 'Archived', undo: 'move', undoLabel: _home),
+      onPressed: () => _act('archive', 'Archived', undo: _backToHere()),
     );
   }
 
   Widget _bar(Thread t) {
     final last = t.messages.last;
-    final buttons = [
-      _archiveOrMoveToInbox(t),
-      IconButton(
-        tooltip: 'Delete',
-        icon: const Icon(Icons.delete_outline),
-        onPressed: () => _act('trash', 'Deleted', undo: 'move', undoLabel: _home),
-      ),
-      IconButton(
-        tooltip: 'Mark unread',
-        icon: const Icon(Icons.mark_email_unread_outlined),
-        onPressed: () => _act('unread', 'Marked unread'),
-      ),
-      IconButton(
-        tooltip: last.starred ? 'Unstar' : 'Star',
-        icon: Icon(last.starred ? Icons.star_rounded : Icons.star_outline_rounded),
-        onPressed: () async {
-          await guarded(context, () => widget.api.act(widget.threadId, last.starred ? 'unstar' : 'star'));
-          _load();
-        },
-      ),
-      if (t.canMakeTask)
-        IconButton(
-          tooltip: 'Add to Kevin Tasks',
-          icon: const Icon(Icons.add_task),
-          onPressed: _isMakingTask ? null : _makeTask,
-        ),
-      KevinVerdictBadge(mark: last.kevin, onPressed: () => _askKevin()),
-    ];
+    final buttons = widget.inTrash ? [_restoreButton()] : _buttons(t, last);
     return SizedBox(
       height: 52,
       child: Row(
@@ -473,6 +478,52 @@ class ThreadViewState extends State<ThreadView> {
       ),
     );
   }
+
+  Widget _restoreButton() => IconButton(
+    tooltip: 'Move to Inbox',
+    icon: const Icon(Icons.move_to_inbox_outlined),
+    onPressed: () => _act('restore', 'Moved to Inbox'),
+  );
+
+  List<Widget> _buttons(Thread t, Message last) => [
+    _archiveOrMoveToInbox(t),
+    IconButton(tooltip: 'Delete', icon: const Icon(Icons.delete_outline), onPressed: _delete),
+    IconButton(
+      tooltip: 'Mark unread',
+      icon: const Icon(Icons.mark_email_unread_outlined),
+      onPressed: () => _act('unread', 'Marked unread'),
+    ),
+    IconButton(
+      tooltip: last.starred ? 'Unstar' : 'Star',
+      icon: Icon(last.starred ? Icons.star_rounded : Icons.star_outline_rounded),
+      onPressed: () async {
+        await guarded(context, () => widget.api.act(widget.threadId, last.starred ? 'unstar' : 'star'));
+        _load();
+      },
+    ),
+    if (t.canMakeTask)
+      IconButton(
+        tooltip: 'Add to Kevin Tasks',
+        icon: const Icon(Icons.add_task),
+        onPressed: _isMakingTask ? null : _makeTask,
+      ),
+    KevinVerdictBadge(mark: last.kevin, onPressed: () => _askKevin()),
+    if (moves.newestReceived(t) != null) _moreMenu(t),
+  ];
+
+  Widget _moreMenu(Thread t) => PopupMenuButton<VoidCallback>(
+    tooltip: 'More',
+    icon: const Icon(Icons.more_vert),
+    onSelected: (chosen) => chosen(),
+    itemBuilder: (_) => [
+      if (moves.hasAnyLabel(t.labels, const {'kevin/spam'}))
+        PopupMenuItem(value: _notSpam, child: const Text('Not spam'))
+      else ...[
+        PopupMenuItem(value: () => _report('spam', 'Reported as spam'), child: const Text('Report spam')),
+        PopupMenuItem(value: () => _report('phishing', 'Reported as phishing'), child: const Text('Report phishing')),
+      ],
+    ],
+  );
 
   void _askKevin() => say(context, 'Asking Kevin about one thread is coming later.');
 
@@ -796,14 +847,17 @@ class PhishingView extends StatelessWidget {
     required this.thread,
     required this.onMoved,
     required this.onSafe,
-    required this.onDelete,
+    this.onDelete,
     this.onBack,
     this.wide = false,
   });
 
   final MailApi api;
   final Thread thread;
-  final VoidCallback onMoved, onSafe, onDelete;
+  final VoidCallback onMoved, onSafe;
+
+  /// Null for mail that is in Trash already.
+  final VoidCallback? onDelete;
   final VoidCallback? onBack;
   final bool wide;
 
@@ -1029,7 +1083,8 @@ class PhishingView extends StatelessWidget {
             children: [
               if (onBack != null) BackButton(onPressed: onBack) else const SizedBox(width: 16),
               const Spacer(),
-              IconButton(tooltip: 'Delete', icon: const Icon(Icons.delete_outline), onPressed: onDelete),
+              if (onDelete != null)
+                IconButton(tooltip: 'Delete', icon: const Icon(Icons.delete_outline), onPressed: onDelete),
               KevinVerdictBadge(
                 mark: mark,
                 onPressed: () => say(context, 'Asking Kevin about one thread is coming later.'),

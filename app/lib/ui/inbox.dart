@@ -13,6 +13,8 @@ import 'look.dart';
 import 'nudge_card.dart';
 import 'outbox_card.dart';
 import 'report.dart';
+import 'selection_bar.dart';
+import 'thread_moves.dart';
 import 'widgets.dart';
 
 String viewName(MailView v) => switch (v) {
@@ -25,6 +27,7 @@ String viewName(MailView v) => switch (v) {
   MailView.sent => 'Sent',
   MailView.drafts => 'Drafts',
   MailView.kevinSpam => 'Kevin/Spam',
+  MailView.trash => 'Trash',
 };
 
 /// A thread is "check first" when Kevin thinks it is phishing.
@@ -67,13 +70,23 @@ class InboxListState extends State<InboxList> {
   /// Mail that could not be sent.
   List<OutboxMail> _unsent = const [];
   bool _failed = false;
+  bool _needsNewerHome = false;
+
+  /// The ids of the threads that the next tap on the bar is about.
+  final _selected = <String>{};
+
+  /// Every thread that changes brings an event. While several do, reading the
+  /// list again would show rows that are about to go.
+  bool _isChangingMany = false;
   StreamSubscription<MailEvent>? _sub;
 
   @override
   void initState() {
     super.initState();
     reload();
-    _sub = widget.api.events().listen((_) => reload());
+    _sub = widget.api.events().listen((_) {
+      if (!_isChangingMany) reload();
+    });
   }
 
   @override
@@ -81,6 +94,8 @@ class InboxListState extends State<InboxList> {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.view != widget.view || oldWidget.api != widget.api) {
       _threads = null;
+      _selected.clear();
+      _needsNewerHome = false;
       reload();
     }
   }
@@ -115,7 +130,11 @@ class InboxListState extends State<InboxList> {
         _nudges = nudges;
         _unsent = unsent;
         _failed = false;
+        final shown = {for (final thread in page.threads) thread.id};
+        _selected.removeWhere((id) => !shown.contains(id));
       });
+    } on NotBuiltYet {
+      if (mounted) setState(() => _needsNewerHome = true);
     } on SignInAgain {
       if (mounted) SignInNeeded.of(context)?.call();
     } catch (_) {
@@ -256,9 +275,162 @@ class InboxListState extends State<InboxList> {
     );
   }
 
+  /// Trash view: swipe takes the thread out of Trash. No Undo: it would also
+  /// delete the messages of the thread that never were in Trash.
+  Future<void> _restore(ThreadSummary t) => _change(
+    [t],
+    hides: true,
+    words: (_) => 'Moved to Inbox',
+    change: (thread) => widget.api.act(thread.id, 'restore'),
+  );
+
+  /// Changes threads one by one, then says so with one Undo for all of them.
+  /// Without [undo] there is nothing to take back.
+  Future<void> _change(
+    List<ThreadSummary> threads, {
+    required bool hides,
+    required String Function(int count) words,
+    required Future<Object?> Function(ThreadSummary thread) change,
+    Future<Object?> Function(ThreadSummary thread)? undo,
+  }) async {
+    final ids = {for (final thread in threads) thread.id};
+    setState(() {
+      _selected.clear();
+      _isChangingMany = true;
+      if (hides) _threads = [...?_threads]..removeWhere((thread) => ids.contains(thread.id));
+    });
+    final changed = <ThreadSummary>[];
+    for (final thread in threads) {
+      if (!mounted) return;
+      final result = await guarded(context, () => change(thread));
+      if (result == null) break;
+      changed.add(thread);
+    }
+    _isChangingMany = false;
+    if (!mounted) return;
+    reload();
+    if (changed.isEmpty) return;
+    final isPart = changed.length < threads.length;
+    say(
+      context,
+      isPart ? '${words(changed.length)}. The rest did not work.' : words(changed.length),
+      action: undo == null ? null : 'Undo',
+      onAction: undo == null ? null : _undoAll(changed, undo),
+    );
+  }
+
+  VoidCallback _undoAll(List<ThreadSummary> changed, Future<Object?> Function(ThreadSummary thread) undo) => safeUndo(
+    context,
+    () async {
+      for (final thread in changed) {
+        await undo(thread);
+      }
+      return null;
+    },
+    then: () {
+      if (mounted) reload();
+    },
+  );
+
+  void _toggle(ThreadSummary t) {
+    setState(() {
+      if (!_selected.remove(t.id)) _selected.add(t.id);
+    });
+  }
+
+  /// Only the draft goes, not the conversation that it answers.
+  Future<bool> _discardDraft(ThreadSummary t) async {
+    final draftId = ComposeSeed.draft(await widget.api.thread(t.id))?.draftId;
+    if (draftId != null) await widget.api.deleteDraft(draftId);
+    return true;
+  }
+
+  List<BulkAction> get _bulkActions {
+    final readOrUnread = _chosen.any((thread) => thread.unread) ? BulkAction.markRead : BulkAction.markUnread;
+    return switch (widget.view) {
+      MailView.trash => const [BulkAction.restore],
+      MailView.drafts => const [BulkAction.discardDraft],
+      MailView.sent => [BulkAction.delete, readOrUnread],
+      MailView.archived => [BulkAction.moveToInbox, BulkAction.delete, readOrUnread, BulkAction.reportSpam],
+      _ => [BulkAction.archive, BulkAction.delete, readOrUnread, BulkAction.reportSpam],
+    };
+  }
+
+  List<ThreadSummary> get _chosen => [...?_threads?.where((thread) => _selected.contains(thread.id))];
+
+  Future<void> _changeSelected(BulkAction action) {
+    final api = widget.api;
+    final chosen = _chosen;
+    Future<void> putThreadBack(ThreadSummary thread) => putBack(api, thread.id, thread.labels);
+    switch (action) {
+      case BulkAction.archive:
+        return _change(
+          chosen,
+          hides: const {MailView.forYou, MailView.inbox}.contains(widget.view),
+          words: (count) => '$count archived',
+          change: (thread) => api.act(thread.id, 'archive'),
+          undo: putThreadBack,
+        );
+      case BulkAction.moveToInbox:
+        return _change(
+          chosen,
+          hides: true,
+          words: (count) => '$count moved to Inbox',
+          change: (thread) => api.act(thread.id, 'move', label: 'INBOX'),
+          undo: putThreadBack,
+        );
+      case BulkAction.restore:
+        return _change(
+          chosen,
+          hides: true,
+          words: (count) => '$count moved to Inbox',
+          change: (thread) => api.act(thread.id, 'restore'),
+        );
+      case BulkAction.discardDraft:
+        return _change(
+          chosen,
+          hides: true,
+          words: (count) => count == 1 ? 'Draft discarded' : '$count drafts discarded',
+          change: _discardDraft,
+        );
+      case BulkAction.delete:
+        return _change(
+          chosen,
+          hides: true,
+          words: (count) => '$count deleted',
+          change: (thread) => api.act(thread.id, 'trash'),
+          undo: putThreadBack,
+        );
+      case BulkAction.markRead:
+        return _change(
+          chosen,
+          hides: false,
+          words: (count) => '$count marked read',
+          change: (thread) => api.act(thread.id, 'read'),
+        );
+      case BulkAction.markUnread:
+        return _change(
+          chosen,
+          hides: false,
+          words: (count) => '$count marked unread',
+          change: (thread) => api.act(thread.id, 'unread'),
+        );
+      case BulkAction.reportSpam:
+        final reported = <String, String>{};
+        return _change(
+          chosen,
+          hides: true,
+          words: (count) => '$count reported as spam',
+          change: (thread) async => reported[thread.id] = await report(api, thread.id, 'spam'),
+          undo: (thread) => takeBackReport(api, thread.id, reported[thread.id]!, thread.labels),
+        );
+    }
+  }
+
   /// What a swipe does in this view, or null when rows can't be swiped.
   VoidCallback? _swipeAction(ThreadSummary t) {
-    if (widget.view == MailView.kevinSpam) return null;
+    if (widget.view == MailView.kevinSpam || _selected.isNotEmpty) return null;
+    if (widget.view == MailView.trash) return () => _restore(t);
     if (widget.view == MailView.archived) return () => _moveToInbox(t);
     return () => _archive(t);
   }
@@ -287,7 +459,13 @@ class InboxListState extends State<InboxList> {
         Padding(
           padding: const EdgeInsets.all(32),
           child: Center(
-            child: _failed
+            child: _needsNewerHome
+                ? Text(
+                    'Your home server needs an update before it can show this.',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(color: p.soft, fontWeight: FontWeight.w700),
+                  )
+                : _failed
                 ? Column(
                     children: [
                       Text(
@@ -330,9 +508,11 @@ class InboxListState extends State<InboxList> {
       key: ValueKey(t.id),
       thread: t,
       selected: t.id == widget.selectedId,
-      onTap: () => widget.onOpen(t),
+      isChosen: _selected.contains(t.id),
+      onTap: () => _selected.isEmpty ? widget.onOpen(t) : _toggle(t),
+      onSelect: () => _toggle(t),
       onArchive: _swipeAction(t),
-      swipeMovesToInbox: widget.view == MailView.archived,
+      swipeMovesToInbox: widget.view == MailView.archived || widget.view == MailView.trash,
       onQuickAction: t.quickAction == null ? null : () => _quickAction(t, t.quickAction!),
     );
 
@@ -370,12 +550,33 @@ class InboxListState extends State<InboxList> {
     if (next != null) children.add(LoadMoreRow(key: ValueKey('more-$next'), load: _loadMore));
     children.add(const SizedBox(height: 96)); // room under the Compose button
 
-    return RefreshIndicator(
+    final list = RefreshIndicator(
       color: p.accent,
       onRefresh: reload,
       child: ListView(physics: const AlwaysScrollableScrollPhysics(), children: children),
     );
+    // Back leaves the selection before it leaves the app.
+    return PopScope(
+      canPop: _selected.isEmpty,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) setState(_selected.clear);
+      },
+      child: Column(
+        children: [
+          if (_selected.isNotEmpty) _selectionBar(threads),
+          Expanded(child: list),
+        ],
+      ),
+    );
   }
+
+  Widget _selectionBar(List<ThreadSummary> threads) => SelectionBar(
+    count: _selected.length,
+    actions: _bulkActions,
+    onAction: _changeSelected,
+    onSelectAll: () => setState(() => _selected.addAll(threads.map((thread) => thread.id))),
+    onClose: () => setState(_selected.clear),
+  );
 }
 
 class BriefingCard extends StatelessWidget {
@@ -430,6 +631,8 @@ class ThreadRow extends StatelessWidget {
     required this.onTap,
     this.onArchive,
     this.onQuickAction,
+    this.onSelect,
+    this.isChosen = false,
     this.selected = false,
     this.swipeMovesToInbox = false,
   });
@@ -437,6 +640,12 @@ class ThreadRow extends StatelessWidget {
   final ThreadSummary thread;
   final VoidCallback onTap;
   final VoidCallback? onArchive, onQuickAction;
+
+  /// A long press, or a tap on the picture: chooses the thread together with others.
+  final VoidCallback? onSelect;
+  final bool isChosen;
+
+  /// This thread is open beside the list.
   final bool selected;
 
   /// The swipe says "Move to Inbox" instead of "Archive" (the Archived view).
@@ -467,7 +676,7 @@ class ThreadRow extends StatelessWidget {
     final body = Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Avatar(who, phishing: phishing),
+        _picture(p, who, phishing),
         const SizedBox(width: 12),
         Expanded(
           child: Column(
@@ -527,12 +736,13 @@ class ThreadRow extends StatelessWidget {
     );
 
     Widget tile = Material(
-      color: selected ? p.tint : Colors.transparent,
+      color: selected || isChosen ? p.tint : Colors.transparent,
       child: InkWell(
         onTap: onTap,
+        onLongPress: onSelect,
         child: Semantics(
           button: true,
-          selected: selected,
+          selected: selected || isChosen,
           label: '${t.unread ? 'Unread. ' : ''}$name. ${t.subject}',
           child: Padding(padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 9), child: body),
         ),
@@ -550,6 +760,29 @@ class ThreadRow extends StatelessWidget {
       );
     }
     return tile;
+  }
+
+  /// The sender's picture, or a check mark while the thread is chosen.
+  Widget _picture(MailPalette p, Address who, bool phishing) {
+    final picture = isChosen
+        ? CircleAvatar(
+            radius: 20,
+            backgroundColor: p.accent,
+            child: Icon(Icons.check, color: p.onAccent),
+          )
+        : Avatar(who, phishing: phishing);
+    if (onSelect == null) return picture;
+    return Tooltip(
+      message: isChosen ? 'Unselect' : 'Select',
+      excludeFromSemantics: true,
+      child: InkWell(
+        customBorder: const CircleBorder(),
+        onTap: onSelect,
+        // A screen reader has the long press on the row for this.
+        excludeFromSemantics: true,
+        child: picture,
+      ),
+    );
   }
 
   /// "To: Dana, Sam" for the person's own mail; null for mail they got.

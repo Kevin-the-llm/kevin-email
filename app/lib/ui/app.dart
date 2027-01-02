@@ -240,7 +240,7 @@ class _InboxScreenState extends State<InboxScreen> {
         return;
       }
     }
-    await _push(ThreadScreen(api: widget.api, threadId: t.id, summary: t));
+    await _push(ThreadScreen(api: widget.api, threadId: t.id, summary: t, inTrash: _view == MailView.trash));
   }
 
   void _openSettings() {
@@ -263,6 +263,27 @@ class _InboxScreenState extends State<InboxScreen> {
     }
   }
 
+  Widget _drawerTitle(MailPalette p) => Padding(
+    padding: const EdgeInsets.fromLTRB(20, 16, 20, 12),
+    child: Row(
+      children: [
+        const KevinOctopus(size: 32),
+        const SizedBox(width: 10),
+        Text(
+          'Kevin Email',
+          style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: p.ink),
+        ),
+      ],
+    ),
+  );
+
+  Widget _drawerItem(MailView view) => ListTile(
+    selected: view == _view,
+    selectedColor: context.mail.accent,
+    title: Text(viewName(view), style: const TextStyle(fontWeight: FontWeight.w700)),
+    onTap: () => _choose(view),
+  );
+
   @override
   Widget build(BuildContext context) {
     final p = context.mail;
@@ -270,29 +291,12 @@ class _InboxScreenState extends State<InboxScreen> {
       key: _scaffold,
       drawer: Drawer(
         child: SafeArea(
-          child: ListView(
+          child: Column(
             children: [
-              Padding(
-                padding: const EdgeInsets.fromLTRB(20, 16, 20, 12),
-                child: Row(
-                  children: [
-                    const KevinOctopus(size: 32),
-                    const SizedBox(width: 10),
-                    Text(
-                      'Kevin Email',
-                      style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: p.ink),
-                    ),
-                  ],
-                ),
+              Expanded(
+                child: ListView(children: [_drawerTitle(p), for (final view in MailView.values) _drawerItem(view)]),
               ),
-              for (final v in MailView.values)
-                ListTile(
-                  selected: v == _view,
-                  selectedColor: p.accent,
-                  title: Text(viewName(v), style: const TextStyle(fontWeight: FontWeight.w700)),
-                  onTap: () => _choose(v),
-                ),
-              const Divider(),
+              const Divider(height: 1),
               ListTile(
                 leading: const Icon(Icons.settings_outlined),
                 title: const Text('Settings', style: TextStyle(fontWeight: FontWeight.w700)),

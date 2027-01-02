@@ -240,6 +240,14 @@ paths:
       - {$ref: "#/components/parameters/ThreadId"}
     get:
       summary: A whole thread, oldest message first.
+      description: >
+        Messages in Trash are left out, unless nothing else is left or trash asks
+        for them.
+      parameters:
+        - name: trash
+          in: query
+          description: Only what was deleted from the thread, as the trash view opens it.
+          schema: {type: boolean, default: false}
       responses:
         "200":
           description: The thread.
@@ -1456,8 +1464,10 @@ components:
         Without background reading it is the plain inbox. inbox is the same
         mail newest first. archived is mail out of the inbox (Gmail: no Inbox
         label) that someone sent you, leaving out spam, trash and threads of
-        only your own mail.
-      enum: [for_you, inbox, archived, all, unread, starred, sent, drafts, kevin_spam, folder]
+        only your own mail. trash is deleted mail, until the mail provider
+        empties it. Old versions of a draft are left out. folder also takes the
+        name of a Gmail label.
+      enum: [for_you, inbox, archived, all, unread, starred, sent, drafts, kevin_spam, trash, folder]
 
     Address:
       type: object
@@ -1646,7 +1656,13 @@ components:
       type: object
       required: [action]
       properties:
-        action: {type: string, enum: [archive, trash, star, unstar, read, unread, move, add_label, remove_label]}
+        action:
+          type: string
+          enum: [archive, trash, star, unstar, read, unread, move, add_label, remove_label, restore]
+          description: >
+            restore takes the thread's messages out of Trash, to the inbox. The
+            other actions leave trashed messages alone while the thread has
+            messages outside Trash. add_label makes the label if it is new.
         label: {type: string, description: "For move, add_label and remove_label. A Folder id."}
 
     Upload:

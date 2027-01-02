@@ -11,10 +11,14 @@ LoginGuard.
 Gmail vs plain IMAP:
   archive         Gmail: remove the inbox label.   IMAP: move to Archive.
   trash           both: move to Trash.
+  restore         both: move what is in Trash back to the inbox.
   move <label>    Gmail: add the label, remove inbox ("inbox" puts it back).
                   IMAP: move to that folder ("inbox" = INBOX).
   add/remove_label  Gmail labels; IMAP keywords.
   read/unread/star/unstar  \\Seen and \\Flagged.
+
+A thread can be partly in Trash. An action then leaves the trashed messages
+alone, and restore touches only those.
 """
 from __future__ import annotations
 
@@ -28,7 +32,7 @@ from ..interfaces import (
 )
 from ..logjson import log
 from ..models import (
-    KEVIN_SPAM_LABEL, Account, Event, Folder, KevinMark, Outgoing, RawMessage,
+    KEVIN_SPAM_LABEL, Account, Event, Folder, KevinMark, Message, Outgoing, RawMessage,
     ThreadSummary,
 )
 from ..providers import provider_for as default_provider_for
@@ -37,7 +41,7 @@ from . import compose
 from .parser import MailParser, message_id_for
 
 ACTIONS = {"archive", "trash", "star", "unstar", "read", "unread", "move",
-           "add_label", "remove_label"}
+           "add_label", "remove_label", "restore"}
 NEEDS_LABEL = {"move", "add_label", "remove_label"}
 IDLE_CHECK = 60          # reuse a connection idle longer than this only after a NOOP
 IDLE_CLOSE = 600         # close an action connection unused this long
@@ -62,6 +66,37 @@ def _mark(store: Store, message_id: str) -> KevinMark:
         return store.mark(message_id)
     except (KeyError, NotFound):
         return KevinMark()
+
+
+def is_trashed(message: Message) -> bool:
+    return "trash" in message.labels
+
+
+def _is_saved_draft(message: Message) -> bool:
+    """Older versions of a draft sit in Trash and still say drafts."""
+    return "drafts" in message.labels and not is_trashed(message)
+
+
+def _labels_in_trash(message: Message) -> list[str]:
+    if "drafts" in message.labels:
+        return ["trash", "drafts"]
+    return ["trash"]
+
+
+def _touched_by(action: str, messages: list[Message]) -> list[Message]:
+    """The messages that an action is about, oldest first."""
+    live, trashed = [], []
+    for message in messages:
+        if not is_trashed(message):
+            live.append(message)
+        elif "drafts" not in message.labels:
+            trashed.append(message)
+    if action == "restore":
+        return trashed
+    if action == "trash":
+        return live
+    # Undo of a delete is a plain move, and then nothing is live.
+    return live or trashed
 
 
 class ImapMailbox:
@@ -150,7 +185,9 @@ class ImapMailbox:
             # The app and the INBOX folder id say "INBOX"; Gmail's label word is "inbox".
             label = "inbox"
         thread = self.store.thread(owner_id, thread_id)
-        ms = thread.messages
+        ms = _touched_by(action, thread.messages)
+        if action == "restore":
+            action, label = "move", "inbox"
         if action == "read":
             targets = [m for m in ms if not m.seen]
         elif action == "unread":
@@ -191,7 +228,7 @@ class ImapMailbox:
             return
         if action in ("add_label", "remove_label"):
             if action == "add_label" and gmail:
-                s.ensure_folder(label)
+                self._ensure_label(s, account, label)
             s.set_labels(folder, uid, {label} if action == "add_label" else set(),
                          set() if action == "add_label" else {label})
             labels = [x for x in labels if x != label] + ([label] if action == "add_label" else [])
@@ -201,7 +238,10 @@ class ImapMailbox:
             to = self._role_folder(s, "trash", "Trash")
             if folder.id != to.id:
                 self._move(s, account, m, folder, uid, to)
-            self.store.set_flags(account.id, m.id, labels=["trash"])
+            self.store.set_flags(account.id, m.id, labels=_labels_in_trash(m))
+            return
+        if gmail and folder.role == "trash":
+            self._leave_trash(s, account, m, folder, uid, action, label)
             return
         if gmail:                                  # archive / move as label edits
             # The store also keeps Gmail's raw names ("\\Inbox") beside the words,
@@ -233,6 +273,32 @@ class ImapMailbox:
         if folder.id != to.id:
             self._move(s, account, m, folder, uid, to)
         self.store.set_flags(account.id, m.id, labels=[word] if word else [])
+
+    def _ensure_label(self, s, account: Account, label: str) -> None:
+        """Make the label if it is new, and list it without waiting for a sync."""
+        made = s.ensure_folder(label)
+        known = [folder.id for folder in self.store.folders(account.owner_id, account.id)]
+        if made.id not in known:
+            self.store.save_folders(account.id, s.list_folders())
+
+    def _leave_trash(self, s, account: Account, m, folder: Folder, uid: int,
+                     action: str, label: str | None) -> None:
+        """Gmail's Trash is a real folder: a label edit would not take mail out."""
+        word = None if action == "archive" else label
+        if word is None:
+            to = self._role_folder(s, "archive", "Archive")
+        elif word == "inbox":
+            to = s.folder_for("inbox")
+        else:
+            to = s.ensure_folder(word)
+        self._move(s, account, m, folder, uid, to)
+        labels = []
+        for known in gmail_label_words(m.labels):
+            if known not in ("inbox", "trash", "spam", KEVIN_SPAM_LABEL, word):
+                labels.append(known)
+        if word is not None:
+            labels.append(word)
+        self.store.set_flags(account.id, m.id, labels=labels)
 
     def _move(self, s, account: Account, m, folder: Folder, uid: int, to: Folder) -> None:
         new_uid = s.move(folder, uid, to)
@@ -357,7 +423,7 @@ class ImapMailbox:
     def delete_draft(self, owner_id: str, draft_id: str) -> None:
         account, folder_id, uid = self.store.locate(owner_id, draft_id)
         m = self.store.message(owner_id, draft_id)
-        if "drafts" not in m.labels:
+        if not _is_saved_draft(m):
             raise NotFound(draft_id)
 
         def go(s):
@@ -367,7 +433,7 @@ class ImapMailbox:
             else:                                    # Gmail's All Mail copy
                 s.move(folder, uid, self._role_folder(s, "trash", "Trash"))
         self._with_session(account, go)
-        self.store.set_flags(account.id, draft_id, labels=["trash"])
+        self.store.set_flags(account.id, draft_id, labels=_labels_in_trash(m))
         if self.bus:
             self.bus.publish(Event("thread.updated", owner_id, account_id=account.id,
                                    thread_id=m.thread_id))
@@ -375,7 +441,7 @@ class ImapMailbox:
     def owns_draft(self, owner_id: str, draft_id: str) -> bool:
         """True if draft_id is one of this person's saved drafts."""
         try:
-            return "drafts" in self.store.message(owner_id, draft_id).labels
+            return _is_saved_draft(self.store.message(owner_id, draft_id))
         except (NotFound, KeyError):
             return False
 

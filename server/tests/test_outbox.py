@@ -144,7 +144,7 @@ class OutboxTest(Harness):
     def test_the_draft_it_was_written_in_goes(self):
         draft_id = self.mb.save_draft(OWNER, self.write())
         self.outbox.add(OWNER, self.write(draft_id=draft_id))
-        self.assertNotIn("drafts", self.store.message(OWNER, draft_id).labels)
+        self.assertIn("trash", self.store.message(OWNER, draft_id).labels)
 
     def test_a_draft_that_would_not_go_goes_after_the_send(self):
         draft_id = self.mb.save_draft(OWNER, self.write())
@@ -153,7 +153,7 @@ class OutboxTest(Harness):
         self.assertIn("drafts", self.store.message(OWNER, draft_id).labels)
         self.clock.advance(60)
         self.outbox.send_due()
-        self.assertNotIn("drafts", self.store.message(OWNER, draft_id).labels)
+        self.assertIn("trash", self.store.message(OWNER, draft_id).labels)
 
     def test_the_same_key_adds_it_once(self):
         first = self.outbox.add(OWNER, self.write(), key="k1")

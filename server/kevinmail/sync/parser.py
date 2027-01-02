@@ -500,12 +500,27 @@ class MailParser:
 
     def labels(self, raw: RawMessage) -> list[str]:
         from ..providers.imap import gmail_label_words, role_for   # no cycle at load
+        role = self.roles.get((raw.account_id, raw.folder_id)) or role_for(raw.folder_id, [], "/")
+        if role == "trash":
+            return self._trash_labels(raw)
         if raw.gmail_labels or raw.gmail_thread_id:
             return gmail_label_words(raw.gmail_labels)
-        role = self.roles.get((raw.account_id, raw.folder_id)) or role_for(raw.folder_id, [], "/")
         word = ROLE_LABEL.get(role, raw.folder_id) if role != "label" else raw.folder_id
         keywords = [f for f in sorted(raw.flags) if not f.startswith("\\")]
         return ([word] if word else []) + keywords
+
+    @staticmethod
+    def _trash_labels(raw: RawMessage) -> list[str]:
+        """Gmail leaves out the label of the open folder, so Trash is named here.
+        Drafts keep their word: old versions of a draft are not deleted mail."""
+        from ..providers.imap import gmail_label_words
+        labels = ["trash"]
+        if "\\Draft" in raw.flags:
+            labels.append("drafts")
+        for word in gmail_label_words(raw.gmail_labels):
+            if word not in ("inbox", "trash", "drafts"):
+                labels.append(word)
+        return labels
 
     def parse(self, raw: RawMessage, message_id: str, thread_id: str) -> Message:
         try:
