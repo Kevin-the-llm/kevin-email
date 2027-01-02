@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.26.0](https://github.com/Kevin-the-llm/kevin-email/compare/v0.25.0...v0.26.0) (2027-01-02)
+
+
+### Features
+
+* snooze an email until later ([#136](https://github.com/Kevin-the-llm/kevin-email/issues/136)) ([6893f87](https://github.com/Kevin-the-llm/kevin-email/commit/6893f8745bd4e28a276a9f8f8e6f9de45f9b8b42))
+
 ## [0.25.0](https://github.com/Kevin-the-llm/kevin-email/compare/v0.24.0...v0.25.0) (2027-01-02)
 
 
