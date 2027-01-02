@@ -27,7 +27,7 @@ _UPS_NUMBER = re.compile(r"\b1Z[0-9A-Z]{16}\b")
 # Often printed in groups of four.
 _USPS_NUMBER = re.compile(r"\b9[2-5](?: ?[0-9]){20}\b")
 _FEDEX_NUMBER = re.compile(r"\b[0-9]{12}\b")
-_HEADER_ADDRESS = re.compile(r"<([^<>]*)>")
+HEADER_ADDRESS = re.compile(r"<([^<>]*)>")
 
 
 def may_have_button(mark: KevinMark) -> bool:
@@ -52,10 +52,18 @@ def quick_action_for(message: Message) -> QuickAction | None:
     return None
 
 
+def is_list_mail(message: Message) -> bool:
+    """True for mail that says how to stop it: newsletters, offers, mailing lists."""
+    for address in HEADER_ADDRESS.findall(message.list_unsubscribe or ""):
+        if address.strip().lower().startswith(("https:", "mailto:")):
+            return True
+    return False
+
+
 def find_unsubscribe_page(header: str) -> str | None:
     """The first https address in a List-Unsubscribe header. One that only
     gives an email address gets no button."""
-    for found in _HEADER_ADDRESS.findall(header):
+    for found in HEADER_ADDRESS.findall(header):
         address = "".join(found.split())      # long headers are folded
         if is_safe_page(address):
             return address

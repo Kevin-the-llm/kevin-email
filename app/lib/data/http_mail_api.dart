@@ -375,6 +375,47 @@ class HttpMailApi implements MailApi {
     await _call('PUT', '/v1/messages/${_id(messageId)}/sender-images', body: {'always': always});
   }
 
+  @override
+  Future<List<BlockedSender>> blockedSenders() async {
+    final answer = await _newerCall('GET', '/v1/blocked-senders');
+    final senders = (answer['senders'] as List).cast<Map<String, dynamic>>();
+    return senders.map(BlockedSender.fromJson).toList();
+  }
+
+  @override
+  Future<void> setBlocked(String email, {required bool isBlocked}) async {
+    try {
+      await _call('PUT', '/v1/blocked-senders', body: {'email': email, 'blocked': isBlocked});
+    } on MailError catch (e) {
+      if (e.status != 404) rethrow;
+      throw const MailRefused('Your home server needs an update before it can block senders.');
+    }
+  }
+
+  @override
+  Future<SubscriptionList> subscriptions() async =>
+      SubscriptionList.fromJson(await _newerCall('GET', '/v1/subscriptions'));
+
+  @override
+  Future<String?> unsubscribe(String accountId, String email) async {
+    final answer = await _newerCall(
+      'POST',
+      '/v1/subscriptions/unsubscribe',
+      body: {'account_id': accountId, 'email': email},
+    );
+    return answer['website'] as String?;
+  }
+
+  /// A call that an older server answers with 404.
+  Future<Map<String, dynamic>> _newerCall(String method, String path, {Object? body}) async {
+    try {
+      return _obj(await _call(method, path, body: body));
+    } on MailError catch (e) {
+      if (e.status == 404) throw const NotBuiltYet();
+      rethrow;
+    }
+  }
+
   // ----- Kevin (made at home; a slow GPU can take a while) -----
 
   static const _kevinWait = Duration(seconds: 120);

@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.27.0](https://github.com/Kevin-the-llm/kevin-email/compare/v0.26.0...v0.27.0) (2027-01-02)
+
+
+### Features
+
+* choose swipe actions, mute conversations, and use keyboard shortcuts on the web ([#139](https://github.com/Kevin-the-llm/kevin-email/issues/139)) ([bf6a8e3](https://github.com/Kevin-the-llm/kevin-email/commit/bf6a8e3d4d825ac5126f3cc1b9fb04ff47417491))
+
 ## [0.26.0](https://github.com/Kevin-the-llm/kevin-email/compare/v0.25.0...v0.26.0) (2027-01-02)
 
 

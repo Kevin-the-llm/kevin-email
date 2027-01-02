@@ -282,6 +282,7 @@ class Message {
     this.showImages = false,
     this.senderVerified = false,
     this.draft,
+    this.senderBlocked = false,
   });
   final String id, threadId, accountId, subject, bodyText;
   final Address from;
@@ -304,6 +305,9 @@ class Message {
   final List<Link> links;
   final List<Attachment> attachments;
   final bool seen, starred, senderVerified;
+
+  /// The person blocks this sender. An older server doesn't say.
+  final bool senderBlocked;
   final List<String> labels;
   final KevinMark kevin;
 
@@ -332,6 +336,60 @@ class Message {
         kevin: KevinMark.fromJson(j['kevin'] as Map<String, dynamic>),
         senderVerified: (j['sender_verified'] as bool?) ?? false,
         draft: j['draft'] == null ? null : DraftText.fromJson(j['draft'] as Map<String, dynamic>),
+        senderBlocked: (j['sender_blocked'] as bool?) ?? false,
+      );
+}
+
+/// A sender whose new mail goes to Kevin/Spam.
+class BlockedSender {
+  const BlockedSender({required this.email, required this.blockedAt});
+  final String email;
+  final DateTime blockedAt;
+
+  factory BlockedSender.fromJson(Map<String, dynamic> j) =>
+      BlockedSender(email: j['email'] as String, blockedAt: _date(j['blocked_at']));
+}
+
+/// A sender of newsletters or other list mail to one of the person's accounts.
+class Subscription {
+  const Subscription({
+    required this.accountId,
+    required this.sender,
+    required this.recentCount,
+    required this.lastDate,
+    this.isBlocked = false,
+    this.unsubscribedAt,
+  });
+  final String accountId;
+  final Address sender;
+
+  /// How many emails came in the last [SubscriptionList.days] days.
+  final int recentCount;
+  final DateTime lastDate;
+  final bool isBlocked;
+
+  /// When the sender was asked to stop. Null when it wasn't.
+  final DateTime? unsubscribedAt;
+
+  factory Subscription.fromJson(Map<String, dynamic> j) => Subscription(
+        accountId: j['account_id'] as String,
+        sender: Address.fromJson(j['sender'] as Map<String, dynamic>),
+        recentCount: j['recent_count'] as int,
+        lastDate: _date(j['last_date']),
+        isBlocked: j['blocked'] as bool,
+        unsubscribedAt: j['unsubscribed_at'] == null ? null : _date(j['unsubscribed_at']),
+      );
+}
+
+/// The subscriptions, the most frequent sender first.
+class SubscriptionList {
+  const SubscriptionList({required this.subscriptions, required this.days});
+  final List<Subscription> subscriptions;
+  final int days;
+
+  factory SubscriptionList.fromJson(Map<String, dynamic> j) => SubscriptionList(
+        subscriptions: _list(j['subscriptions'], Subscription.fromJson),
+        days: j['days'] as int,
       );
 }
 

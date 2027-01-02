@@ -10,8 +10,8 @@ What is readable in the file, and what is not:
   sealed    everything that came from mail: subjects, addresses, names,
             bodies, snippets, label and folder names, raw messages
             (attachments inside), account details and passwords.
-  blinded   search words, label names, Message-IDs, contacts, image senders: HMAC tokens
-            that can be matched but not read.
+  blinded   search words, label names, Message-IDs, contacts, image senders, blocked
+            senders, unsubscribed lists: HMAC tokens that can be matched but not read.
 
 What the blind index still gives away to someone holding the file: which
 messages share a word (per owner, no order or positions), and so word
@@ -156,6 +156,18 @@ MIGRATIONS = [
     """
     CREATE TABLE mutes (thread_id TEXT PRIMARY KEY, owner_id TEXT NOT NULL,
                         account_id TEXT NOT NULL);
+    """,
+    # 10 -> 11: blocked senders, lists the person left, and which messages are
+    # list mail (NULL in mail from before, see note_list_mail).
+    """
+    CREATE TABLE blocked_senders (owner_id TEXT NOT NULL, ckey TEXT NOT NULL,
+                                  addr BLOB NOT NULL, blocked_at INTEGER NOT NULL,
+                                  PRIMARY KEY (owner_id, ckey));
+    CREATE TABLE unsubscribed (owner_id TEXT NOT NULL, account_id TEXT NOT NULL,
+                               ckey TEXT NOT NULL, addr BLOB NOT NULL,
+                               unsubscribed_at INTEGER NOT NULL,
+                               PRIMARY KEY (owner_id, account_id, ckey));
+    ALTER TABLE messages ADD COLUMN is_list_mail INTEGER;
     """,
 ]
 

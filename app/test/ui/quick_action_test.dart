@@ -1,4 +1,5 @@
 // The Track package and Unsubscribe buttons in the list.
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kevinmail/data/fake_mail_api.dart';
 import 'package:kevinmail/data/models.dart';
@@ -33,6 +34,13 @@ class _OneEmail extends FakeMailApi {
   );
 }
 
+class _OlderHome extends _OneEmail {
+  _OlderHome(super.action);
+
+  @override
+  Future<String?> unsubscribe(String accountId, String email) async => throw const NotBuiltYet();
+}
+
 void main() {
   const warning = "That isn't the sender's site";
 
@@ -51,12 +59,34 @@ void main() {
     expect(screenText(tester), isNot(contains(warning)));
   });
 
+  const unsubscribe = QuickAction(kind: 'unsubscribe', label: 'Unsubscribe', url: 'https://lists.example.net/off');
+
+  Future<void> unsubscribeAndConfirm(WidgetTester tester, _OneEmail api) async {
+    await pumpApp(tester, api: api);
+    await tester.tap(find.text('Unsubscribe'));
+    await tester.pumpAndSettle();
+    expect(api.unsubscribed, isEmpty);
+    await tester.tap(find.widgetWithText(FilledButton, 'Unsubscribe'));
+    await tester.pumpAndSettle();
+  }
+
+  testWidgets('Unsubscribe has home ask the sender, after a question', (tester) async {
+    final api = _OneEmail(unsubscribe);
+    await unsubscribeAndConfirm(tester, api);
+    expect(api.unsubscribed.keys, ['hello@shop.example']);
+    expect(find.text('Unsubscribed from hello@shop.example'), findsOneWidget);
+  });
+
   testWidgets("an unsubscribe page on another site is pointed out", (tester) async {
-    await tapButton(
-      tester,
-      const QuickAction(kind: 'unsubscribe', label: 'Unsubscribe', url: 'https://lists.example.net/off'),
-    );
+    final api = _OneEmail(unsubscribe);
+    api.unsubscribePages['hello@shop.example'] = 'https://lists.example.net/off';
+    await unsubscribeAndConfirm(tester, api);
     expect(find.text('lists.example.net'), findsOneWidget);
     expect(screenText(tester), contains(warning));
+  });
+
+  testWidgets('an older home server leaves the page to the person', (tester) async {
+    await unsubscribeAndConfirm(tester, _OlderHome(unsubscribe));
+    expect(find.text('lists.example.net'), findsOneWidget);
   });
 }

@@ -1,0 +1,20 @@
+{
+  "subscriptions": [
+    {
+      "account_id": "a_gmail",
+      "sender": {"email": "news@weeklyloaf.example", "name": "The Weekly Loaf"},
+      "recent_count": 12,
+      "last_date": "2026-12-04T12:00:00Z",
+      "blocked": false
+    },
+    {
+      "account_id": "a_gmail",
+      "sender": {"email": "offers@shop.example"},
+      "recent_count": 3,
+      "last_date": "2026-11-20T09:30:00Z",
+      "blocked": true,
+      "unsubscribed_at": "2026-11-20T18:00:00Z"
+    }
+  ],
+  "days": 90
+}

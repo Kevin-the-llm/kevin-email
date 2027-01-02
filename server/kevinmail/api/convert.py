@@ -10,8 +10,8 @@ import re
 
 from ..bookings.booking import Booking
 from ..models import (
-    Account, Address, Briefing, Event, Folder, KevinMark, KEVIN_SPAM_LABEL, Message, Nudge,
-    OutboxMail, Settings, TextFormat,
+    Account, Address, BlockedSender, Briefing, Event, Folder, KevinMark, KEVIN_SPAM_LABEL, Message, Nudge,
+    OutboxMail, Settings, Subscription, TextFormat,
     Thread, ThreadSummary, Triage, Verdict,
 )
 from ..outbox import seconds_to_take_back
@@ -123,7 +123,7 @@ def sender_verified(m: Message, authserv_ids: frozenset[str] = DEFAULT_AUTHSERV)
 
 def message(m: Message, km: KevinMark,
             authserv_ids: frozenset[str] = DEFAULT_AUTHSERV,
-            show_images: bool = False) -> dict:
+            show_images: bool = False, sender_blocked: bool = False) -> dict:
     # A phishing message is shown as text only: no HTML, so nothing to tap
     # by mistake. "It's safe" (verdict safe) brings the HTML back.
     html = None if km.verdict == Verdict.PHISHING else m.body_html
@@ -140,7 +140,8 @@ def message(m: Message, km: KevinMark,
                            for a in m.attachments],
            "seen": m.seen, "starred": m.starred, "labels": list(m.labels),
            "kevin": mark(km),
-           "sender_verified": sender_verified(m, authserv_ids)}
+           "sender_verified": sender_verified(m, authserv_ids),
+           "sender_blocked": sender_blocked}
     if m.reply_to is not None:
         out["reply_to"] = address(m.reply_to)
     if "drafts" in m.labels and html is not None:
@@ -176,14 +177,17 @@ def text_format(f: TextFormat) -> dict:
 def thread(t: Thread, marks: dict[str, KevinMark], kevin_summary: dict | None,
            authserv_ids: frozenset[str] = DEFAULT_AUTHSERV,
            show_images: dict[str, bool] | None = None, can_make_task: bool = False,
-           snoozed_until: dt.datetime | None = None, muted: bool = False) -> dict:
+           snoozed_until: dt.datetime | None = None, muted: bool = False,
+           from_blocked: frozenset[str] = frozenset()) -> dict:
     """show_images says, by message id, which messages load their remote
-    pictures without asking."""
+    pictures without asking. from_blocked has the ids of messages from a
+    blocked sender."""
     show_images = show_images or {}
     messages = []
     for m in t.messages:
         km = marks.get(m.id, KevinMark())
-        messages.append(message(m, km, authserv_ids, show_images.get(m.id, False)))
+        messages.append(message(m, km, authserv_ids, show_images.get(m.id, False),
+                                m.id in from_blocked))
     out = {"id": t.id, "account_id": t.account_id, "subject": t.subject,
            "labels": list(t.labels), "messages": messages, "can_make_task": can_make_task}
     # Left out, not null, when there is none: openapi.yaml wraps it in allOf,
@@ -256,6 +260,20 @@ def outbox_mail(mail: OutboxMail, now: dt.datetime) -> dict:
            "snippet": mail.snippet, "seconds_left": seconds_to_take_back(mail, now)}
     if mail.problem:
         out["problem"] = mail.problem
+    return out
+
+
+def blocked_sender(b: BlockedSender) -> dict:
+    return {"email": b.address, "blocked_at": when(b.blocked_at)}
+
+
+def subscription(s: Subscription, is_blocked: bool) -> dict:
+    """Subscription as in openapi.yaml."""
+    out = {"account_id": s.account_id, "sender": address(s.sender),
+           "recent_count": s.recent_count, "last_date": when(s.last_date),
+           "blocked": is_blocked}
+    if s.unsubscribed_at is not None:
+        out["unsubscribed_at"] = when(s.unsubscribed_at)
     return out
 
 

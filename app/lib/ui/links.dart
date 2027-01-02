@@ -26,12 +26,33 @@ Uri? webLink(String address) {
   return uri;
 }
 
+/// The last two labels of a host or an address's domain, e.g. example.com.
+/// Rough on purpose (no public-suffix list): it only decides when to warn.
+String siteOf(String hostOrEmail) {
+  final host = hostOrEmail.contains('@') ? hostOrEmail.split('@').last : hostOrEmail;
+  final parts = host.toLowerCase().split('.').where((s) => s.isNotEmpty).toList();
+  return parts.length <= 2 ? parts.join('.') : parts.sublist(parts.length - 2).join('.');
+}
+
+/// Something else to do than open a link.
+class OtherChoice {
+  const OtherChoice(this.label, this.run);
+  final String label;
+  final VoidCallback run;
+}
+
 /// Shows where [link] really goes, then opens it if the person says so.
-/// [warning] is why they may not want to.
-Future<void> askThenOpen(BuildContext context, {required String title, required Uri link, String? warning}) async {
+/// [warning] is why they may not want to, and [other] what they can do instead.
+Future<void> askThenOpen(
+  BuildContext context, {
+  required String title,
+  required Uri link,
+  String? warning,
+  OtherChoice? other,
+}) async {
   final wantsToOpen = await showDialog<bool>(
     context: context,
-    builder: (_) => _LinkQuestion(title: title, link: link, warning: warning),
+    builder: (_) => _LinkQuestion(title: title, link: link, warning: warning, other: other),
   );
   if (wantsToOpen != true) return;
   final opened = await openInBrowser(link);
@@ -41,10 +62,11 @@ Future<void> askThenOpen(BuildContext context, {required String title, required 
 }
 
 class _LinkQuestion extends StatelessWidget {
-  const _LinkQuestion({required this.title, required this.link, this.warning});
+  const _LinkQuestion({required this.title, required this.link, this.warning, this.other});
   final String title;
   final Uri link;
   final String? warning;
+  final OtherChoice? other;
 
   @override
   Widget build(BuildContext context) {
@@ -78,6 +100,14 @@ class _LinkQuestion extends StatelessWidget {
       ),
       actions: [
         TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancel')),
+        if (other != null)
+          TextButton(
+            onPressed: () {
+              Navigator.pop(context, false);
+              other!.run();
+            },
+            child: Text(other!.label),
+          ),
         FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('Open link')),
       ],
     );

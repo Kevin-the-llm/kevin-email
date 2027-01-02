@@ -273,6 +273,22 @@ class Nudge:
 
 
 @dc.dataclass(frozen=True)
+class BlockedSender:
+    address: str
+    blocked_at: dt.datetime
+
+
+@dc.dataclass(frozen=True)
+class Subscription:
+    """A sender of list mail to one account, with their mail of late."""
+    account_id: str
+    sender: Address
+    recent_count: int
+    last_date: dt.datetime
+    unsubscribed_at: dt.datetime | None = None
+
+
+@dc.dataclass(frozen=True)
 class Page:
     """One page of anything, with an opaque cursor for the next."""
     items: list
