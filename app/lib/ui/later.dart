@@ -9,6 +9,7 @@ typedef LaterChoice = ({String name, DateTime time});
 
 const _morningHour = 8;
 const _afternoonHour = 13;
+const _eveningHour = 18;
 
 DateTime _onDay(DateTime now, int daysAhead, int hour) => DateTime(now.year, now.month, now.day + daysAhead, hour);
 
@@ -27,6 +28,23 @@ List<LaterChoice> sendChoices(DateTime now) {
     if (daysToMonday > 1) (name: 'Monday morning', time: _onDay(now, daysToMonday, _morningHour)),
   ];
 }
+
+/// The times that Gmail offers for snoozing.
+List<LaterChoice> snoozeChoices(DateTime now) {
+  final daysToMonday = _daysUntil(now, DateTime.monday);
+  return [
+    // Not for a moment that is nearly there.
+    if (now.hour < _eveningHour - 1) (name: 'Later today', time: _onDay(now, 0, _eveningHour)),
+    (name: 'Tomorrow', time: _onDay(now, 1, _morningHour)),
+    if (now.weekday < DateTime.friday)
+      (name: 'This weekend', time: _onDay(now, _daysUntil(now, DateTime.saturday), _morningHour)),
+    if (daysToMonday > 1) (name: 'Next week', time: _onDay(now, daysToMonday, _morningHour)),
+  ];
+}
+
+/// Asks until when mail has to stay away. Null when the person chooses none.
+Future<DateTime?> askSnooze(BuildContext context) =>
+    askWhen(context, title: 'Snooze until', choices: snoozeChoices(mailNow().toLocal()));
 
 const _weekdays = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 
@@ -105,4 +123,29 @@ class _ChoiceRow extends StatelessWidget {
       ],
     ),
   );
+}
+
+/// "Snoozed until tomorrow at 8:00 AM", in a row or above an open email.
+class SnoozedNote extends StatelessWidget {
+  const SnoozedNote(this.until, {super.key});
+  final DateTime until;
+
+  @override
+  Widget build(BuildContext context) {
+    final color = context.mail.chipInk;
+    return Row(
+      children: [
+        Icon(Icons.schedule, size: 15, color: color),
+        const SizedBox(width: 4),
+        Flexible(
+          child: Text(
+            'Snoozed until ${laterTime(until)}',
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: color),
+          ),
+        ),
+      ],
+    );
+  }
 }

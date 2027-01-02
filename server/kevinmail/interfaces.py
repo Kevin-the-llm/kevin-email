@@ -253,6 +253,18 @@ class Store(Protocol):
     def outbox_in_state(self, state: OutboxState) -> list[OutboxMail]:
         """Everyone's, for the outbox worker only."""
 
+    # threads that are away until a time (snooze.py)
+    def snooze_thread(self, owner_id: str, thread_id: str, until: dt.datetime) -> None:
+        """Raises NotFound when the thread is not theirs."""
+    def end_snooze(self, owner_id: str, thread_id: str) -> None: ...
+    def wake_thread(self, owner_id: str, thread_id: str, woke_at: dt.datetime) -> None:
+        """It came back: from now on it is listed as if it arrived at woke_at."""
+    def snoozed_until(self, owner_id: str, thread_id: str) -> dt.datetime | None:
+        """None as well when it is back in the inbox before its time."""
+    def snoozes(self) -> list[tuple[str, str, dt.datetime]]:
+        """Everyone's (owner id, thread id, until), soonest first. For the
+        snooze worker only."""
+
 
 # ---- Kevin and safety ------------------------------------------------------
 

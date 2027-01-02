@@ -245,7 +245,8 @@ class FakeMailApi implements MailApi {
     return switch (view) {
       MailView.forYou => t.labels.contains('INBOX'),
       MailView.inbox => t.labels.contains('INBOX'),
-      MailView.archived => _isArchived(t),
+      MailView.archived => _isArchived(t) && t.snoozedUntil == null,
+      MailView.snoozed => t.snoozedUntil != null,
       MailView.all => !spam && !t.labels.contains('DRAFT'),
       MailView.unread => !spam && t.unread,
       MailView.starred => t.starred,
@@ -358,6 +359,7 @@ class FakeMailApi implements MailApi {
       labels: s.labels,
       messages: [...earlier, msg(s.messageCount, s.participants.first, _body(s), s.lastDate)],
       canMakeTask: true,
+      snoozedUntil: s.snoozedUntil,
     );
   }
 
@@ -389,7 +391,15 @@ class FakeMailApi implements MailApi {
     ],
   );
 
-  ThreadSummary _copy(ThreadSummary t, {bool? unread, bool? starred, List<String>? labels, KevinMark? kevin}) =>
+  ThreadSummary _copy(
+    ThreadSummary t, {
+    bool? unread,
+    bool? starred,
+    List<String>? labels,
+    KevinMark? kevin,
+    DateTime? snoozedUntil,
+    bool endsSnooze = false,
+  }) =>
       ThreadSummary(
         id: t.id,
         accountId: t.accountId,
@@ -406,6 +416,7 @@ class FakeMailApi implements MailApi {
         triage: t.triage,
         quickAction: t.quickAction,
         recipients: t.recipients,
+        snoozedUntil: endsSnooze ? null : snoozedUntil ?? t.snoozedUntil,
       );
 
   @override
@@ -431,7 +442,7 @@ class FakeMailApi implements MailApi {
   }
 
   @override
-  Future<ThreadSummary> act(String threadId, String action, {String? label}) async {
+  Future<ThreadSummary> act(String threadId, String action, {String? label, DateTime? until}) async {
     _check();
     final t = _threads[threadId];
     if (t == null) throw StateError('no thread $threadId');
@@ -441,15 +452,17 @@ class FakeMailApi implements MailApi {
     final labels = [...t.labels];
     if (action == 'add_label' && !labelNames.contains(label)) labelNames.add(label!);
     final next = switch (action) {
-      'archive' => _copy(t, labels: labels..removeWhere(const {'INBOX', 'TRASH'}.contains)),
-      'trash' => _copy(t, labels: [...labels.where((l) => l != 'INBOX'), 'TRASH']),
-      'restore' => _copy(t, labels: [...labels.where((l) => l != 'TRASH'), 'INBOX']),
+      'snooze' => _copy(t, labels: labels..removeWhere(const {'INBOX', 'TRASH'}.contains), snoozedUntil: until),
+      'archive' => _copy(t, labels: labels..removeWhere(const {'INBOX', 'TRASH'}.contains), endsSnooze: true),
+      'trash' => _copy(t, endsSnooze: true, labels: [...labels.where((l) => l != 'INBOX'), 'TRASH']),
+      'restore' => _copy(t, endsSnooze: true, labels: [...labels.where((l) => l != 'TRASH'), 'INBOX']),
       'star' => _copy(t, starred: true),
       'unstar' => _copy(t, starred: false),
       'read' => _copy(t, unread: false),
       'unread' => _copy(t, unread: true),
       'move' => _copy(
         t,
+        endsSnooze: true,
         labels: [
           ...labels.where((l) => !const {'INBOX', 'Kevin/Spam', 'TRASH'}.contains(l)),
           label!,

@@ -12,8 +12,12 @@ bool hasAnyLabel(List<String> labels, Set<String> wanted) {
 }
 
 /// Puts a deleted or reported thread back where it was, going by the [labels]
-/// it had there.
-Future<void> putBack(MailApi api, String threadId, List<String> labels) async {
+/// it had there, and by when it was [snoozedUntil].
+Future<void> putBack(MailApi api, String threadId, List<String> labels, {DateTime? snoozedUntil}) async {
+  if (snoozedUntil != null) {
+    await api.act(threadId, 'snooze', until: snoozedUntil);
+    return;
+  }
   if (hasAnyLabel(labels, const {'kevin/spam'})) {
     await api.act(threadId, 'move', label: 'Kevin/Spam');
     return;
@@ -43,7 +47,13 @@ Future<String> report(MailApi api, String threadId, String verdict) async {
 }
 
 /// Not spam after all. Home moves it to the inbox, so archived mail goes on from there.
-Future<void> takeBackReport(MailApi api, String threadId, String messageId, List<String> labels) async {
+Future<void> takeBackReport(
+  MailApi api,
+  String threadId,
+  String messageId,
+  List<String> labels, {
+  DateTime? snoozedUntil,
+}) async {
   await api.verdict(messageId, 'not_spam');
-  if (!hasAnyLabel(labels, const {'inbox'})) await putBack(api, threadId, labels);
+  if (!hasAnyLabel(labels, const {'inbox'})) await putBack(api, threadId, labels, snoozedUntil: snoozedUntil);
 }

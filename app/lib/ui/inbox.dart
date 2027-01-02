@@ -9,6 +9,7 @@ import '../data/mail_api.dart';
 import '../data/models.dart';
 import 'compose.dart';
 import 'labels.dart';
+import 'later.dart';
 import 'links.dart';
 import 'look.dart';
 import 'nudge_card.dart';
@@ -25,6 +26,7 @@ String viewName(MailView v) => switch (v) {
   MailView.all => 'All mail',
   MailView.unread => 'Unread',
   MailView.starred => 'Starred',
+  MailView.snoozed => 'Snoozed',
   MailView.sent => 'Sent',
   MailView.drafts => 'Drafts',
   MailView.scheduled => 'Scheduled',
@@ -269,7 +271,7 @@ class InboxListState extends State<InboxList> {
       action: 'Undo',
       onAction: safeUndo(
         context,
-        () => widget.api.act(t.id, 'move', label: 'INBOX'),
+        () => _putBack(t),
         then: () {
           if (mounted) reload();
         },
@@ -277,7 +279,7 @@ class InboxListState extends State<InboxList> {
     );
   }
 
-  /// Archived view: swipe puts the thread back in the inbox (Gmail too).
+  /// Archived and Snoozed: swipe puts the thread back in the inbox (Gmail too).
   Future<void> _moveToInbox(ThreadSummary t) async {
     setState(() => _threads = [...?_threads]..removeWhere((x) => x.id == t.id));
     final done = await guarded(context, () => widget.api.act(t.id, 'move', label: 'INBOX'));
@@ -292,13 +294,15 @@ class InboxListState extends State<InboxList> {
       action: 'Undo',
       onAction: safeUndo(
         context,
-        () => widget.api.act(t.id, 'archive'),
+        () => _putBack(t),
         then: () {
           if (mounted) reload();
         },
       ),
     );
   }
+
+  Future<void> _putBack(ThreadSummary t) => putBack(widget.api, t.id, t.labels, snoozedUntil: t.snoozedUntil);
 
   /// Trash view: swipe takes the thread out of Trash. No Undo: it would also
   /// delete the messages of the thread that never were in Trash.
@@ -377,14 +381,18 @@ class InboxListState extends State<InboxList> {
       MailView.drafts => const [BulkAction.discardDraft],
       MailView.sent => [BulkAction.delete, readOrUnread, if (_labelsToChoose != null) BulkAction.labels],
       _ => [
-        if (_view == MailView.archived) BulkAction.moveToInbox else BulkAction.archive,
+        if (_isAway) BulkAction.moveToInbox else BulkAction.archive,
         BulkAction.delete,
         readOrUnread,
+        if (_view != MailView.kevinSpam) BulkAction.snooze,
         if (_labelsToChoose != null) BulkAction.labels,
         BulkAction.reportSpam,
       ],
     };
   }
+
+  /// This view's mail is out of the inbox, so the way back is offered instead of archiving.
+  bool get _isAway => _view == MailView.archived || _view == MailView.snoozed;
 
   /// The labels that fit every chosen thread. Null when their accounts differ or have none.
   List<String>? get _labelsToChoose {
@@ -412,12 +420,23 @@ class InboxListState extends State<InboxList> {
     widget.onLabelsChanged?.call();
   }
 
+  Future<void> _snoozeSelected(List<ThreadSummary> chosen) async {
+    final until = await askSnooze(context);
+    if (until == null || !mounted) return;
+    await _change(
+      chosen,
+      hides: const {MailView.forYou, MailView.inbox, MailView.archived}.contains(_view),
+      words: (count) => '$count snoozed until ${laterTime(until)}',
+      change: (thread) => widget.api.act(thread.id, 'snooze', until: until),
+      undo: _putBack,
+    );
+  }
+
   List<ThreadSummary> get _chosen => [...?_threads?.where((thread) => _selected.contains(thread.id))];
 
   Future<void> _changeSelected(BulkAction action) {
     final api = widget.api;
     final chosen = _chosen;
-    Future<void> putThreadBack(ThreadSummary thread) => putBack(api, thread.id, thread.labels);
     switch (action) {
       case BulkAction.archive:
         return _change(
@@ -425,7 +444,7 @@ class InboxListState extends State<InboxList> {
           hides: const {MailView.forYou, MailView.inbox}.contains(_view),
           words: (count) => '$count archived',
           change: (thread) => api.act(thread.id, 'archive'),
-          undo: putThreadBack,
+          undo: _putBack,
         );
       case BulkAction.moveToInbox:
         return _change(
@@ -433,7 +452,7 @@ class InboxListState extends State<InboxList> {
           hides: true,
           words: (count) => '$count moved to Inbox',
           change: (thread) => api.act(thread.id, 'move', label: 'INBOX'),
-          undo: putThreadBack,
+          undo: _putBack,
         );
       case BulkAction.restore:
         return _change(
@@ -455,7 +474,7 @@ class InboxListState extends State<InboxList> {
           hides: true,
           words: (count) => '$count deleted',
           change: (thread) => api.act(thread.id, 'trash'),
-          undo: putThreadBack,
+          undo: _putBack,
         );
       case BulkAction.markRead:
         return _change(
@@ -471,6 +490,8 @@ class InboxListState extends State<InboxList> {
           words: (count) => '$count marked unread',
           change: (thread) => api.act(thread.id, 'unread'),
         );
+      case BulkAction.snooze:
+        return _snoozeSelected(chosen);
       case BulkAction.labels:
         return _labelSelected(chosen);
       case BulkAction.reportSpam:
@@ -480,7 +501,8 @@ class InboxListState extends State<InboxList> {
           hides: true,
           words: (count) => '$count reported as spam',
           change: (thread) async => reported[thread.id] = await report(api, thread.id, 'spam'),
-          undo: (thread) => takeBackReport(api, thread.id, reported[thread.id]!, thread.labels),
+          undo: (thread) =>
+              takeBackReport(api, thread.id, reported[thread.id]!, thread.labels, snoozedUntil: thread.snoozedUntil),
         );
     }
   }
@@ -489,7 +511,7 @@ class InboxListState extends State<InboxList> {
   VoidCallback? _swipeAction(ThreadSummary t) {
     if (_view == MailView.kevinSpam || _selected.isNotEmpty) return null;
     if (_view == MailView.trash) return () => _restore(t);
-    if (_view == MailView.archived) return () => _moveToInbox(t);
+    if (_isAway) return () => _moveToInbox(t);
     return () => _archive(t);
   }
 
@@ -570,7 +592,7 @@ class InboxListState extends State<InboxList> {
       onTap: () => _selected.isEmpty ? widget.onOpen(t) : _toggle(t),
       onSelect: () => _toggle(t),
       onArchive: _swipeAction(t),
-      swipeMovesToInbox: _view == MailView.archived || _view == MailView.trash,
+      swipeMovesToInbox: _isAway || _view == MailView.trash,
       labelNames: _labelsOn(t),
       onQuickAction: t.quickAction == null ? null : () => _quickAction(t, t.quickAction!),
     );
@@ -713,7 +735,7 @@ class ThreadRow extends StatelessWidget {
   /// This thread is open beside the list.
   final bool selected;
 
-  /// The swipe says "Move to Inbox" instead of "Archive" (the Archived view).
+  /// The swipe says "Move to Inbox" instead of "Archive".
   final bool swipeMovesToInbox;
 
   @override
@@ -790,6 +812,8 @@ class ThreadRow extends StatelessWidget {
                   style: TextStyle(fontSize: 13.5, color: p.soft),
                 ),
               if (mark != null) Padding(padding: const EdgeInsets.only(top: 4), child: mark),
+              if (t.snoozedUntil != null)
+                Padding(padding: const EdgeInsets.only(top: 4), child: SnoozedNote(t.snoozedUntil!)),
               if (labelNames.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 4), child: LabelChips(labelNames)),
             ],
           ),

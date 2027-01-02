@@ -35,7 +35,10 @@ void main() {
       100,
       scrollable: find.descendant(of: find.byType(Drawer), matching: find.byType(Scrollable)).first,
     );
-    await tester.tap(find.descendant(of: find.byType(Drawer), matching: find.text('Receipts')));
+    final inMenu = find.descendant(of: find.byType(Drawer), matching: find.text('Receipts'));
+    await tester.ensureVisible(inMenu);
+    await tester.pumpAndSettle();
+    await tester.tap(inMenu);
     await tester.pumpAndSettle();
     expect(find.text('City Water'), findsOneWidget);
     expect(find.text('Maple Street Dental'), findsNothing);

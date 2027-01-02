@@ -83,6 +83,8 @@ def summary(s: ThreadSummary) -> dict:
         out["quick_action"] = qa
     if s.recipients is not None:
         out["recipients"] = [address(a) for a in s.recipients]
+    if s.snoozed_until is not None:
+        out["snoozed_until"] = when(s.snoozed_until)
     return out
 
 
@@ -141,7 +143,8 @@ def message(m: Message, km: KevinMark,
 
 def thread(t: Thread, marks: dict[str, KevinMark], kevin_summary: dict | None,
            authserv_ids: frozenset[str] = DEFAULT_AUTHSERV,
-           show_images: dict[str, bool] | None = None, can_make_task: bool = False) -> dict:
+           show_images: dict[str, bool] | None = None, can_make_task: bool = False,
+           snoozed_until: dt.datetime | None = None) -> dict:
     """show_images says, by message id, which messages load their remote
     pictures without asking."""
     show_images = show_images or {}
@@ -155,6 +158,8 @@ def thread(t: Thread, marks: dict[str, KevinMark], kevin_summary: dict | None,
     # and OpenAPI 3.0 validators don't let null through allOf.
     if kevin_summary is not None:
         out["summary"] = kevin_summary
+    if snoozed_until is not None:
+        out["snoozed_until"] = when(snoozed_until)
     return out
 
 

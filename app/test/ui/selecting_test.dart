@@ -36,9 +36,9 @@ class OlderHome extends FakeMailApi {
 /// Refuses to change one thread.
 class StubbornHome extends FakeMailApi {
   @override
-  Future<ThreadSummary> act(String threadId, String action, {String? label}) async {
+  Future<ThreadSummary> act(String threadId, String action, {String? label, DateTime? until}) async {
     if (threadId == 't_water') throw const MailRefused('The mail server refused that.');
-    return super.act(threadId, action, label: label);
+    return super.act(threadId, action, label: label, until: until);
   }
 }
 

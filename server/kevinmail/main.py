@@ -79,6 +79,7 @@ from .outbox import Outbox
 from .providers.google import GoogleSignIn
 from .providers.google_contacts import GoogleContacts
 from .providers.imap import ImapProvider
+from .snooze import Snoozer
 from .store.crypto import Keyring
 from .store.owner_move import move_owners
 from .store.sqlite_store import SqliteStore
@@ -184,6 +185,7 @@ def build_fake_service(env) -> Service:
     parts.debug_reports = DebugReports(env.get("KEVINMAIL_DEBUG_DIR") or tempfile.mkdtemp())
     service = Service(parts)
     start_outbox(service)
+    start_snoozer(service)
     return service
 
 
@@ -194,6 +196,15 @@ def start_outbox(service: Service) -> None:
     parts.outbox.start()
     # Before the mailbox and the store close, because it uses both.
     service.closers.insert(0, parts.outbox.stop)
+
+
+def start_snoozer(service: Service) -> None:
+    """Start bringing back snoozed threads at their time."""
+    parts = service.parts
+    parts.snoozer = Snoozer(parts.store, parts.mailbox, parts.bus)
+    parts.snoozer.start()
+    # Before the mailbox and the store close, because it uses both.
+    service.closers.insert(0, parts.snoozer.stop)
 
 
 def upload_reader(uploads: Uploads):
@@ -349,6 +360,7 @@ def build_real_service(env) -> Service:
     service = Service(parts, collectors=[store.stats], sync=sync)
     service.closers = [briefings.stop, nudges.stop, new_mail.gpu.stop, mailbox.close, store.close]
     start_outbox(service)
+    start_snoozer(service)
     if memory_feed is not None:
         memory_feed.start()
         # Before the store closes, because the feed reads from it.

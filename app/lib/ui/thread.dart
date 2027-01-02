@@ -10,6 +10,7 @@ import 'bookings_card.dart';
 import 'compose.dart';
 import 'invitation_card.dart';
 import 'labels.dart';
+import 'later.dart';
 import 'links.dart';
 import 'look.dart';
 import 'message_body.dart';
@@ -245,8 +246,8 @@ class ThreadViewState extends State<ThreadView> {
   Future<bool> saveDraft() async => await _inlineKey.currentState?.saveIfDirty() ?? true;
 
   /// Does [action], says so, and closes the thread.
-  Future<void> _act(String action, String done, {String? label, Future<void> Function()? undo}) async {
-    final r = await guarded(context, () => widget.api.act(widget.threadId, action, label: label));
+  Future<void> _act(String action, String done, {String? label, DateTime? until, Future<void> Function()? undo}) async {
+    final r = await guarded(context, () => widget.api.act(widget.threadId, action, label: label, until: until));
     if (r == null || !mounted) return;
     _sayAndClose(done, undo);
   }
@@ -260,19 +261,27 @@ class ThreadViewState extends State<ThreadView> {
   Future<void> Function() _backToHere() {
     final api = widget.api;
     final threadId = widget.threadId;
-    final labels = _thread!.labels;
-    return () => moves.putBack(api, threadId, labels);
+    final thread = _thread!;
+    return () => moves.putBack(api, threadId, thread.labels, snoozedUntil: thread.snoozedUntil);
   }
 
   Future<void> _delete() => _act('trash', 'Deleted', undo: _backToHere());
 
+  Future<void> _snooze() async {
+    final until = await askSnooze(context);
+    if (until == null || !mounted) return;
+    await _act('snooze', 'Snoozed until ${laterTime(until)}', until: until, undo: _backToHere());
+  }
+
   Future<void> _report(String verdict, String done) async {
     final api = widget.api;
     final threadId = widget.threadId;
-    final labels = _thread!.labels;
+    final thread = _thread!;
     final messageId = await guarded(context, () => moves.report(api, threadId, verdict));
     if (messageId == null || !mounted) return;
-    _sayAndClose(done, () => moves.takeBackReport(api, threadId, messageId, labels));
+    _sayAndClose(done, () {
+      return moves.takeBackReport(api, threadId, messageId, thread.labels, snoozedUntil: thread.snoozedUntil);
+    });
   }
 
   Future<void> _notSpam() async {
@@ -370,6 +379,8 @@ class ThreadViewState extends State<ThreadView> {
           ),
         ),
       ),
+      if (t.snoozedUntil != null)
+        Padding(padding: EdgeInsets.fromLTRB(widget.wide ? 0 : 16, 0, 16, 8), child: SnoozedNote(t.snoozedUntil!)),
       if (labels.isNotEmpty)
         Padding(padding: EdgeInsets.fromLTRB(widget.wide ? 0 : 16, 0, 16, 8), child: LabelChips(labels)),
       if (widget.inTrash) _trashNote() else _summaryCard(),
@@ -569,10 +580,14 @@ class ThreadViewState extends State<ThreadView> {
     icon: const Icon(Icons.more_vert),
     onSelected: (chosen) => chosen(),
     itemBuilder: (_) => [
+      if (_canSnooze(t))
+        PopupMenuItem(value: _snooze, child: Text(t.snoozedUntil == null ? 'Snooze' : 'Change snooze time')),
       if (_labels != null) PopupMenuItem(value: _changeLabels, child: const Text('Labels')),
       ..._reportItems(t),
     ],
   );
+
+  bool _canSnooze(Thread t) => moves.newestReceived(t) != null && !moves.hasAnyLabel(t.labels, const {'kevin/spam'});
 
   List<PopupMenuItem<VoidCallback>> _reportItems(Thread t) {
     if (moves.newestReceived(t) == null) return const [];

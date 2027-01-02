@@ -40,6 +40,7 @@ const _viewNames = {
   MailView.all: 'all',
   MailView.unread: 'unread',
   MailView.starred: 'starred',
+  MailView.snoozed: 'snoozed',
   MailView.sent: 'sent',
   MailView.drafts: 'drafts',
   MailView.kevinSpam: 'kevin_spam',
@@ -188,7 +189,9 @@ class HttpMailApi implements MailApi {
       return ThreadPage(threads: page.threads);
     } on MailRefused {
       // A server from before this view doesn't know its name.
-      if (view == MailView.trash) throw const NotBuiltYet();
+      if (view == MailView.trash || view == MailView.snoozed) {
+        throw const NotBuiltYet();
+      }
       rethrow;
     }
   }
@@ -290,10 +293,22 @@ class HttpMailApi implements MailApi {
   }
 
   @override
-  Future<ThreadSummary> act(String threadId, String action, {String? label}) async =>
-      ThreadSummary.fromJson(_obj(await _call(
+  Future<ThreadSummary> act(String threadId, String action,
+      {String? label, DateTime? until}) async {
+    final time = until?.toUtc().toIso8601String();
+    try {
+      return ThreadSummary.fromJson(_obj(await _call(
           'POST', '/v1/threads/${_id(threadId)}/actions',
-          body: {'action': action, 'label': ?label})));
+          body: {'action': action, 'label': ?label, 'until': ?time})));
+    } on MailRefused catch (refusal) {
+      // A server from before snoozing doesn't know the action.
+      if (action == 'snooze' && refusal.message.startsWith('action ')) {
+        throw const MailRefused(
+            'Your home server needs an update before it can snooze.');
+      }
+      rethrow;
+    }
+  }
 
   @override
   Future<KevinMark> verdict(String messageId, String verdict) async =>

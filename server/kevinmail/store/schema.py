@@ -145,6 +145,13 @@ MIGRATIONS = [
                          content BLOB NOT NULL);
     CREATE INDEX outbox_state ON outbox (state, send_at);
     """,
+    # 8 -> 9: threads that are away until a time (snooze.py). woke_at is when
+    # one came back, and stays: it keeps the thread at that place in the lists.
+    """
+    CREATE TABLE snoozes (thread_id TEXT PRIMARY KEY, owner_id TEXT NOT NULL,
+                          account_id TEXT NOT NULL, until INTEGER NOT NULL,
+                          woke_at INTEGER);
+    """,
 ]
 
 VERSION = len(MIGRATIONS)

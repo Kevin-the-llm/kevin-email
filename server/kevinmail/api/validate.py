@@ -193,12 +193,22 @@ def send_at(body: dict, now: dt.datetime) -> dt.datetime | None:
     text = string(body, "send_at", required=False, max_len=40)
     if text is None:
         return None
+    return _time_ahead(text, "send_at", now)
+
+
+def snooze_until(body: dict, now: dt.datetime) -> dt.datetime:
+    """When a snoozed thread comes back."""
+    return _time_ahead(string(body, "until", max_len=40), "until", now)
+
+
+def _time_ahead(text: str, name: str, now: dt.datetime) -> dt.datetime:
+    """A moment in the year to come."""
     try:
         moment = dt.datetime.fromisoformat(text)
     except ValueError:
-        raise Bad("send_at must be a time like 2026-12-05T08:00:00Z") from None
+        raise Bad("%s must be a time like 2026-12-05T08:00:00Z" % name) from None
     if moment.tzinfo is None:
-        raise Bad("send_at needs a time zone, such as Z")
+        raise Bad("%s needs a time zone, such as Z" % name)
     if moment <= now:
         raise Bad("That time has already passed.")
     if moment > now + dt.timedelta(days=MAX_DAYS_AHEAD):
@@ -287,7 +297,7 @@ def phishing_level(b: dict, current: Settings) -> str:
 
 
 THREAD_ACTIONS = ("archive", "trash", "star", "unstar", "read", "unread",
-                  "move", "add_label", "remove_label", "restore")
+                  "move", "add_label", "remove_label", "restore", "snooze")
 # Words with a meaning of their own in Gmail or here. As a label they would
 # file mail as spam, or make a folder that looks like Gmail's own.
 RESERVED_LABELS = ("inbox", "sent", "drafts", "trash", "spam", "starred", "important",
@@ -355,5 +365,5 @@ def debug_report(body) -> dict:
 
 
 VIEWS = ("for_you", "inbox", "archived", "all", "unread", "starred", "sent", "drafts",
-         "kevin_spam", "trash", "folder")
+         "kevin_spam", "trash", "snoozed", "folder")
 VERDICTS = ("not_spam", "safe", "spam", "phishing")

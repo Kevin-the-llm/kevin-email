@@ -53,11 +53,13 @@ _OUT_OF_OUTBOX = (OutboxState.SENT, OutboxState.CANCELLED)
 _NOT_IN_CONVERSATION = schema.DEAD | schema.DRAFTS
 
 VIEWS = ("for_you", "inbox", "archived", "all", "unread", "starred", "sent", "drafts",
-         "kevin_spam", "trash", "folder")
+         "kevin_spam", "trash", "snoozed", "folder")
 MIN_SQLITE = (3, 43, 0)      # FTS5 contentless_delete
 
 _SEVERITY = {Verdict.PHISHING: 2, Verdict.SPAM: 1}
 _HOSTILE = (Verdict.SPAM.value, Verdict.PHISHING.value)
+# SQL, on threads t. One that came back keeps its row, with the time it did.
+_IS_SNOOZED = ("EXISTS (SELECT 1 FROM snoozes s WHERE s.thread_id=t.id AND s.woke_at IS NULL)")
 _PRIORITY_RANK = {Priority.NEEDS_YOU.value: 0, Priority.CAN_WAIT.value: 1}
 # The views of the person's own mail: a row there is about who it goes to.
 _OWN_MAIL_VIEWS = {"sent": schema.SENT, "drafts": schema.DRAFTS}
@@ -306,6 +308,7 @@ class SqliteStore:
             db.execute("DELETE FROM folders WHERE account_id=?", (account_id,))
             db.execute("DELETE FROM sync_state WHERE account_id=?", (account_id,))
             db.execute("DELETE FROM outbox WHERE account_id=?", (account_id,))
+            db.execute("DELETE FROM snoozes WHERE account_id=?", (account_id,))
             db.execute("DELETE FROM accounts WHERE id=?", (account_id,))
 
     def sync_state(self, account_id: str, folder_id: str) -> SyncState | None:
@@ -547,6 +550,9 @@ class SqliteStore:
                        (thread_id, other_thread, account_id))
             db.execute("DELETE FROM threads WHERE id=?", (other_thread,))
             db.execute("DELETE FROM triage WHERE thread_id=?", (other_thread,))
+            # Still to come back, now as part of this thread.
+            db.execute("UPDATE OR REPLACE snoozes SET thread_id=? WHERE thread_id=?",
+                       (thread_id, other_thread))
 
     def _index(self, db, owner_id, rowid, message: Message, verdict: str) -> None:
         """(Re)write one message's search tokens: a SET of blind tokens, no
@@ -632,6 +638,7 @@ class SqliteStore:
         if not rows:
             db.execute("DELETE FROM threads WHERE id=?", (thread_id,))
             db.execute("DELETE FROM triage WHERE thread_id=?", (thread_id,))
+            db.execute("DELETE FROM snoozes WHERE thread_id=?", (thread_id,))
             return
         shown = [row for row in rows if not row["roles"] & schema.TRASH] or rows
         last = shown[-1]
@@ -645,10 +652,15 @@ class SqliteStore:
         rank = _UNTRIAGED_RANK
         if triage:
             rank = _PRIORITY_RANK.get(triage["priority"], _UNTRIAGED_RANK)
+        last_date = last["date"]
+        snooze = db.execute("SELECT woke_at FROM snoozes WHERE thread_id=?",
+                            (thread_id,)).fetchone()
+        if snooze and snooze["woke_at"] is not None:
+            last_date = max(last_date, snooze["woke_at"])
         summary = self._thread_summary_data(shown)
         sealed_summary = self._seal(summary, "threads:%s:%s:summary" % (owner_id, thread_id))
         db.execute("INSERT OR REPLACE INTO threads VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)", (
-            thread_id, owner_id, last["account_id"], last["date"], len(shown), len(alive),
+            thread_id, owner_id, last["account_id"], last_date, len(shown), len(alive),
             _all_roles(rows), _all_roles(alive),
             _any_unread(shown), _any_starred(shown), _any_attachment(shown),
             _any_unread(alive), _any_starred(alive),
@@ -839,6 +851,9 @@ class SqliteStore:
             return "t.roles & %d" % schema.KEVIN_SPAM, []
         if view == "trash":
             return self._trash_condition()
+        if view == "snoozed":
+            return ("t.alive > 0 AND NOT (t.roles_alive & %d) AND %s"
+                    % (schema.INBOX, _IS_SNOOZED)), []
         if not folder_id:
             raise ValueError("view=folder needs a folder")
         account_ids = [account_id]
@@ -865,11 +880,12 @@ class SqliteStore:
     def _archived_condition():
         """Out of the inbox, with at least one live message someone sent you.
         Gmail's archive is "not labelled Inbox"; the sent check keeps threads
-        that are only your own mail (Gmail files those in All Mail) out."""
+        that are only your own mail (Gmail files those in All Mail) out.
+        Snoozed threads have a view of their own."""
         own_mail = schema.SENT | schema.DRAFTS
         condition = ("NOT (t.roles_alive & %d) AND EXISTS (SELECT 1 FROM messages m "
-                     "WHERE m.thread_id=t.id AND m.roles & %d = 0)"
-                     % (schema.INBOX, own_mail | schema.DEAD))
+                     "WHERE m.thread_id=t.id AND m.roles & %d = 0) AND NOT %s"
+                     % (schema.INBOX, own_mail | schema.DEAD, _IS_SNOOZED))
         return condition, []
 
     def _summary(self, row) -> ThreadSummary:
@@ -892,7 +908,8 @@ class SqliteStore:
             unread=bool(row["unread"]), starred=bool(row["starred"]),
             has_attachment=bool(row["has_att"]), message_count=row["count"],
             labels=summary["labels"],
-            kevin=mark, triage=self._triage(thread_id), quick_action=quick_action)
+            kevin=mark, triage=self._triage(thread_id), quick_action=quick_action,
+            snoozed_until=self.snoozed_until(owner_id, thread_id))
 
     def _thread_mark(self, thread_id, last_message_id) -> KevinMark:
         """The most serious open verdict in the thread, else the newest message's."""
@@ -1327,6 +1344,49 @@ class SqliteStore:
     @staticmethod
     def _outbox_where(mail: OutboxMail, column: str) -> str:
         return "outbox:%s:%s:%s" % (mail.owner_id, mail.id, column)
+
+    def snooze_thread(self, owner_id: str, thread_id: str, until: dt.datetime) -> None:
+        """Keep when a thread has to come back. An earlier time is replaced."""
+        with self._transaction() as db:
+            thread = db.execute("SELECT account_id FROM threads WHERE id=? AND owner_id=?",
+                                (thread_id, owner_id)).fetchone()
+            if thread is None:
+                raise NotFound(thread_id)
+            db.execute("INSERT OR REPLACE INTO snoozes VALUES (?,?,?,?,NULL)",
+                       (thread_id, owner_id, thread["account_id"], int(until.timestamp())))
+            self._refresh_thread(db, thread_id)
+
+    def end_snooze(self, owner_id: str, thread_id: str) -> None:
+        """It won't come back on its own. Nothing happens when it isn't snoozed."""
+        with self._transaction() as db:
+            db.execute("DELETE FROM snoozes WHERE thread_id=? AND owner_id=? "
+                       "AND woke_at IS NULL", (thread_id, owner_id))
+
+    def wake_thread(self, owner_id: str, thread_id: str, woke_at: dt.datetime) -> None:
+        """It came back: list it as if it arrived then."""
+        with self._transaction() as db:
+            woke = db.execute("UPDATE snoozes SET woke_at=? WHERE thread_id=? AND owner_id=?",
+                              (int(woke_at.timestamp()), thread_id, owner_id)).rowcount
+            if woke:
+                self._refresh_thread(db, thread_id)
+
+    def snoozed_until(self, owner_id: str, thread_id: str) -> dt.datetime | None:
+        """When it comes back, or None when it isn't away: an answer may have
+        brought it back to the inbox before its time."""
+        row = self._row("SELECT s.until FROM snoozes s JOIN threads t ON t.id=s.thread_id "
+                        "WHERE s.thread_id=? AND s.owner_id=? AND s.woke_at IS NULL "
+                        "AND NOT (t.roles_alive & ?)", (thread_id, owner_id, schema.INBOX))
+        if row is None:
+            return None
+        return dt.datetime.fromtimestamp(row["until"], dt.timezone.utc)
+
+    def snoozes(self) -> list[tuple[str, str, dt.datetime]]:
+        """Everyone's (owner id, thread id, until), the next to come back first."""
+        found = []
+        for row in self._rows("SELECT * FROM snoozes WHERE woke_at IS NULL ORDER BY until, rowid"):
+            until = dt.datetime.fromtimestamp(row["until"], dt.timezone.utc)
+            found.append((row["owner_id"], row["thread_id"], until))
+        return found
 
     def unanswered(self, owner_id: str, sent_after: dt.datetime,
                    sent_before: dt.datetime) -> list[Message]:
