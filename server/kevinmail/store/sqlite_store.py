@@ -1371,9 +1371,11 @@ class SqliteStore:
                 self._refresh_thread(db, thread_id)
 
     def snoozed_until(self, owner_id: str, thread_id: str) -> dt.datetime | None:
-        """When it comes back, or None when it isn't snoozed."""
-        row = self._row("SELECT until FROM snoozes WHERE thread_id=? AND owner_id=? "
-                        "AND woke_at IS NULL", (thread_id, owner_id))
+        """When it comes back, or None when it isn't away: an answer may have
+        brought it back to the inbox before its time."""
+        row = self._row("SELECT s.until FROM snoozes s JOIN threads t ON t.id=s.thread_id "
+                        "WHERE s.thread_id=? AND s.owner_id=? AND s.woke_at IS NULL "
+                        "AND NOT (t.roles_alive & ?)", (thread_id, owner_id, schema.INBOX))
         if row is None:
             return None
         return dt.datetime.fromtimestamp(row["until"], dt.timezone.utc)

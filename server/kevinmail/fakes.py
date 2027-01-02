@@ -232,7 +232,7 @@ class FakeStore:
             "for_you": "inbox" in labels and not spam,
             "inbox": "inbox" in labels and not spam,
             "archived": FakeStore._is_archived(labels) and s.snoozed_until is None,
-            "snoozed": s.snoozed_until is not None and "inbox" not in labels and not spam,
+            "snoozed": s.snoozed_until is not None and not spam,
             "all": not spam and "trash" not in labels,
             "unread": s.unread and not spam,
             "starred": s.starred,
@@ -411,7 +411,8 @@ class FakeStore:
         self._woke_at.pop(thread_id, None)
 
     def end_snooze(self, owner_id, thread_id):
-        if self.snoozed_until(owner_id, thread_id) is not None:
+        snoozed_by, _ = self._snoozes.get(thread_id, (None, None))
+        if snoozed_by == owner_id:
             del self._snoozes[thread_id]
 
     def wake_thread(self, owner_id, thread_id, woke_at):
@@ -420,7 +421,12 @@ class FakeStore:
 
     def snoozed_until(self, owner_id, thread_id):
         snoozed_by, until = self._snoozes.get(thread_id, (None, None))
-        return until if snoozed_by == owner_id else None
+        if snoozed_by != owner_id:
+            return None
+        for message in self._thread_messages(owner_id, thread_id):
+            if "inbox" in [label.casefold() for label in message.labels]:
+                return None
+        return until
 
     def snoozes(self):
         found = [(owner_id, thread_id, until)

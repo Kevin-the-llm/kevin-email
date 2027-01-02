@@ -123,6 +123,9 @@ class SnoozeStoreTest(Base):
         self.store.snooze_thread(ALEX, self.thread_id, self.UNTIL)
         self.store.set_flags("a_j", self.message.id, labels=["inbox"])
         self.assertEqual((self.listed("inbox"), self.listed("snoozed")), ([self.thread_id], []))
+        # The app would offer to put it back to this time.
+        self.assertIsNone(self.store.threads(ALEX, "inbox").items[0].snoozed_until)
+        self.assertEqual(len(self.store.snoozes()), 1)
 
     def test_it_comes_back_on_top_and_stays_there(self):
         newer = self.add(make("later", "Newer mail", "dana@example.com"), uid=2)
