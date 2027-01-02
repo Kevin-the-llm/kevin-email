@@ -228,7 +228,8 @@ class HeaderTest(unittest.TestCase):
 
     def test_the_mail_to_send(self):
         mail = unsubscribe.unsubscribe_mail(
-            "<https://x.example/u>, <mailto:stop+1@x.example?subject=stop%20a+b&cc=me@y.example>", "a")
+            "<https://x.example/u>, <mailto:stop+1@x.example?subject=stop%20a+b&body=I%20quit&cc=me@y.example>",
+            "a", "news@x.example")
         self.assertEqual([to.email for to in mail.to], ["stop+1@x.example"])
         self.assertEqual((mail.subject, mail.body_text, mail.cc), ("stop a+b", "unsubscribe", []))
 
@@ -236,9 +237,26 @@ class HeaderTest(unittest.TestCase):
         for link in ("mailto:a@x.example,b@x.example", "mailto:", "mailto:a%0d%0aBcc:b@x.example",
                      "mailto:nobody", "https://x.example/u"):
             with self.subTest(link=link):
-                self.assertIsNone(unsubscribe.unsubscribe_mail("<%s>" % link, "a"))
-        mail = unsubscribe.unsubscribe_mail("<mailto:a@x.example?subject=a%0d%0aBcc:%20b@y.example>", "a")
+                self.assertIsNone(unsubscribe.unsubscribe_mail("<%s>" % link, "a", "news@x.example"))
+        mail = unsubscribe.unsubscribe_mail("<mailto:a@x.example?subject=a%0d%0aBcc:%20b@y.example>", "a",
+                                            "news@x.example")
         self.assertEqual(mail.subject, "a Bcc: b@y.example")
+
+    def test_only_an_address_of_the_sender_gets_mail(self):
+        cases = [
+            ("stop@shop.example", "news@shop.example", True),
+            ("stop@lists.shop.example", "news@shop.example", True),
+            ("stop@SHOP.example", "news@mail.shop.example", True),
+            ("me@gmail.com", "me@gmail.com", True),
+            ("boss@gmail.com", "me@gmail.com", False),
+            ("boss@work.example", "news@shop.example", False),
+            ("boss@bank.co.id", "news@shop.co.id", False),
+            ("boss@notshop.example", "news@shop.example", False),
+        ]
+        for address, sender, is_own in cases:
+            with self.subTest(address=address, sender=sender):
+                mail = unsubscribe.unsubscribe_mail("<mailto:%s>" % address, "a", sender)
+                self.assertEqual(mail is not None, is_own)
 
 
 class PostTest(unittest.TestCase):
@@ -343,6 +361,11 @@ class UnwantedApiTest(ApiCase, unittest.TestCase):
         self.assertEqual(self.unsubscribe()[0], 422)
         with self.assertRaises(NoWayOut):
             self.parts.unsubscriber.unsubscribe("u_alex", "a_gmail", self.SENDER)
+
+    def test_no_mail_to_somebody_else(self):
+        self.add_list_mail(header="<mailto:boss@work.example?subject=I%20quit>")
+        self.assertEqual(self.unsubscribe()[0], 422)
+        self.assertEqual(self.mailbox.sent, [])
 
     def test_a_mail_server_that_is_away(self):
         self.add_list_mail(rfc822=b"\r\nhi")
