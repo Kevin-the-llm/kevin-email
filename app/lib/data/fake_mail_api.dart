@@ -63,6 +63,9 @@ class FakeMailApi implements MailApi {
   /// Sent mail that nobody answered. The demo has none; tests add some.
   final openNudges = <Nudge>[];
 
+  /// The labels of the demo's Gmail account.
+  final labelNames = <String>['Receipts', 'Trips'];
+
   final _events = StreamController<MailEvent>.broadcast();
   // Ids only go up, so a removed draft or account never frees an id that a
   // newer one still uses.
@@ -271,6 +274,20 @@ class FakeMailApi implements MailApi {
     return ThreadPage(threads: list);
   }
 
+  @override
+  Future<Map<String, List<String>>> labels() async {
+    _check();
+    return {'a_gmail': [...labelNames]};
+  }
+
+  @override
+  Future<ThreadPage> labelled(MailLabel label, {String? cursor}) async {
+    _check();
+    final list = _threads.values.where((t) => t.labels.contains(label.name) && !t.labels.contains('TRASH')).toList()
+      ..sort((a, b) => b.lastDate.compareTo(a.lastDate));
+    return ThreadPage(threads: list);
+  }
+
   String _body(ThreadSummary s) => switch (s.id) {
     't_cabin' =>
       'That settles breakfast and drinks. Alex, could you take Saturday dinner? Your chili was a hit last year. '
@@ -421,6 +438,7 @@ class FakeMailApi implements MailApi {
       throw ArgumentError.notNull('label');
     }
     final labels = [...t.labels];
+    if (action == 'add_label' && !labelNames.contains(label)) labelNames.add(label!);
     final next = switch (action) {
       'archive' => _copy(t, labels: labels..removeWhere(const {'INBOX', 'TRASH'}.contains)),
       'trash' => _copy(t, labels: [...labels.where((l) => l != 'INBOX'), 'TRASH']),

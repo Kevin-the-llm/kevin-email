@@ -4,7 +4,7 @@ import 'package:flutter/material.dart';
 import 'look.dart';
 
 /// What can be done to all selected threads at once.
-enum BulkAction { archive, moveToInbox, restore, delete, discardDraft, markRead, markUnread, reportSpam }
+enum BulkAction { archive, moveToInbox, restore, delete, discardDraft, markRead, markUnread, labels, reportSpam }
 
 class SelectionBar extends StatelessWidget {
   const SelectionBar({
@@ -30,6 +30,7 @@ class SelectionBar extends StatelessWidget {
     BulkAction.discardDraft => ('Discard draft', Icons.delete_outline),
     BulkAction.markRead => ('Mark read', Icons.mark_email_read_outlined),
     BulkAction.markUnread => ('Mark unread', Icons.mark_email_unread_outlined),
+    BulkAction.labels => ('Labels', Icons.label_outline),
     BulkAction.reportSpam => ('Report spam', Icons.report_outlined),
   };
 

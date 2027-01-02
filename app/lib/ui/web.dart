@@ -6,6 +6,7 @@ import '../data/mail_api.dart';
 import '../data/models.dart';
 import 'compose.dart';
 import 'inbox.dart';
+import 'labels.dart';
 import 'look.dart';
 import 'search.dart';
 import 'settings.dart';
@@ -30,6 +31,10 @@ class WebLayout extends StatefulWidget {
 
 class _WebLayoutState extends State<WebLayout> {
   MailView _view = MailView.forYou;
+
+  /// Open instead of [_view].
+  MailLabel? _label;
+  Map<String, List<String>> _labels = const {};
   bool _searching = false;
   _Right _right = _Right.empty;
   ThreadSummary? _summary;
@@ -44,6 +49,12 @@ class _WebLayoutState extends State<WebLayout> {
   void initState() {
     super.initState();
     _load();
+    _loadLabels();
+  }
+
+  Future<void> _loadLabels() async {
+    final labels = await readLabels(widget.api);
+    if (mounted && labels.isNotEmpty) setState(() => _labels = labels);
   }
 
   Future<void> _load() async {
@@ -82,7 +93,7 @@ class _WebLayoutState extends State<WebLayout> {
 
   /// A draft opens for writing, any other mail for reading.
   Future<void> _openFromList(ThreadSummary t) async {
-    if (_view == MailView.drafts) {
+    if (_view == MailView.drafts && _label == null) {
       final thread = await guarded(context, () => widget.api.thread(t.id));
       if (thread == null || !mounted) return;
       final seed = ComposeSeed.draft(thread);
@@ -91,7 +102,7 @@ class _WebLayoutState extends State<WebLayout> {
         return;
       }
     }
-    _open(t.id, t, _view == MailView.trash);
+    _open(t.id, t, _view == MailView.trash && _label == null);
   }
 
   void _open(String threadId, [ThreadSummary? s, bool inTrash = false]) => _leave(() {
@@ -171,6 +182,15 @@ class _WebLayoutState extends State<WebLayout> {
         ),
       ),
     );
+    Widget labelItem(MailLabel label) => item(
+      label.name,
+      _label == label && !_searching,
+      () => setState(() {
+        _label = label;
+        _searching = false;
+      }),
+      icon: Icons.label_outline,
+    );
     return Semantics(
       container: true,
       label: 'Mailboxes',
@@ -213,12 +233,16 @@ class _WebLayoutState extends State<WebLayout> {
                   for (final v in MailView.values)
                     item(
                       viewName(v),
-                      _view == v && !_searching,
+                      _view == v && _label == null && !_searching,
                       () => setState(() {
                         _view = v;
+                        _label = null;
                         _searching = false;
                       }),
                     ),
+                  if (_labels.values.any((names) => names.isNotEmpty)) const SectionTitle('Labels'),
+                  for (final account in _labels.entries)
+                    for (final name in account.value) labelItem(MailLabel(accountId: account.key, name: name)),
                 ],
               ),
             ),
@@ -280,13 +304,16 @@ class _WebLayoutState extends State<WebLayout> {
         onOpen: _open,
       );
     }
-    if (_view == MailView.kevinSpam) {
+    if (_view == MailView.kevinSpam && _label == null) {
       return SpamView(api: widget.api, selectedId: _threadId, onOpen: (t) => _open(t.id, t));
     }
     return InboxList(
       key: _list,
       api: widget.api,
       view: _view,
+      label: _label,
+      labels: _labels,
+      onLabelsChanged: _loadLabels,
       selectedId: _threadId,
       onOpen: _openFromList,
       onCompose: _compose,
@@ -337,6 +364,10 @@ class _WebLayoutState extends State<WebLayout> {
           inTrash: _inTrash,
           wide: true,
           onDone: _closeThread,
+          onLabelsChanged: () {
+            _loadLabels();
+            _list.currentState?.reload();
+          },
           onCompose: _compose,
         );
       case _Right.compose:

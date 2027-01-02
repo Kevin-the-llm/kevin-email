@@ -299,11 +299,11 @@ def label_name(label: str) -> str:
     """A label that a person may put on mail, or take off."""
     name = label.strip()
     if not name or name.casefold() in RESERVED_LABELS or name.casefold().startswith(RESERVED_STARTS):
-        raise Bad("that name can't be used for a label")
+        raise Bad("That name can't be used for a label.")
     if "*" in name or "%" in name:
-        raise Bad("a label can't have * or % in its name")
+        raise Bad("A label can't have * or % in its name.")
     if "" in [part.strip() for part in name.split("/")]:
-        raise Bad("a label needs a name on both sides of a /")
+        raise Bad("A label needs a name on both sides of a /.")
     return name
 
 
