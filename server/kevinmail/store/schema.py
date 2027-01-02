@@ -152,6 +152,11 @@ MIGRATIONS = [
                           account_id TEXT NOT NULL, until INTEGER NOT NULL,
                           woke_at INTEGER);
     """,
+    # 9 -> 10: threads whose new answers skip the inbox (mutes.py).
+    """
+    CREATE TABLE mutes (thread_id TEXT PRIMARY KEY, owner_id TEXT NOT NULL,
+                        account_id TEXT NOT NULL);
+    """,
 ]
 
 VERSION = len(MIGRATIONS)

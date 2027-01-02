@@ -253,6 +253,7 @@ class ThreadSummary:
     quick_action: QuickAction | None = None
     recipients: list[Address] | None = None    # Sent and Drafts views only
     snoozed_until: dt.datetime | None = None
+    muted: bool = False
 
 
 @dc.dataclass
@@ -393,6 +394,9 @@ class Settings:
     theme: str = "system"
     nudges: bool = True
     undo_send_s: int = 5
+    swipe_left: str = "archive"
+    swipe_right: str = "archive"
+    keyboard_shortcuts: bool = True
 
 
 @dc.dataclass(frozen=True)

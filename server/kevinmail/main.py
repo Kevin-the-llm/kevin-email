@@ -75,6 +75,7 @@ from .memory.feed import MemoryFeed
 from .memory.inbox import Inbox
 from .metrics import METRICS
 from .nudges import Nudges
+from .mutes import Mutes
 from .outbox import Outbox
 from .providers.google import GoogleSignIn
 from .providers.google_contacts import GoogleContacts
@@ -336,7 +337,8 @@ def build_real_service(env) -> Service:
                                                memory=memory_feed,
                                                invitations=invitation_feed)
     sync = SyncManager(store, provider_for=provider_for, hook=new_mail.hook, bus=bus,
-                       metrics=meter, has_room=lambda: has_room_beside(store_path))
+                       metrics=meter, has_room=lambda: has_room_beside(store_path),
+                       mutes=Mutes(store, mailbox))
     parts = base_parts(env, auth, store, mailbox, mail_kevin, bus, uploads)
     parts.on_account_added = lambda account: sync.ensure()
     parts.on_account_removed = account_removed(sync, meter)

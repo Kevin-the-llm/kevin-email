@@ -87,21 +87,37 @@ const defaultMessageDuration = Duration(seconds: 4);
 /// How long a message with a button, such as Undo, stays up.
 const actionMessageDuration = Duration(seconds: 10);
 
+/// The Undo of the message that is up now, for the keyboard.
+VoidCallback? _undoOnScreen;
+
+/// Presses the Undo that is on screen, if there is one.
+void pressUndo(BuildContext context) {
+  final undo = _undoOnScreen;
+  if (undo == null) return;
+  _undoOnScreen = null;
+  ScaffoldMessenger.maybeOf(context)?.hideCurrentSnackBar();
+  undo();
+}
+
 /// Shows a short message at the bottom of the screen that closes by itself.
 void say(BuildContext context, String text, {String? action, VoidCallback? onAction, Duration? duration}) {
   final m = ScaffoldMessenger.maybeOf(context);
   if (m == null) return;
-  m
-    ..hideCurrentSnackBar()
-    ..showSnackBar(
-      SnackBar(
-        content: Text(text),
-        action: action == null ? null : SnackBarAction(label: action, onPressed: onAction ?? () {}),
-        duration: duration ?? (action == null ? defaultMessageDuration : actionMessageDuration),
-        // Flutter keeps a message with a button up until it is tapped, unless told not to.
-        persist: false,
-      ),
-    );
+  m.hideCurrentSnackBar();
+  final message = m.showSnackBar(
+    SnackBar(
+      content: Text(text),
+      action: action == null ? null : SnackBarAction(label: action, onPressed: onAction ?? () {}),
+      duration: duration ?? (action == null ? defaultMessageDuration : actionMessageDuration),
+      // Flutter keeps a message with a button up until it is tapped, unless told not to.
+      persist: false,
+    ),
+  );
+  final undo = action == 'Undo' ? onAction : null;
+  _undoOnScreen = undo;
+  message.closed.then((_) {
+    if (_undoOnScreen == undo) _undoOnScreen = null;
+  });
 }
 
 /// An Undo for a snackbar. It may run after its screen has closed, so it

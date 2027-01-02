@@ -69,7 +69,7 @@ abstract class MailApi {
 
   /// archive, trash, star, unstar, read, unread, move, add_label, remove_label,
   /// restore (out of Trash, to the inbox), snooze (away from the inbox, and back
-  /// at [until]).
+  /// at [until]), mute (archive, and new answers skip the inbox), unmute.
   Future<ThreadSummary> act(String threadId, String action, {String? label, DateTime? until});
 
   /// not_spam, safe, spam, phishing.

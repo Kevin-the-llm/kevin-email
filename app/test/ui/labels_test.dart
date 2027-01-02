@@ -120,7 +120,7 @@ void main() {
     await tester.longPress(find.text('City Water'));
     await tester.pumpAndSettle();
     expect(find.byTooltip('Labels'), findsNothing);
-    expect(find.byTooltip('Report spam'), findsOneWidget);
+    expect(find.byTooltip('More'), findsOneWidget);
   });
 
   test('a label is known by its account and name', () {

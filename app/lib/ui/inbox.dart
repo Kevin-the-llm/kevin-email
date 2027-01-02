@@ -8,6 +8,7 @@ import 'package:flutter/material.dart';
 import '../data/mail_api.dart';
 import '../data/models.dart';
 import 'compose.dart';
+import 'current_settings.dart';
 import 'labels.dart';
 import 'later.dart';
 import 'links.dart';
@@ -16,6 +17,8 @@ import 'nudge_card.dart';
 import 'outbox_card.dart';
 import 'report.dart';
 import 'selection_bar.dart';
+import 'shortcuts.dart';
+import 'swipes.dart';
 import 'thread_moves.dart';
 import 'widgets.dart';
 
@@ -48,6 +51,7 @@ class InboxList extends StatefulWidget {
     this.labels = const {},
     this.onLabelsChanged,
     this.selectedId,
+    this.hasShortcuts = false,
     this.header,
   });
 
@@ -67,6 +71,9 @@ class InboxList extends StatefulWidget {
   /// Opens Compose, for the follow-up of a nudge or mail that was not sent.
   final ValueChanged<ComposeSeed> onCompose;
   final String? selectedId;
+
+  /// Marks the row that the next key is about.
+  final bool hasShortcuts;
 
   /// Shown above the briefing (the web pane puts its search field here).
   final Widget? header;
@@ -91,6 +98,11 @@ class InboxListState extends State<InboxList> {
   /// The ids of the threads that the next tap on the bar is about.
   final _selected = <String>{};
 
+  /// The row that the keyboard is at, by id and by place. When the thread leaves
+  /// the list, the one that takes its place is next. Null until a key is pressed.
+  String? _keyboardId;
+  int _keyboardIndex = 0;
+
   /// Every thread that changes brings an event. While several do, reading the
   /// list again would show rows that are about to go.
   bool _isChangingMany = false;
@@ -111,6 +123,7 @@ class InboxListState extends State<InboxList> {
     if (oldWidget.view != widget.view || oldWidget.label != widget.label || oldWidget.api != widget.api) {
       _threads = null;
       _selected.clear();
+      _keyboardId = null;
       _needsNewerHome = false;
       reload();
     }
@@ -374,18 +387,20 @@ class InboxListState extends State<InboxList> {
     return true;
   }
 
-  List<BulkAction> get _bulkActions {
-    final readOrUnread = _chosen.any((thread) => thread.unread) ? BulkAction.markRead : BulkAction.markUnread;
+  List<BulkAction> _bulkActionsFor(List<ThreadSummary> chosen) {
+    final canLabel = _labelsFor(chosen) != null;
+    final readOrUnread = chosen.any((thread) => thread.unread) ? BulkAction.markRead : BulkAction.markUnread;
     return switch (_view) {
       MailView.trash => const [BulkAction.restore],
       MailView.drafts => const [BulkAction.discardDraft],
-      MailView.sent => [BulkAction.delete, readOrUnread, if (_labelsToChoose != null) BulkAction.labels],
+      MailView.sent => [BulkAction.delete, readOrUnread, if (canLabel) BulkAction.labels],
       _ => [
         if (_isAway) BulkAction.moveToInbox else BulkAction.archive,
         BulkAction.delete,
         readOrUnread,
         if (_view != MailView.kevinSpam) BulkAction.snooze,
-        if (_labelsToChoose != null) BulkAction.labels,
+        if (canLabel) ...[BulkAction.labels, BulkAction.move],
+        ?_muteOrUnmute(chosen),
         BulkAction.reportSpam,
       ],
     };
@@ -394,16 +409,22 @@ class InboxListState extends State<InboxList> {
   /// This view's mail is out of the inbox, so the way back is offered instead of archiving.
   bool get _isAway => _view == MailView.archived || _view == MailView.snoozed;
 
+  /// Null for Kevin/Spam, and for a home server that can't mute.
+  BulkAction? _muteOrUnmute(List<ThreadSummary> chosen) {
+    if (_view == MailView.kevinSpam || chosen.any((thread) => thread.muted == null)) return null;
+    return chosen.every((thread) => thread.muted!) ? BulkAction.unmute : BulkAction.mute;
+  }
+
   /// The labels that fit every chosen thread. Null when their accounts differ or have none.
-  List<String>? get _labelsToChoose {
-    final accountIds = {for (final thread in _chosen) thread.accountId};
+  List<String>? _labelsFor(List<ThreadSummary> chosen) {
+    final accountIds = {for (final thread in chosen) thread.accountId};
     return accountIds.length == 1 ? widget.labels[accountIds.single] : null;
   }
 
-  Future<void> _labelSelected(List<ThreadSummary> chosen) async {
+  Future<void> _label(List<ThreadSummary> chosen) async {
     final changes = await askLabels(
       context,
-      names: _labelsToChoose ?? const [],
+      names: _labelsFor(chosen) ?? const [],
       labelsOfThreads: [for (final thread in chosen) thread.labels],
     );
     if (changes == null || !mounted) return;
@@ -420,13 +441,30 @@ class InboxListState extends State<InboxList> {
     widget.onLabelsChanged?.call();
   }
 
-  Future<void> _snoozeSelected(List<ThreadSummary> chosen) async {
+  Future<void> _moveToLabel(List<ThreadSummary> chosen) async {
+    final names = _labelsFor(chosen) ?? const <String>[];
+    if (names.isEmpty) {
+      say(context, 'There are no labels to move this to.');
+      return;
+    }
+    final name = await askMove(context, names);
+    if (name == null || !mounted) return;
+    await _change(
+      chosen,
+      hides: _hidesArchived,
+      words: (count) => count == 1 ? 'Moved to $name' : '$count moved to $name',
+      change: (thread) => widget.api.act(thread.id, 'move', label: name),
+      undo: (thread) => undoMove(widget.api, thread.id, name, thread.labels, snoozedUntil: thread.snoozedUntil),
+    );
+  }
+
+  Future<void> _snooze(List<ThreadSummary> chosen) async {
     final until = await askSnooze(context);
     if (until == null || !mounted) return;
     await _change(
       chosen,
       hides: const {MailView.forYou, MailView.inbox, MailView.archived}.contains(_view),
-      words: (count) => '$count snoozed until ${laterTime(until)}',
+      words: (count) => '${count == 1 ? 'Snoozed' : '$count snoozed'} until ${laterTime(until)}',
       change: (thread) => widget.api.act(thread.id, 'snooze', until: until),
       undo: _putBack,
     );
@@ -434,14 +472,16 @@ class InboxListState extends State<InboxList> {
 
   List<ThreadSummary> get _chosen => [...?_threads?.where((thread) => _selected.contains(thread.id))];
 
-  Future<void> _changeSelected(BulkAction action) {
+  /// Archived mail is not in this view any more.
+  bool get _hidesArchived => const {MailView.forYou, MailView.inbox}.contains(_view);
+
+  Future<void> _changeAll(BulkAction action, List<ThreadSummary> chosen) {
     final api = widget.api;
-    final chosen = _chosen;
     switch (action) {
       case BulkAction.archive:
         return _change(
           chosen,
-          hides: const {MailView.forYou, MailView.inbox}.contains(_view),
+          hides: _hidesArchived,
           words: (count) => '$count archived',
           change: (thread) => api.act(thread.id, 'archive'),
           undo: _putBack,
@@ -491,9 +531,26 @@ class InboxListState extends State<InboxList> {
           change: (thread) => api.act(thread.id, 'unread'),
         );
       case BulkAction.snooze:
-        return _snoozeSelected(chosen);
+        return _snooze(chosen);
       case BulkAction.labels:
-        return _labelSelected(chosen);
+        return _label(chosen);
+      case BulkAction.move:
+        return _moveToLabel(chosen);
+      case BulkAction.mute:
+        return _change(
+          chosen,
+          hides: _hidesArchived,
+          words: (count) => '$count muted',
+          change: (thread) => api.act(thread.id, 'mute'),
+          undo: (thread) => undoMute(api, thread.id, thread.labels, snoozedUntil: thread.snoozedUntil),
+        );
+      case BulkAction.unmute:
+        return _change(
+          chosen,
+          hides: false,
+          words: (count) => '$count unmuted',
+          change: (thread) => api.act(thread.id, 'unmute'),
+        );
       case BulkAction.reportSpam:
         final reported = <String, String>{};
         return _change(
@@ -507,13 +564,163 @@ class InboxListState extends State<InboxList> {
     }
   }
 
-  /// What a swipe does in this view, or null when rows can't be swiped.
-  VoidCallback? _swipeAction(ThreadSummary t) {
-    if (_view == MailView.kevinSpam || _selected.isNotEmpty) return null;
-    if (_view == MailView.trash) return () => _restore(t);
-    if (_isAway) return () => _moveToInbox(t);
-    return () => _archive(t);
+  /// The threads in the order of the rows. For you lists them in groups.
+  List<ThreadSummary> get _rows {
+    final threads = _threads ?? const <ThreadSummary>[];
+    if (_view != MailView.forYou) return threads;
+    return [..._needsYou(threads), ...threads.where(isPhishing), ..._canWait(threads)];
   }
+
+  static Iterable<ThreadSummary> _needsYou(List<ThreadSummary> threads) =>
+      threads.where((t) => !isPhishing(t) && t.triage?.priority == Priority.needsYou);
+
+  static Iterable<ThreadSummary> _canWait(List<ThreadSummary> threads) =>
+      threads.where((t) => !isPhishing(t) && t.triage?.priority != Priority.needsYou);
+
+  /// The thread that the keyboard is at.
+  ThreadSummary? get _atKeyboard {
+    final rows = _rows;
+    if (_keyboardId == null || rows.isEmpty) return null;
+    final known = rows.where((thread) => thread.id == _keyboardId).firstOrNull;
+    return known ?? rows[_keyboardIndex.clamp(0, rows.length - 1)];
+  }
+
+  void _putKeyboardAt(ThreadSummary thread) => setState(() {
+    _keyboardId = thread.id;
+    _keyboardIndex = _rows.indexOf(thread);
+  });
+
+  void _open(ThreadSummary thread) {
+    _putKeyboardAt(thread);
+    widget.onOpen(thread);
+  }
+
+  /// Goes [step] rows down, or up. Beside an open thread the next one opens.
+  void _moveKeyboard(int step) {
+    final rows = _rows;
+    if (rows.isEmpty) return;
+    final at = _atKeyboard;
+    // The open thread left the list, so the row at its place is the next one.
+    final hasLeft = at != null && at.id != _keyboardId;
+    var index = at == null ? 0 : rows.indexOf(at) + step;
+    if (hasLeft && step > 0) index = rows.indexOf(at);
+    if (index < 0 || index >= rows.length) return;
+    if (widget.selectedId == null) {
+      _putKeyboardAt(rows[index]);
+    } else {
+      _open(rows[index]);
+    }
+  }
+
+  void _select(bool Function(ThreadSummary thread) isWanted) => setState(() {
+    _selected.clear();
+    for (final thread in _rows) {
+      if (isWanted(thread)) _selected.add(thread.id);
+    }
+  });
+
+  Future<void> _star(List<ThreadSummary> chosen) {
+    final adds = chosen.any((thread) => !thread.starred);
+    return _change(
+      chosen,
+      hides: false,
+      words: (count) => adds ? '$count starred' : '$count unstarred',
+      change: (thread) => widget.api.act(thread.id, adds ? 'star' : 'unstar'),
+    );
+  }
+
+  bool get hasSelection => _selected.isNotEmpty;
+
+  /// The keys that go through the list and select in it.
+  KeyActions get listKeys => {
+    'j': () => _moveKeyboard(1),
+    'k': () => _moveKeyboard(-1),
+    'N': reload,
+    '* a': () => _select((_) => true),
+    '* n': () => _select((_) => false),
+    '* r': () => _select((thread) => !thread.unread),
+    '* u': () => _select((thread) => thread.unread),
+    '* s': () => _select((thread) => thread.starred),
+    '* t': () => _select((thread) => !thread.starred),
+    if (_atKeyboard case final thread?) 'x': () => _toggle(thread),
+  };
+
+  /// The keys that change the selected threads, or else the one that the
+  /// keyboard is at. They do what the bar above the list does.
+  KeyActions get changeKeys {
+    final at = _atKeyboard;
+    final chosen = hasSelection ? _chosen : [?at];
+    if (chosen.isEmpty) return const {};
+    final possible = _bulkActionsFor(chosen);
+    const keys = {
+      'e': BulkAction.archive,
+      '#': BulkAction.delete,
+      'b': BulkAction.snooze,
+      'l': BulkAction.labels,
+      'v': BulkAction.move,
+      '!': BulkAction.reportSpam,
+    };
+    return {
+      for (final MapEntry(key: key, value: action) in keys.entries)
+        if (possible.contains(action)) key: () => _changeAll(action, chosen),
+      if (_muteOrUnmute(chosen) case final action? when possible.contains(action))
+        'm': () => _changeAll(action, chosen),
+      if (_view != MailView.trash && _view != MailView.drafts) ...{
+        'I': () => _changeAll(BulkAction.markRead, chosen),
+        'U': () => _changeAll(BulkAction.markUnread, chosen),
+        's': () => _star(chosen),
+      },
+      if (at != null) ...{'o': () => _open(at), 'Enter': () => _open(at)},
+    };
+  }
+
+  /// What the person's [choice] of swipe does to a row in this view, or null
+  /// when the row can't be swiped that way.
+  RowSwipe? _swipe(ThreadSummary t, Swipe choice) {
+    if (_view == MailView.kevinSpam || _selected.isNotEmpty) return null;
+    return switch (choice) {
+      Swipe.none => null,
+      Swipe.archive => _archiveSwipe(t),
+      Swipe.delete => _deleteSwipe(t),
+      Swipe.readUnread => _readUnreadSwipe(t),
+      // Mail in Trash and drafts can't wait or be filed.
+      Swipe.move || Swipe.snooze when _view == MailView.trash || _view == MailView.drafts => null,
+      Swipe.move => RowSwipe(
+        name: 'Move to',
+        icon: Icons.drive_file_move_outline,
+        run: () => _moveToLabel([t]),
+      ),
+      Swipe.snooze => RowSwipe(name: 'Snooze', icon: Icons.schedule, run: () => _snooze([t])),
+    };
+  }
+
+  /// Out of the inbox already: the swipe takes it back there.
+  RowSwipe _archiveSwipe(ThreadSummary t) {
+    if (_view == MailView.trash) return _toInboxSwipe(() => _restore(t));
+    if (_isAway) return _toInboxSwipe(() => _moveToInbox(t));
+    return RowSwipe(name: 'Archive', icon: Icons.archive_outlined, leavesAtOnce: true, run: () => _archive(t));
+  }
+
+  RowSwipe _toInboxSwipe(Future<void> Function() run) =>
+      RowSwipe(name: 'Move to Inbox', icon: Icons.move_to_inbox_outlined, leavesAtOnce: true, run: run);
+
+  /// Nothing deletes mail for good here, so in Trash this is the way back too.
+  RowSwipe _deleteSwipe(ThreadSummary t) {
+    if (_view == MailView.trash) return _toInboxSwipe(() => _restore(t));
+    final isDraft = _view == MailView.drafts;
+    return RowSwipe(
+      name: isDraft ? 'Discard draft' : 'Delete',
+      icon: Icons.delete_outline,
+      leavesAtOnce: true,
+      run: () => _changeAll(isDraft ? BulkAction.discardDraft : BulkAction.delete, [t]),
+    );
+  }
+
+  RowSwipe _readUnreadSwipe(ThreadSummary t) => RowSwipe(
+    name: t.unread ? 'Mark as read' : 'Mark as unread',
+    icon: t.unread ? Icons.mark_email_read_outlined : Icons.mark_email_unread_outlined,
+    run: () => _changeAll(t.unread ? BulkAction.markRead : BulkAction.markUnread, [t]),
+  );
 
   Future<void> _quickAction(ThreadSummary t, QuickAction a) async {
     final link = webLink(a.url ?? '');
@@ -584,15 +791,18 @@ class InboxListState extends State<InboxList> {
       );
     }
 
+    final settings = CurrentSettings.of(context);
+    final atKeyboard = widget.hasShortcuts ? _atKeyboard : null;
     Widget row(ThreadSummary t) => ThreadRow(
       key: ValueKey(t.id),
+      isAtKeyboard: t.id == atKeyboard?.id,
       thread: t,
       selected: t.id == widget.selectedId,
       isChosen: _selected.contains(t.id),
-      onTap: () => _selected.isEmpty ? widget.onOpen(t) : _toggle(t),
+      onTap: () => _selected.isEmpty ? _open(t) : _toggle(t),
       onSelect: () => _toggle(t),
-      onArchive: _swipeAction(t),
-      swipeMovesToInbox: _isAway || _view == MailView.trash,
+      swipeLeft: _swipe(t, settings?.swipeLeft ?? Swipe.archive),
+      swipeRight: _swipe(t, settings?.swipeRight ?? Swipe.archive),
       labelNames: _labelsOn(t),
       onQuickAction: t.quickAction == null ? null : () => _quickAction(t, t.quickAction!),
     );
@@ -612,8 +822,8 @@ class InboxListState extends State<InboxList> {
       );
     } else if (_view == MailView.forYou) {
       final check = threads.where(isPhishing).toList();
-      final needs = threads.where((t) => !isPhishing(t) && t.triage?.priority == Priority.needsYou).toList();
-      final wait = threads.where((t) => !isPhishing(t) && t.triage?.priority != Priority.needsYou).toList();
+      final needs = _needsYou(threads).toList();
+      final wait = _canWait(threads).toList();
       void addGroup(String title, List<ThreadSummary> group) {
         if (group.isEmpty) return;
         children.add(SectionTitle(title));
@@ -657,8 +867,8 @@ class InboxListState extends State<InboxList> {
 
   Widget _selectionBar(List<ThreadSummary> threads) => SelectionBar(
     count: _selected.length,
-    actions: _bulkActions,
-    onAction: _changeSelected,
+    actions: _bulkActionsFor(_chosen),
+    onAction: (action) => _changeAll(action, _chosen),
     onSelectAll: () => setState(() => _selected.addAll(threads.map((thread) => thread.id))),
     onClose: () => setState(_selected.clear),
   );
@@ -714,18 +924,22 @@ class ThreadRow extends StatelessWidget {
     super.key,
     required this.thread,
     required this.onTap,
-    this.onArchive,
+    this.swipeLeft,
+    this.swipeRight,
     this.onQuickAction,
     this.onSelect,
     this.isChosen = false,
     this.labelNames = const [],
     this.selected = false,
-    this.swipeMovesToInbox = false,
+    this.isAtKeyboard = false,
   });
 
   final ThreadSummary thread;
   final VoidCallback onTap;
-  final VoidCallback? onArchive, onQuickAction;
+  final VoidCallback? onQuickAction;
+
+  /// Null when the row can't be swiped that way.
+  final RowSwipe? swipeLeft, swipeRight;
 
   /// A long press, or a tap on the picture: chooses the thread together with others.
   final VoidCallback? onSelect;
@@ -735,8 +949,8 @@ class ThreadRow extends StatelessWidget {
   /// This thread is open beside the list.
   final bool selected;
 
-  /// The swipe says "Move to Inbox" instead of "Archive".
-  final bool swipeMovesToInbox;
+  /// The next key is about this row.
+  final bool isAtKeyboard;
 
   @override
   Widget build(BuildContext context) {
@@ -814,6 +1028,7 @@ class ThreadRow extends StatelessWidget {
               if (mark != null) Padding(padding: const EdgeInsets.only(top: 4), child: mark),
               if (t.snoozedUntil != null)
                 Padding(padding: const EdgeInsets.only(top: 4), child: SnoozedNote(t.snoozedUntil!)),
+              if (t.muted ?? false) const Padding(padding: EdgeInsets.only(top: 4), child: MutedNote()),
               if (labelNames.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 4), child: LabelChips(labelNames)),
             ],
           ),
@@ -839,17 +1054,37 @@ class ThreadRow extends StatelessWidget {
       ),
     );
 
-    if (onArchive != null) {
-      tile = Dismissible(
-        key: ValueKey('dismiss-${t.id}'),
-        direction: DismissDirection.horizontal,
-        background: _swipeBg(context, Alignment.centerLeft),
-        secondaryBackground: _swipeBg(context, Alignment.centerRight),
-        onDismissed: (_) => onArchive!(),
-        child: tile,
-      );
-    }
-    return tile;
+    if (isAtKeyboard) tile = _KeyboardMark(child: tile);
+    final direction = _swipeDirection;
+    if (direction == null) return tile;
+    return Dismissible(
+      key: ValueKey('dismiss-${t.id}'),
+      direction: direction,
+      background: _swipeBg(context, swipeRight ?? swipeLeft!, Alignment.centerLeft),
+      secondaryBackground: _swipeBg(context, swipeLeft ?? swipeRight!, Alignment.centerRight),
+      confirmDismiss: _runIfItStays,
+      onDismissed: (direction) => _swipeTo(direction).run(),
+      child: tile,
+    );
+  }
+
+  /// The ways that the row can be swiped, or null when there is none.
+  DismissDirection? get _swipeDirection {
+    if (swipeLeft != null && swipeRight != null) return DismissDirection.horizontal;
+    if (swipeLeft != null) return DismissDirection.endToStart;
+    if (swipeRight != null) return DismissDirection.startToEnd;
+    return null;
+  }
+
+  RowSwipe _swipeTo(DismissDirection direction) =>
+      direction == DismissDirection.startToEnd ? swipeRight! : swipeLeft!;
+
+  /// True when the row may slide away. Otherwise does the swipe, and the row slides back.
+  Future<bool> _runIfItStays(DismissDirection direction) async {
+    final swipe = _swipeTo(direction);
+    if (swipe.leavesAtOnce) return true;
+    await swipe.run();
+    return false;
   }
 
   /// The sender's picture, or a check mark while the thread is chosen.
@@ -882,21 +1117,54 @@ class ThreadRow extends StatelessWidget {
     return 'To: ${recipients.map((person) => person.shown).join(', ')}';
   }
 
-  Widget _swipeBg(BuildContext context, Alignment align) => Container(
+  Widget _swipeBg(BuildContext context, RowSwipe swipe, Alignment align) => Container(
     color: context.mail.accent,
     alignment: align,
     padding: const EdgeInsets.symmetric(horizontal: 24),
     child: Row(
       mainAxisSize: MainAxisSize.min,
       children: [
-        Icon(swipeMovesToInbox ? Icons.move_to_inbox_outlined : Icons.archive_outlined, color: context.mail.onAccent),
+        Icon(swipe.icon, color: context.mail.onAccent),
         const SizedBox(width: 8),
         Text(
-          swipeMovesToInbox ? 'Move to Inbox' : 'Archive',
+          swipe.name,
           style: TextStyle(color: context.mail.onAccent, fontWeight: FontWeight.w800),
         ),
       ],
     ),
+  );
+}
+
+/// A line beside the row that the keyboard is at. Scrolls the row into view.
+class _KeyboardMark extends StatefulWidget {
+  const _KeyboardMark({required this.child});
+  final Widget child;
+
+  @override
+  State<_KeyboardMark> createState() => _KeyboardMarkState();
+}
+
+class _KeyboardMarkState extends State<_KeyboardMark> {
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) => _scrollIntoView());
+  }
+
+  /// Each call moves the list only when the row is out of view on that side.
+  void _scrollIntoView() {
+    if (!mounted) return;
+    Scrollable.ensureVisible(context, alignmentPolicy: ScrollPositionAlignmentPolicy.keepVisibleAtEnd);
+    Scrollable.ensureVisible(context, alignmentPolicy: ScrollPositionAlignmentPolicy.keepVisibleAtStart);
+  }
+
+  @override
+  Widget build(BuildContext context) => DecoratedBox(
+    position: DecorationPosition.foreground,
+    decoration: BoxDecoration(
+      border: Border(left: BorderSide(color: context.mail.accent, width: 3)),
+    ),
+    child: widget.child,
   );
 }
 

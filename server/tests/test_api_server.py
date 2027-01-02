@@ -756,6 +756,15 @@ class NudgesTest(ApiCase, unittest.TestCase):
         older_app = {name: value for name, value in body.items() if name != "nudges"}
         self.assertFalse(self.call("PUT", "/v1/settings", older_app)[1]["nudges"])
 
+    def test_swipes_and_shortcuts(self):
+        body = self.call("GET", "/v1/settings")[1]
+        older_app = {name: value for name, value in body.items()
+                     if not name.startswith("swipe") and name != "keyboard_shortcuts"}
+        chosen = dict(body, swipe_left="delete", swipe_right="none", keyboard_shortcuts=False)
+        self.assertEqual(self.call("PUT", "/v1/settings", chosen)[1], chosen)
+        self.assertEqual(self.call("PUT", "/v1/settings", older_app)[1], chosen)
+        self.assertEqual(self.call("PUT", "/v1/settings", dict(body, swipe_left="eat"))[0], 400)
+
 
 class SettingsTest(ApiCase, unittest.TestCase):
     def test_get_put(self):
