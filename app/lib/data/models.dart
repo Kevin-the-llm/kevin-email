@@ -405,6 +405,18 @@ class BookingList {
   }
 }
 
+/// One of the person's own labels. Gmail knows it by its name.
+class MailLabel {
+  const MailLabel({required this.accountId, required this.name});
+  final String accountId, name;
+
+  @override
+  bool operator ==(Object other) => other is MailLabel && other.accountId == accountId && other.name == name;
+
+  @override
+  int get hashCode => Object.hash(accountId, name);
+}
+
 class Thread {
   const Thread({
     required this.id,

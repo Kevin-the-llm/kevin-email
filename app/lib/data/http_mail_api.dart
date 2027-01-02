@@ -194,6 +194,41 @@ class HttpMailApi implements MailApi {
   }
 
   @override
+  Future<Map<String, List<String>>> labels() async {
+    final labelsByAccount = <String, List<String>>{};
+    for (final account in (await me()).accounts) {
+      if (account.kind != ProviderKind.gmail) continue;
+      final body = _obj(await _call('GET', '/v1/accounts/${_id(account.id)}/folders'));
+      labelsByAccount[account.id] = _labelNames(body['folders'] as List);
+    }
+    return labelsByAccount;
+  }
+
+  /// Gmail lists some folders of its own, such as Important, beside the labels.
+  static List<String> _labelNames(List<dynamic> folders) {
+    final names = <String>[];
+    for (final folder in folders.cast<Map<String, dynamic>>()) {
+      final name = folder['id'] as String;
+      final isGmails = name.startsWith('[Gmail]') || name.startsWith('[Google Mail]');
+      if (folder['role'] == 'label' && !isGmails) names.add(name);
+    }
+    names.sort((a, b) => a.toLowerCase().compareTo(b.toLowerCase()));
+    return names;
+  }
+
+  @override
+  Future<ThreadPage> labelled(MailLabel label, {String? cursor}) async => ThreadPage.fromJson(
+        _obj(
+          await _call('GET', '/v1/threads', query: {
+            'view': 'folder',
+            'folder': label.name,
+            'account': label.accountId,
+            'cursor': cursor,
+          }),
+        ),
+      );
+
+  @override
   Future<Uint8List?> senderLogo(String threadId) async {
     // A notification waits for this, so a slow answer means no logo.
     try {

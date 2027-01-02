@@ -42,6 +42,13 @@ enum MailView { forYou, inbox, archived, all, unread, starred, sent, drafts, kev
 
 abstract class MailApi {
   Future<ThreadPage> threads(MailView view, {String? account, String? cursor});
+  /// The person's own Gmail labels, by account. An account without labels, like
+  /// plain IMAP, is not in it.
+  Future<Map<String, List<String>>> labels();
+
+  /// One page of the threads with [label], newest first.
+  Future<ThreadPage> labelled(MailLabel label, {String? cursor});
+
   /// Leaves out what was deleted from the thread. With [trash], gives only that.
   Future<Thread> thread(String threadId, {bool trash = false});
 

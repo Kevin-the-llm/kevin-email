@@ -204,13 +204,16 @@ List<ThreadSummary> withNextPage(List<ThreadSummary> shown, List<ThreadSummary> 
   return [...shown, ...next.where((thread) => !shownIds.contains(thread.id))];
 }
 
-/// Reads the list of [view] again, at least [length] threads long if there
-/// are that many, so that the person keeps their place in it.
-Future<ThreadPage> readAsFarAs(int length, MailApi api, MailView view) async {
-  var page = await api.threads(view);
+/// One page of a list, after [cursor] or from the top.
+typedef ReadPage = Future<ThreadPage> Function(String? cursor);
+
+/// Reads a list again, at least [length] threads long if there are that many,
+/// so that the person keeps their place in it.
+Future<ThreadPage> readAsFarAs(int length, ReadPage readPage) async {
+  var page = await readPage(null);
   var threads = page.threads;
   while (page.nextCursor != null && threads.length < length) {
-    page = await api.threads(view, cursor: page.nextCursor);
+    page = await readPage(page.nextCursor);
     threads = withNextPage(threads, page.threads);
   }
   return ThreadPage(threads: threads, nextCursor: page.nextCursor);

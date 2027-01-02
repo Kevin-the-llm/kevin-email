@@ -338,7 +338,7 @@ class SqliteStore:
                 db.execute("INSERT INTO folders VALUES (?,?,?,?,?)",
                            (account_id, folder_key, position, folder.role, sealed))
             roles_after = self._folder_roles(db, account_id)
-            if roles_after != roles_before:
+            if _with_meaning(roles_after) != _with_meaning(roles_before):
                 self._recompute_roles(db, owner_id, account_id, roles_after)
 
     def folders(self, owner_id: str, account_id: str) -> list[Folder]:
@@ -1466,6 +1466,16 @@ class SqliteStore:
         from .snapshot import snapshot_connection
         with self._lock:
             return snapshot_connection(self.db, out_path)
+
+
+def _with_meaning(roles: dict[str, str]) -> dict[str, str]:
+    """Folder roles that file mail. Plain labels don't, and a new one must not
+    cost a look at every message."""
+    kept = {}
+    for folder_key, role in roles.items():
+        if role in schema.ROLE_BITS:
+            kept[folder_key] = role
+    return kept
 
 
 def _all_roles(rows) -> int:

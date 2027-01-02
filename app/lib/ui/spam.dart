@@ -59,10 +59,12 @@ class _SpamViewState extends State<SpamView> {
     if (mounted && _threads == null) setState(() => _failed = true);
   }
 
+  Future<ThreadPage> _readPage(String? cursor) => widget.api.threads(MailView.kevinSpam, cursor: cursor);
+
   /// Reads the list again, as far as it was read before.
   Future<void> _load() async {
     final length = _threads?.length ?? 0;
-    final page = await guarded(context, () => readAsFarAs(length, widget.api, MailView.kevinSpam));
+    final page = await guarded(context, () => readAsFarAs(length, _readPage));
     if (!mounted || page == null) return;
     setState(() {
       _threads = page.threads;
@@ -72,7 +74,7 @@ class _SpamViewState extends State<SpamView> {
 
   Future<bool> _loadMore() async {
     final cursor = _nextCursor;
-    final page = await guarded(context, () => widget.api.threads(MailView.kevinSpam, cursor: cursor));
+    final page = await guarded(context, () => _readPage(cursor));
     if (page == null) return false;
     if (!mounted || cursor != _nextCursor) return true;
     setState(() {

@@ -9,6 +9,7 @@ import 'attachments.dart';
 import 'bookings_card.dart';
 import 'compose.dart';
 import 'invitation_card.dart';
+import 'labels.dart';
 import 'links.dart';
 import 'look.dart';
 import 'message_body.dart';
@@ -53,6 +54,7 @@ class ThreadView extends StatefulWidget {
     required this.onDone,
     required this.onCompose,
     this.summary,
+    this.onLabelsChanged,
     this.inTrash = false,
     this.wide = false,
   });
@@ -63,6 +65,9 @@ class ThreadView extends StatefulWidget {
 
   /// Shows what was deleted from the thread, to read or to take out of Trash.
   final bool inTrash;
+
+  /// After the labels changed. There may be a new one.
+  final VoidCallback? onLabelsChanged;
 
   /// After archive, delete or a move: close the thread.
   final VoidCallback onDone;
@@ -83,6 +88,9 @@ class ThreadViewState extends State<ThreadView> {
   List<String>? _replies;
   BookingList _bookings = const BookingList();
   bool _isMakingTask = false;
+
+  /// The account's labels, or null when it can't have any.
+  List<String>? _labels;
   bool _showEarlier = false;
 
   /// The inline reply (web) goes to everyone, not only the sender.
@@ -129,6 +137,7 @@ class ThreadViewState extends State<ThreadView> {
       _thread = t;
       _sum = t.summary;
     });
+    _loadLabels(t.accountId);
     if (widget.inTrash) return;
     if (widget.summary?.unread ?? !t.messages.last.seen) {
       guarded(context, () => widget.api.act(id, 'read'));
@@ -138,6 +147,25 @@ class ThreadViewState extends State<ThreadView> {
     if (_sum == null && long) _summarize();
     _loadReplies();
     _loadBookings();
+  }
+
+  Future<void> _loadLabels(String accountId) async {
+    final labels = await readLabels(widget.api);
+    if (mounted) setState(() => _labels = labels[accountId]);
+  }
+
+  Future<void> _changeLabels() async {
+    final api = widget.api;
+    final threadId = widget.threadId;
+    final changes = await askLabels(context, names: _labels!, labelsOfThreads: [_thread!.labels]);
+    if (changes == null || !mounted) return;
+    await guarded(context, () => changeLabels(api, threadId, changes));
+    if (!mounted) return;
+    widget.onLabelsChanged?.call();
+    final changed = await guarded(context, () => api.thread(threadId));
+    if (changed == null || !mounted || threadId != widget.threadId) return;
+    setState(() => _thread = changed);
+    _loadLabels(changed.accountId);
   }
 
   /// Any phishing message shows the warning, even with a harmless reply after it.
@@ -306,6 +334,7 @@ class ThreadViewState extends State<ThreadView> {
       );
     }
 
+    final labels = ownLabels(t.labels, _labels ?? const []);
     final last = t.messages.last;
     final earlier = t.messages.sublist(0, t.messages.length - 1);
     final children = <Widget>[
@@ -319,6 +348,8 @@ class ThreadViewState extends State<ThreadView> {
           ),
         ),
       ),
+      if (labels.isNotEmpty)
+        Padding(padding: EdgeInsets.fromLTRB(widget.wide ? 0 : 16, 0, 16, 8), child: LabelChips(labels)),
       if (widget.inTrash) _trashNote() else _summaryCard(),
       if (_bookings.calendarAddress != null && _bookings.bookings.isNotEmpty)
         Padding(
@@ -508,7 +539,7 @@ class ThreadViewState extends State<ThreadView> {
         onPressed: _isMakingTask ? null : _makeTask,
       ),
     KevinVerdictBadge(mark: last.kevin, onPressed: () => _askKevin()),
-    if (moves.newestReceived(t) != null) _moreMenu(t),
+    if (_labels != null || moves.newestReceived(t) != null) _moreMenu(t),
   ];
 
   Widget _moreMenu(Thread t) => PopupMenuButton<VoidCallback>(
@@ -516,14 +547,21 @@ class ThreadViewState extends State<ThreadView> {
     icon: const Icon(Icons.more_vert),
     onSelected: (chosen) => chosen(),
     itemBuilder: (_) => [
-      if (moves.hasAnyLabel(t.labels, const {'kevin/spam'}))
-        PopupMenuItem(value: _notSpam, child: const Text('Not spam'))
-      else ...[
-        PopupMenuItem(value: () => _report('spam', 'Reported as spam'), child: const Text('Report spam')),
-        PopupMenuItem(value: () => _report('phishing', 'Reported as phishing'), child: const Text('Report phishing')),
-      ],
+      if (_labels != null) PopupMenuItem(value: _changeLabels, child: const Text('Labels')),
+      ..._reportItems(t),
     ],
   );
+
+  List<PopupMenuItem<VoidCallback>> _reportItems(Thread t) {
+    if (moves.newestReceived(t) == null) return const [];
+    if (moves.hasAnyLabel(t.labels, const {'kevin/spam'})) {
+      return [PopupMenuItem(value: _notSpam, child: const Text('Not spam'))];
+    }
+    return [
+      PopupMenuItem(value: () => _report('spam', 'Reported as spam'), child: const Text('Report spam')),
+      PopupMenuItem(value: () => _report('phishing', 'Reported as phishing'), child: const Text('Report phishing')),
+    ];
+  }
 
   void _askKevin() => say(context, 'Asking Kevin about one thread is coming later.');
 

@@ -8,6 +8,7 @@ import '../data/server_cas.dart';
 import 'compose.dart';
 import 'debug_log.dart';
 import 'inbox.dart';
+import 'labels.dart';
 import 'look.dart';
 import 'notification_receiver.dart';
 import 'search.dart';
@@ -207,6 +208,10 @@ class InboxScreen extends StatefulWidget {
 
 class _InboxScreenState extends State<InboxScreen> {
   MailView _view = MailView.forYou;
+
+  /// Open instead of [_view].
+  MailLabel? _label;
+  Map<String, List<String>> _labels = const {};
   final _scaffold = GlobalKey<ScaffoldState>();
   final _list = GlobalKey<InboxListState>();
   String _initial = '';
@@ -215,6 +220,12 @@ class _InboxScreenState extends State<InboxScreen> {
   void initState() {
     super.initState();
     _loadMe();
+    _loadLabels();
+  }
+
+  Future<void> _loadLabels() async {
+    final labels = await readLabels(widget.api);
+    if (mounted && labels.isNotEmpty) setState(() => _labels = labels);
   }
 
   Future<void> _loadMe() async {
@@ -227,11 +238,12 @@ class _InboxScreenState extends State<InboxScreen> {
   Future<void> _push(Widget screen) async {
     await Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => screen));
     _list.currentState?.reload();
+    _loadLabels();
   }
 
   /// A draft opens for writing, any other mail for reading.
   Future<void> _open(ThreadSummary t) async {
-    if (_view == MailView.drafts) {
+    if (_view == MailView.drafts && _label == null) {
       final thread = await guarded(context, () => widget.api.thread(t.id));
       if (thread == null || !mounted) return;
       final seed = ComposeSeed.draft(thread);
@@ -240,7 +252,9 @@ class _InboxScreenState extends State<InboxScreen> {
         return;
       }
     }
-    await _push(ThreadScreen(api: widget.api, threadId: t.id, summary: t, inTrash: _view == MailView.trash));
+    await _push(
+      ThreadScreen(api: widget.api, threadId: t.id, summary: t, inTrash: _view == MailView.trash && _label == null),
+    );
   }
 
   void _openSettings() {
@@ -259,9 +273,14 @@ class _InboxScreenState extends State<InboxScreen> {
     if (v == MailView.kevinSpam) {
       _push(SpamScreen(api: widget.api));
     } else {
-      setState(() => _view = v);
+      _show(v);
     }
   }
+
+  void _show(MailView view) => setState(() {
+    _view = view;
+    _label = null;
+  });
 
   Widget _drawerTitle(MailPalette p) => Padding(
     padding: const EdgeInsets.fromLTRB(20, 16, 20, 12),
@@ -278,11 +297,35 @@ class _InboxScreenState extends State<InboxScreen> {
   );
 
   Widget _drawerItem(MailView view) => ListTile(
-    selected: view == _view,
+    selected: view == _view && _label == null,
     selectedColor: context.mail.accent,
     title: Text(viewName(view), style: const TextStyle(fontWeight: FontWeight.w700)),
     onTap: () => _choose(view),
   );
+
+  Widget _drawerLabel(MailLabel label) => ListTile(
+    selected: label == _label,
+    selectedColor: context.mail.accent,
+    leading: const Icon(Icons.label_outline),
+    title: Text(
+      label.name,
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+      style: const TextStyle(fontWeight: FontWeight.w700),
+    ),
+    onTap: () {
+      Navigator.of(context).maybePop(); // the drawer
+      setState(() => _label = label);
+    },
+  );
+
+  List<Widget> _drawerItems(MailPalette p) => [
+    _drawerTitle(p),
+    for (final view in MailView.values) _drawerItem(view),
+    if (_labels.values.any((names) => names.isNotEmpty)) const SectionTitle('Labels'),
+    for (final account in _labels.entries)
+      for (final name in account.value) _drawerLabel(MailLabel(accountId: account.key, name: name)),
+  ];
 
   @override
   Widget build(BuildContext context) {
@@ -293,9 +336,7 @@ class _InboxScreenState extends State<InboxScreen> {
         child: SafeArea(
           child: Column(
             children: [
-              Expanded(
-                child: ListView(children: [_drawerTitle(p), for (final view in MailView.values) _drawerItem(view)]),
-              ),
+              Expanded(child: ListView(children: _drawerItems(p))),
               const Divider(height: 1),
               ListTile(
                 leading: const Icon(Icons.settings_outlined),
@@ -378,12 +419,15 @@ class _InboxScreenState extends State<InboxScreen> {
                 ],
               ),
             ),
-            ViewChips(view: _view, onChanged: (v) => setState(() => _view = v)),
+            ViewChips(view: _view, label: _label, onChanged: _show),
             Expanded(
               child: InboxList(
                 key: _list,
                 api: widget.api,
                 view: _view,
+                label: _label,
+                labels: _labels,
+                onLabelsChanged: _loadLabels,
                 onOpen: _open,
                 onCompose: (seed) => _push(ComposeScreen(api: widget.api, seed: seed)),
               ),

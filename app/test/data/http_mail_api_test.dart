@@ -48,6 +48,31 @@ void main() {
     await expectLater(api.threads(MailView.trash), throwsA(isA<NotBuiltYet>()));
   });
 
+  test("labels: the person's own, without the folders that Gmail adds", () async {
+    http.on('/v1/me', (_) => HomeResponse(200, example('Me')));
+    final account = (await api.me()).accounts.single;
+    Map<String, Object> folder(String name, String role) => {'id': name, 'name': name, 'role': role, 'unread': 0};
+    http.on(
+      '/v1/accounts/${account.id}/folders',
+      (_) => FakeHomeHttp.json(200, {
+        'folders': [
+          folder('INBOX', 'inbox'),
+          folder('Work', 'label'),
+          folder('[Gmail]/Important', 'label'),
+          folder('Kevin/Spam', 'kevin_spam'),
+          folder('bills', 'label'),
+        ],
+      }),
+    );
+    expect(await api.labels(), {
+      account.id: ['bills', 'Work'],
+    });
+
+    http.on('/v1/threads', (_) => HomeResponse(200, example('ThreadPage')));
+    await api.labelled(MailLabel(accountId: account.id, name: 'Work'));
+    expect(mail().last.url.queryParameters, {'view': 'folder', 'folder': 'Work', 'account': account.id});
+  });
+
   test("Google's client id: from home, none set up, and an older server", () async {
     http.on('/v1/google/sign-in', (_) => FakeHomeHttp.json(200, {'client_id': 'home-client'}));
     expect(await api.googleClientId(), 'home-client');

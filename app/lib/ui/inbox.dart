@@ -8,6 +8,7 @@ import 'package:flutter/material.dart';
 import '../data/mail_api.dart';
 import '../data/models.dart';
 import 'compose.dart';
+import 'labels.dart';
 import 'links.dart';
 import 'look.dart';
 import 'nudge_card.dart';
@@ -40,12 +41,24 @@ class InboxList extends StatefulWidget {
     required this.view,
     required this.onOpen,
     required this.onCompose,
+    this.label,
+    this.labels = const {},
+    this.onLabelsChanged,
     this.selectedId,
     this.header,
   });
 
   final MailApi api;
   final MailView view;
+
+  /// Shows the mail with this label instead of [view].
+  final MailLabel? label;
+
+  /// The person's labels, by account ([MailApi.labels]).
+  final Map<String, List<String>> labels;
+
+  /// There may be a new label.
+  final VoidCallback? onLabelsChanged;
   final ValueChanged<ThreadSummary> onOpen;
 
   /// Opens Compose, for the follow-up of a nudge or mail that was not sent.
@@ -92,7 +105,7 @@ class InboxListState extends State<InboxList> {
   @override
   void didUpdateWidget(InboxList oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.view != widget.view || oldWidget.api != widget.api) {
+    if (oldWidget.view != widget.view || oldWidget.label != widget.label || oldWidget.api != widget.api) {
       _threads = null;
       _selected.clear();
       _needsNewerHome = false;
@@ -106,11 +119,21 @@ class InboxListState extends State<InboxList> {
     super.dispose();
   }
 
+  Future<ThreadPage> _readPage(String? cursor) {
+    final label = widget.label;
+    if (label != null) return widget.api.labelled(label, cursor: cursor);
+    return widget.api.threads(widget.view, cursor: cursor);
+  }
+
+  /// The view whose rules go for this list. A label's mail is like all mail.
+  MailView get _view => widget.label == null ? widget.view : MailView.all;
+
   /// Reads the list again, as far as it was read before.
   Future<void> reload() async {
-    final view = widget.view;
+    final view = _view;
+    final label = widget.label;
     try {
-      final page = await readAsFarAs(_threads?.length ?? 0, widget.api, view);
+      final page = await readAsFarAs(_threads?.length ?? 0, _readPage);
       final unsent = await _readUnsent();
       Briefing? b;
       var nudges = const <Nudge>[];
@@ -122,7 +145,7 @@ class InboxListState extends State<InboxList> {
           b = null;
         }
       }
-      if (!mounted || view != widget.view) return;
+      if (!mounted || view != _view || label != widget.label) return;
       setState(() {
         _threads = page.threads;
         _nextCursor = page.nextCursor;
@@ -203,7 +226,7 @@ class InboxListState extends State<InboxList> {
   }
 
   List<Widget> _nudgeSection() {
-    if (widget.view != MailView.forYou || _nudges.isEmpty) return const [];
+    if (_view != MailView.forYou || _nudges.isEmpty) return const [];
     return [
       const SectionTitle('No answer yet'),
       for (final nudge in _nudges)
@@ -217,12 +240,13 @@ class InboxListState extends State<InboxList> {
   }
 
   Future<bool> _loadMore() async {
-    final view = widget.view;
+    final view = _view;
+    final label = widget.label;
     final cursor = _nextCursor;
-    final page = await guarded(context, () => widget.api.threads(view, cursor: cursor));
+    final page = await guarded(context, () => _readPage(cursor));
     if (page == null) return false;
     // The list was read again meanwhile: its own last row takes over.
-    if (!mounted || view != widget.view || cursor != _nextCursor) return true;
+    if (!mounted || view != _view || label != widget.label || cursor != _nextCursor) return true;
     setState(() {
       _threads = withNextPage(_threads ?? const [], page.threads);
       _nextCursor = page.nextCursor;
@@ -347,13 +371,43 @@ class InboxListState extends State<InboxList> {
 
   List<BulkAction> get _bulkActions {
     final readOrUnread = _chosen.any((thread) => thread.unread) ? BulkAction.markRead : BulkAction.markUnread;
-    return switch (widget.view) {
+    return switch (_view) {
       MailView.trash => const [BulkAction.restore],
       MailView.drafts => const [BulkAction.discardDraft],
-      MailView.sent => [BulkAction.delete, readOrUnread],
-      MailView.archived => [BulkAction.moveToInbox, BulkAction.delete, readOrUnread, BulkAction.reportSpam],
-      _ => [BulkAction.archive, BulkAction.delete, readOrUnread, BulkAction.reportSpam],
+      MailView.sent => [BulkAction.delete, readOrUnread, if (_labelsToChoose != null) BulkAction.labels],
+      _ => [
+        if (_view == MailView.archived) BulkAction.moveToInbox else BulkAction.archive,
+        BulkAction.delete,
+        readOrUnread,
+        if (_labelsToChoose != null) BulkAction.labels,
+        BulkAction.reportSpam,
+      ],
     };
+  }
+
+  /// The labels that fit every chosen thread. Null when their accounts differ or have none.
+  List<String>? get _labelsToChoose {
+    final accountIds = {for (final thread in _chosen) thread.accountId};
+    return accountIds.length == 1 ? widget.labels[accountIds.single] : null;
+  }
+
+  Future<void> _labelSelected(List<ThreadSummary> chosen) async {
+    final changes = await askLabels(
+      context,
+      names: _labelsToChoose ?? const [],
+      labelsOfThreads: [for (final thread in chosen) thread.labels],
+    );
+    if (changes == null || !mounted) return;
+    await _change(
+      chosen,
+      hides: false,
+      words: (_) => 'Labels changed',
+      change: (thread) async {
+        await changeLabels(widget.api, thread.id, changes);
+        return true;
+      },
+    );
+    widget.onLabelsChanged?.call();
   }
 
   List<ThreadSummary> get _chosen => [...?_threads?.where((thread) => _selected.contains(thread.id))];
@@ -366,7 +420,7 @@ class InboxListState extends State<InboxList> {
       case BulkAction.archive:
         return _change(
           chosen,
-          hides: const {MailView.forYou, MailView.inbox}.contains(widget.view),
+          hides: const {MailView.forYou, MailView.inbox}.contains(_view),
           words: (count) => '$count archived',
           change: (thread) => api.act(thread.id, 'archive'),
           undo: putThreadBack,
@@ -415,6 +469,8 @@ class InboxListState extends State<InboxList> {
           words: (count) => '$count marked unread',
           change: (thread) => api.act(thread.id, 'unread'),
         );
+      case BulkAction.labels:
+        return _labelSelected(chosen);
       case BulkAction.reportSpam:
         final reported = <String, String>{};
         return _change(
@@ -429,9 +485,9 @@ class InboxListState extends State<InboxList> {
 
   /// What a swipe does in this view, or null when rows can't be swiped.
   VoidCallback? _swipeAction(ThreadSummary t) {
-    if (widget.view == MailView.kevinSpam || _selected.isNotEmpty) return null;
-    if (widget.view == MailView.trash) return () => _restore(t);
-    if (widget.view == MailView.archived) return () => _moveToInbox(t);
+    if (_view == MailView.kevinSpam || _selected.isNotEmpty) return null;
+    if (_view == MailView.trash) return () => _restore(t);
+    if (_view == MailView.archived) return () => _moveToInbox(t);
     return () => _archive(t);
   }
 
@@ -495,7 +551,7 @@ class InboxListState extends State<InboxList> {
     }
 
     final b = _briefing;
-    if (widget.view == MailView.forYou && b != null) {
+    if (_view == MailView.forYou && b != null) {
       children.add(
         Padding(
           padding: const EdgeInsets.only(top: 8, bottom: 4),
@@ -512,7 +568,8 @@ class InboxListState extends State<InboxList> {
       onTap: () => _selected.isEmpty ? widget.onOpen(t) : _toggle(t),
       onSelect: () => _toggle(t),
       onArchive: _swipeAction(t),
-      swipeMovesToInbox: widget.view == MailView.archived || widget.view == MailView.trash,
+      swipeMovesToInbox: _view == MailView.archived || _view == MailView.trash,
+      labelNames: _labelsOn(t),
       onQuickAction: t.quickAction == null ? null : () => _quickAction(t, t.quickAction!),
     );
 
@@ -523,13 +580,13 @@ class InboxListState extends State<InboxList> {
           padding: const EdgeInsets.all(40),
           child: Center(
             child: Text(
-              widget.view == MailView.forYou ? 'All caught up.' : 'Nothing in ${viewName(widget.view)}.',
+              _view == MailView.forYou ? 'All caught up.' : 'Nothing in ${widget.label?.name ?? viewName(_view)}.',
               style: TextStyle(color: p.soft, fontWeight: FontWeight.w700, fontSize: 15),
             ),
           ),
         ),
       );
-    } else if (widget.view == MailView.forYou) {
+    } else if (_view == MailView.forYou) {
       final check = threads.where(isPhishing).toList();
       final needs = threads.where((t) => !isPhishing(t) && t.triage?.priority == Priority.needsYou).toList();
       final wait = threads.where((t) => !isPhishing(t) && t.triage?.priority != Priority.needsYou).toList();
@@ -569,6 +626,10 @@ class InboxListState extends State<InboxList> {
       ),
     );
   }
+
+  /// The thread's own labels, without the one that the list is for.
+  List<String> _labelsOn(ThreadSummary t) =>
+      ownLabels(t.labels, widget.labels[t.accountId] ?? const [])..remove(widget.label?.name);
 
   Widget _selectionBar(List<ThreadSummary> threads) => SelectionBar(
     count: _selected.length,
@@ -633,6 +694,7 @@ class ThreadRow extends StatelessWidget {
     this.onQuickAction,
     this.onSelect,
     this.isChosen = false,
+    this.labelNames = const [],
     this.selected = false,
     this.swipeMovesToInbox = false,
   });
@@ -644,6 +706,7 @@ class ThreadRow extends StatelessWidget {
   /// A long press, or a tap on the picture: chooses the thread together with others.
   final VoidCallback? onSelect;
   final bool isChosen;
+  final List<String> labelNames;
 
   /// This thread is open beside the list.
   final bool selected;
@@ -725,6 +788,7 @@ class ThreadRow extends StatelessWidget {
                   style: TextStyle(fontSize: 13.5, color: p.soft),
                 ),
               if (mark != null) Padding(padding: const EdgeInsets.only(top: 4), child: mark),
+              if (labelNames.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 4), child: LabelChips(labelNames)),
             ],
           ),
         ),
@@ -812,14 +876,17 @@ class ThreadRow extends StatelessWidget {
 
 /// The For you / Inbox / Archived / Unread chips under the search bar.
 class ViewChips extends StatelessWidget {
-  const ViewChips({super.key, required this.view, required this.onChanged});
+  const ViewChips({super.key, required this.view, required this.onChanged, this.label});
   final MailView view;
+
+  /// Open instead of [view], with a chip of its own at the end.
+  final MailLabel? label;
   final ValueChanged<MailView> onChanged;
 
   @override
   Widget build(BuildContext context) {
     final views = [MailView.forYou, MailView.inbox, MailView.archived, MailView.unread];
-    if (!views.contains(view)) views.add(view);
+    if (!views.contains(view) && label == null) views.add(view);
     return SingleChildScrollView(
       scrollDirection: Axis.horizontal,
       padding: const EdgeInsets.fromLTRB(12, 12, 12, 4),
@@ -828,8 +895,9 @@ class ViewChips extends StatelessWidget {
           for (final v in views)
             Padding(
               padding: const EdgeInsets.only(right: 8),
-              child: _Chip(label: viewName(v), selected: v == view, onTap: () => onChanged(v)),
+              child: _Chip(label: viewName(v), selected: v == view && label == null, onTap: () => onChanged(v)),
             ),
+          if (label != null) _Chip(label: label!.name, selected: true, onTap: () {}),
         ],
       ),
     );
